@@ -43,6 +43,9 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
     waits: emptyWaits(),
     infraFailures: 0,
     workerMs: 0,
+    // Wall time per step (verify, review), for status --metrics
+    // (WORK-STATUS-METRICS); run records before it carry workerMs only.
+    stepMs: {},
   };
   const open = new Map();
   let waitingSince = null;
@@ -57,6 +60,7 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
         const ms = Date.parse(event.ts) - startedAt;
         if (Number.isFinite(ms) && ms > 0) {
           cost.workerMs += ms;
+          cost.stepMs[event.data.step] = (cost.stepMs[event.data.step] ?? 0) + ms;
         }
         open.delete(key);
       }

@@ -20,6 +20,8 @@ Fix in a new commit and send it for review; an earlier round of the same work th
 
 When review after review of a work finds a P0 or P1, `review` prints a `stop:` line every fifth one in a row, and `status` shows `blocking streak: <n> reviews in a row found blocking problems`. A round that reviewed nothing (verification failed, a tool broke) neither counts nor resets it; a review with no blocking finding resets it. On `stop:`, do not fix again yet: show the user how many rounds in a row, where the findings keep coming from and whether the same place is being changed back and forth, and ask whether to narrow the work, rule on the findings, or keep fixing. It is a prompt, not a gate: the next review still runs.
 
+To see where the time goes, `buildbeat status --repo . --metrics [--work <ID>] [--since <date>] [--json]` gives the median and 75th percentile of each segment from the existing records: accepted to first review; first review to the last review done, with the rounds, how long verify and review took per round, and how many rounds failed or were cancelled; waiting for a person's decision; approved to the first passing release readback; blocking findings per round, findings by severity, and the share of blocking findings raised from the second round on (rounds that review only the previous round's fixes). Merge time is the project's and is not counted. Records older than this version carry no time per step, so those two segments count only the records that do.
+
 ## Configuration
 
 A project has one `delivery/run-config.yaml`; the sample is `templates/run-config.example.yaml`:
