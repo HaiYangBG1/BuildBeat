@@ -1,0 +1,116 @@
+{
+  "run": "RUN-CHECK-READY-02",
+  "work": "WORK-CHECK-READY",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-CHECK-READY-03 (same work WORK-CHECK-READY)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:8a25cc2155f0226085fd17eb3c4284e72389f17019ec9dffa2c9f50c3e0eeb01"
+  },
+  "startedAt": "2026-12-05T08:16:10.330Z",
+  "finishedAt": "2026-12-05T08:30:29.112Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 590085
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 268448
+  },
+  "workspaces": {
+    "RUN-CHECK-READY-02": {
+      "repo": ".",
+      "branch": "run/RUN-CHECK-READY-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-CHECK-READY-02",
+      "base": "99889e9264640c2c096b2d1d3515e882f1356a3e",
+      "candidate": "9672e5fcab23f6bfc471b1f0732b9cd328ab2da6"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "9672e5fcab23f6bfc471b1f0732b9cd328ab2da6",
+      "digest": "sha256:66f66cc9693c1615e93fad5b6d945705cbb788fa72383d2487cebe0f0f19c9df",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-02/logs/review-1.log",
+      "kind": "command",
+      "subject": "9672e5fcab23f6bfc471b1f0732b9cd328ab2da6",
+      "digest": "sha256:edf1fe2ad5259163f3d2a7292bc7e3bd45ef59d6ce140a91c64e9e350caa4981",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-02/outputs/review-1.json",
+      "kind": "review",
+      "subject": "9672e5fcab23f6bfc471b1f0732b9cd328ab2da6",
+      "digest": "sha256:a3f77bb8b1223cc99c10fc265e780c728c9d2670c57ba8e921c11e69d02e9075",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "批准后提交了修改过的 `work.md`，再在当前 HEAD 恢复原文时，`--head` 检查中间那个待推送提交会用当前 HEAD 的原文返回 0，而干净的 CI 检出会因目标提交的工作说明未获批准而返回 1。"
+        },
+        {
+          "severity": "P1",
+          "summary": "CI 检出 PR 的合并提交时，即使基线无新改动且批准后只提交了本工作的记录，`git log -m` 也会把合并提交相对于基线的已批准代码算成范围外改动，导致检查退出 1。"
+        },
+        {
+          "severity": "P1",
+          "summary": "用 BuildBeat v5.5.0 的 `--adopt` 交入手工修订，随后停止该轮并提交记录时，`check --ready` 会把带 `adopted` 的交修记录当成最终批准，让未经批准的修订通过。"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查报告了尚未裁决的 P1 时，`check --ready` 仍提示直接批准并提交记录，但 `decide --action approve` 会拒绝，提示遗漏了必须先修复或裁决的问题。"
+        },
+        {
+          "severity": "P1",
+          "summary": "同一工作在试验分支上有新提交等待决定时，用 `--head` 检查已批准且记录齐全的交付分支也会退出 1，因为本机等待记录未按目标提交过滤。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`pathsTouched` 把 `-z` 输出按换行符再次拆分，导致工作目录下名称含换行符的合法文件被误报为范围外改动。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

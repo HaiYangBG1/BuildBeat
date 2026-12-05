@@ -1,0 +1,112 @@
+{
+  "run": "RUN-CHECK-READY-04",
+  "work": "WORK-CHECK-READY",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-CHECK-READY-05 (same work WORK-CHECK-READY)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:d5a67f77cde7ebec4b2e7dfc07b2a5863bf328074337444e1d93499f9671d214"
+  },
+  "startedAt": "2026-12-05T08:48:58.190Z",
+  "finishedAt": "2026-12-05T09:00:59.296Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 482305
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 238558
+  },
+  "workspaces": {
+    "RUN-CHECK-READY-04": {
+      "repo": ".",
+      "branch": "run/RUN-CHECK-READY-04",
+      "worktreePath": ".buildbeat/worktrees/RUN-CHECK-READY-04",
+      "base": "99889e9264640c2c096b2d1d3515e882f1356a3e",
+      "candidate": "ec792b16e9b34d452d28e9cc88766a1c12ce584e"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-04/logs/verify-1.log",
+      "kind": "command",
+      "subject": "ec792b16e9b34d452d28e9cc88766a1c12ce584e",
+      "digest": "sha256:0f4bea2fe66c71e880bff42bb82ac8521dee1ff9fadffd69d07beb04ba14cf89",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-04/logs/review-1.log",
+      "kind": "command",
+      "subject": "ec792b16e9b34d452d28e9cc88766a1c12ce584e",
+      "digest": "sha256:5661c899fdcc3deca1be085360b3039bd26d7743849896d9e340f1e24229b26b",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-04/outputs/review-1.json",
+      "kind": "review",
+      "subject": "ec792b16e9b34d452d28e9cc88766a1c12ce584e",
+      "digest": "sha256:9c418247b9298d01e39f87589c482d0976054bdcc9fe4500b969ce9263a23325",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "在 Git 2.54 的只读 CI 检出中检查获批后产生的合并提交时，Git 无法在对象库创建临时目录却仍可退出 0，`pathsTouched` 丢弃错误并采用缺少合并差异的结果，使只写进合并提交的范围外改动通过检查。 [Git 重合并实现](https://github.com/git/git/blob/v2.54.0/log-tree.c#L958-L979) [Git 日志退出逻辑](https://github.com/git/git/blob/v2.54.0/builtin/log.c#L368-L415)"
+        },
+        {
+          "severity": "P1",
+          "summary": "获批后一次合入两个分别只修改本工作记录的分支时，Git 会把跳过多父合并的警告写到标准输出，`pathsTouched` 将警告当作范围外文件并拒绝有效批准。 [Git 多父合并输出](https://github.com/git/git/blob/v2.54.0/log-tree.c#L1050-L1059)"
+        },
+        {
+          "severity": "P1",
+          "summary": "Ubuntu 22.04 自建 CI 使用系统自带的 Git 2.34 时，新增的 `-m` 兼容回退会把已批准的代码计入范围外改动，导致项目门禁中本应通过的干净 PR 合并预览用例失败。 [Ubuntu Git 软件包](https://launchpad.net/ubuntu/jammy/+package/git) [Git 2.36 发布说明](https://github.com/git/git/blob/v2.36.0/Documentation/RelNotes/2.36.0.txt#L40-L41)"
+        },
+        {
+          "severity": "P2",
+          "summary": "获批提交把工作目录中的脚本移到 `src/` 后，合入仍在旧路径修改该脚本的分支会把修改自动带到 `src/`，而重合并差异为空，`pathsTouched` 只看到旧路径并放行范围外的修改。 [Git 合并策略](https://git-scm.com/docs/merge-strategies)"
+        },
+        {
+          "severity": "P2",
+          "summary": "仓库为需要三方合并的工作记录配置会打印日志的外部合并驱动时，`check --ready` 会实际运行驱动并将其标准输出当作文件路径，导致同一提交在本机和未配置该驱动的 CI 上可能得到不同结论。 [Git 外部合并驱动实现](https://github.com/git/git/blob/v2.54.0/merge-ll.c#L178-L227)"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
