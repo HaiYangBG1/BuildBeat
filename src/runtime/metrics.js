@@ -126,11 +126,11 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
   const allRuns = workRuns(repoRoot, workId, ledgers);
   const runs = allRuns.filter(isCurrent);
   const earlierRuns = allRuns.length - runs.length;
-  // The first review is the first run of any version: a work reviewed
-  // before an upgrade and again after it started at the earlier one, even
-  // though only the later runs can be counted round by round. A work whose
-  // runs are all earlier ones is left out (no rounds to show).
-  const first = runs.length > 0 ? allRuns[0] : null;
+  // The first review is the first run of this version: an earlier run
+  // started with build steps, so its start is no review (a work that spans
+  // the upgrade shows a long accepted -> first review; the left out: line
+  // says such runs exist).
+  const first = runs[0] ?? null;
   const acceptedAt = decisions.find((row) => row.transition === "accept-work")?.ts ?? null;
   const approval = decisions.filter((row) => row.decision === "approved" && typeof row.run === "string").at(-1) ?? null;
   const approvedRun = approval ? runs.find((run) => run.id === approval.run) ?? null : null;

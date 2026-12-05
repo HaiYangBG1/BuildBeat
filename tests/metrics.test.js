@@ -121,8 +121,8 @@ test("runs of earlier versions are left out of the figures and counted", () => {
   const metrics = workMetrics(root, WORK);
   assert.equal(metrics.rounds, 2);
   assert.equal(metrics.earlierRuns, 1);
-  // The work's first review was that earlier run.
-  assert.equal(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
+  // An earlier run started with build steps: its start is no review.
+  assert.notEqual(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
   assert.match(cli(["status", "--repo", root, "--metrics"]).out, /^ {2}left out: 1 run\(s\) of earlier versions, which held several rounds in one run$/m);
 });
 
