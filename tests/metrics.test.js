@@ -102,6 +102,8 @@ test("--metrics and --since are refused where they do not apply", () => {
     [["--metrics", "--all-repos"], /^error: status: --metrics goes with --work and --since only$/m],
     [["--since", "2026-11-25"], /^error: status: --since goes with --metrics$/m],
   ];
+  // A date in the first century is a date.
+  assert.equal(cli(["status", "--repo", root, "--metrics", "--since", "0050-02-28"]).status, 0);
   for (const [args, pattern] of cases) {
     const result = cli(["status", "--repo", root, ...args]);
     assert.equal(result.status, 1, args.join(" "));
@@ -119,7 +121,8 @@ test("runs of earlier versions are left out of the figures and counted", () => {
   const metrics = workMetrics(root, WORK);
   assert.equal(metrics.rounds, 2);
   assert.equal(metrics.earlierRuns, 1);
-  assert.notEqual(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
+  // The work's first review was that earlier run.
+  assert.equal(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
   assert.match(cli(["status", "--repo", root, "--metrics"]).out, /^ {2}left out: 1 run\(s\) of earlier versions, which held several rounds in one run$/m);
 });
 

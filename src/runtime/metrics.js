@@ -126,6 +126,11 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
   const allRuns = workRuns(repoRoot, workId, ledgers);
   const runs = allRuns.filter(isCurrent);
   const earlierRuns = allRuns.length - runs.length;
+  // The first review is the first run of any version: a work reviewed
+  // before an upgrade and again after it started at the earlier one, even
+  // though only the later runs can be counted round by round. A work whose
+  // runs are all earlier ones is left out (no rounds to show).
+  const first = runs.length > 0 ? allRuns[0] : null;
   const acceptedAt = decisions.find((row) => row.transition === "accept-work")?.ts ?? null;
   const approval = decisions.filter((row) => row.decision === "approved" && typeof row.run === "string").at(-1) ?? null;
   const approvedRun = approval ? runs.find((run) => run.id === approval.run) ?? null : null;
@@ -159,13 +164,13 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
     work: workId,
     earlierRuns,
     acceptedAt,
-    firstReviewAt: runs[0]?.startedAt ?? null,
+    firstReviewAt: first?.startedAt ?? null,
     approvedAt: approval?.ts ?? null,
     approvedRun: approval?.run ?? null,
     firstReadbackAt: firstReadback?.ts ?? null,
     segments: {
-      acceptToFirstReview: acceptedAt && runs[0] ? ms(acceptedAt, runs[0].startedAt) : null,
-      firstReviewToReviewed: approvedRun?.reviewedAt && runs[0] ? ms(runs[0].startedAt, approvedRun.reviewedAt) : null,
+      acceptToFirstReview: acceptedAt && first ? ms(acceptedAt, first.startedAt) : null,
+      firstReviewToReviewed: approvedRun?.reviewedAt && first ? ms(first.startedAt, approvedRun.reviewedAt) : null,
       waitForDecision: approvedRun?.decisionWaitMs ?? null,
       approvalToReadback: approval && firstReadback ? ms(approval.ts, firstReadback.ts) : null,
     },
