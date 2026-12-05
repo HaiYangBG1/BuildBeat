@@ -60,7 +60,11 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
         const ms = Date.parse(event.ts) - startedAt;
         if (Number.isFinite(ms) && ms > 0) {
           cost.workerMs += ms;
-          cost.stepMs[event.data.step] = (cost.stepMs[event.data.step] ?? 0) + ms;
+          // A step recorded as crashed was closed by a later review, long
+          // after its process died: that time ran nothing.
+          if (event.data.status !== "crashed") {
+            cost.stepMs[event.data.step] = (cost.stepMs[event.data.step] ?? 0) + ms;
+          }
         }
         open.delete(key);
       }

@@ -15,7 +15,7 @@ import { readFindingsAccount } from "./findings.js";
 import { readRunLedgers } from "./overview-repos.js";
 import { formatMs } from "./hints.js";
 import { readJsonl } from "./overview.js";
-import { ledgerCost } from "./work-cost.js";
+import { ledgerCost, reviewerReports } from "./work-cost.js";
 
 const SEVERITIES = ["P0", "P1", "P2", "P3"];
 const BLOCKING = new Set(["P0", "P1"]);
@@ -72,7 +72,7 @@ function workRuns(repoRoot, workId, ledgers) {
       finishedAt: state.terminal ? events.at(-1)?.ts : null,
       status: state.terminal?.status ?? state.run.status,
       cost: ledgerCost(ledger),
-      reviewed: (state.steps?.review?.attempts ?? 0) > 0,
+      reviewed: reachedVerdict(state.evidence, state.terminal, ledgerCost(ledger).humanWaits),
     }));
   }
   const dir = join(repoRoot, "delivery", "work", workId, "runs");
@@ -93,15 +93,24 @@ function workRuns(repoRoot, workId, ledgers) {
         finishedAt: record.finishedAt,
         status: record.terminal?.status ?? null,
         cost: record.cost,
-        reviewed: (record.attempts?.review ?? 0) > 0,
+        reviewed: reachedVerdict(record.evidence, record.terminal, record.cost?.humanWaits),
       }));
     }
   }
-  // Reviews of one commit only (pass): the runs of the 5.x loop are another
-  // shape and are left out.
+  // Runs of earlier versions (no pass: true) count as rounds too; their
+  // records carry no time per step.
   return [...runs.values()]
-    .filter((run) => run.pass && run.startedAt)
+    .filter((run) => run.startedAt)
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || attempt(a.id) - attempt(b.id));
+}
+
+// Whether a run's reviewer reached a verdict: a report that passed or
+// failed, and not a run that ended CANCELLED without ever asking a person
+// (broken tooling; a reviewer that timed out may have written a report
+// first). Only such runs count as reviewed rounds for findings.
+function reachedVerdict(evidence, terminal, humanWaits) {
+  if (reviewerReports(evidence).length === 0) return false;
+  return !(terminal?.status === "CANCELLED" && !(humanWaits > 0));
 }
 
 const attempt = (id) => Number(/-(\d+)$/.exec(String(id))?.[1] ?? 0);
@@ -124,16 +133,21 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
   // after the first: those review only the change since the last reviewed
   // commit, which is the previous round's fixes.
   const findings = readFindingsAccount(repoRoot, workId).filter((row) => row.kind === "finding");
+  const reviewedIds = new Set(rounds.filter((run) => run.reviewed).map((run) => run.id));
   const severity = Object.fromEntries(SEVERITIES.map((level) => [level, 0]));
   const blockingByRun = new Map();
   for (const row of findings) {
-    if (severity[row.severity] !== undefined) severity[row.severity] += 1;
+    if (severity[row.severity] !== undefined && reviewedIds.has(row.run)) severity[row.severity] += 1;
     if (BLOCKING.has(row.severity)) blockingByRun.set(row.run, (blockingByRun.get(row.run) ?? 0) + 1);
   }
-  const reviewed = runs.filter((run) => run.reviewed);
+  // Per-round figures cover the same rounds as the count: up to the
+  // approved one when there is one.
+  const reviewed = rounds.filter((run) => run.reviewed);
+  const inRounds = new Set(reviewed.map((run) => run.id));
   const firstReviewed = reviewed[0]?.id ?? null;
-  const blocking = [...blockingByRun.values()].reduce((a, b) => a + b, 0);
-  const blockingLater = [...blockingByRun.entries()].filter(([run]) => run !== firstReviewed).reduce((a, [, n]) => a + n, 0);
+  const counted = [...blockingByRun.entries()].filter(([run]) => inRounds.has(run));
+  const blocking = counted.reduce((a, [, n]) => a + n, 0);
+  const blockingLater = counted.filter(([run]) => run !== firstReviewed).reduce((a, [, n]) => a + n, 0);
 
   return {
     work: workId,
@@ -150,13 +164,26 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
     },
     rounds: rounds.length,
     roundsFailedOrCancelled: rounds.filter((run) => ["FAILED", "CANCELLED"].includes(run.status)).length,
-    verifyMs: runs.map((run) => run.verifyMs).filter((value) => value !== null),
-    reviewMs: runs.map((run) => run.reviewMs).filter((value) => value !== null),
+    verifyMs: rounds.map((run) => run.verifyMs).filter((value) => value !== null),
+    reviewMs: rounds.map((run) => run.reviewMs).filter((value) => value !== null),
     blockingPerRound: reviewed.map((run) => blockingByRun.get(run.id) ?? 0),
     severity,
     blocking,
     blockingAfterFirstRound: blockingLater,
   };
+}
+
+// A date (2026-11-25) or a full ISO time; a date that does not exist
+// (2026-02-30) is refused rather than rolled over into the next month.
+function sinceTime(since) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(T.+)?$/.exec(since);
+  const at = Date.parse(since);
+  if (match && Number.isFinite(at)) {
+    const [, y, m, d] = match.map(Number);
+    const day = new Date(Date.UTC(y, m - 1, d));
+    if (day.getUTCFullYear() === y && day.getUTCMonth() === m - 1 && day.getUTCDate() === d) return at;
+  }
+  throw new Error(`--since needs a date such as 2026-11-25, got ${since}`);
 }
 
 // Every work with a review started on or after `since` (an ISO date or
@@ -166,10 +193,7 @@ export function repositoryMetrics(repoRoot, { since = null, work = null } = {}) 
   const worksDir = join(repoRoot, "delivery", "work");
   const ledgers = readRunLedgers(repoRoot);
   const works = [];
-  const from = since === null ? null : Date.parse(since);
-  if (since !== null && !Number.isFinite(from)) {
-    throw new Error(`--since needs a date such as 2026-11-25, got ${since}`);
-  }
+  const from = since === null ? null : sinceTime(since);
   if (existsSync(worksDir)) {
     for (const entry of readdirSync(worksDir).sort()) {
       if (work !== null && entry !== work) continue;
@@ -232,8 +256,8 @@ export function renderMetrics(metrics) {
     for (const work of metrics.perWork) {
       const seg = work.segments;
       const cells = [work.rounds, seg.acceptToFirstReview, seg.firstReviewToReviewed, seg.waitForDecision, seg.approvalToReadback]
-        .map((value, index) => (index === 0 ? String(value) : time(value)).padStart(index === 0 ? 3 : 7));
-      lines.push(`  ${work.work.padEnd(width)}${cells.join("")}`);
+        .map((value, index) => ` ${(index === 0 ? String(value) : time(value)).padStart(index === 0 ? 3 : 6)}`);
+      lines.push(`  ${work.work.padEnd(width)} ${cells.join("")}`);
     }
   }
   return lines.join("\n");

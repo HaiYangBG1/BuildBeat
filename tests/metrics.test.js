@@ -10,7 +10,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { percentile, workMetrics } from "../src/runtime/metrics.js";
-import { cli, commit, decide, fixture, record, review } from "./support/review.js";
+import { ledgerCost } from "../src/runtime/work-cost.js";
+import { cli, commit, decide, fixture, record, review, write } from "./support/review.js";
 
 const WORK = "WORK-A";
 const P1 = JSON.stringify({ findings: [{ severity: "P1", summary: "the feature file is empty in real use" }] });
@@ -86,12 +87,16 @@ test("status --metrics prints the summary, filters by --since and gives --json",
   assert.match(future.out, /^metrics: 0 work\(s\) with a review since 2999-01-01;/);
   const other = JSON.parse(cli(["status", "--repo", root, "--metrics", "--work", "WORK-B", "--json"]).out).metrics;
   assert.equal(other.works, 0);
+  const named = JSON.parse(cli(["status", "--repo", root, "--metrics", "--work", WORK, "--json"]).out).metrics;
+  assert.equal(named.works, 1);
+  assert.equal(named.perWork[0].work, WORK);
 });
 
 test("--metrics and --since are refused where they do not apply", () => {
   const { root } = fixture({ prefix: "bb-metrics-" });
   const cases = [
     [["--metrics", "--since", "soon"], /^error: --since needs a date such as 2026-11-25, got soon$/m],
+    [["--metrics", "--since", "2026-02-30"], /^error: --since needs a date such as 2026-11-25, got 2026-02-30$/m],
     [["--metrics", "--releases"], /^error: status: --metrics goes with --work and --since only$/m],
     [["--metrics", "--all-repos"], /^error: status: --metrics goes with --work and --since only$/m],
     [["--since", "2026-11-25"], /^error: status: --since goes with --metrics$/m],
@@ -101,4 +106,41 @@ test("--metrics and --since are refused where they do not apply", () => {
     assert.equal(result.status, 1, args.join(" "));
     assert.match(result.err, pattern, args.join(" "));
   }
+});
+
+test("a run of an earlier version counts as a round; a review that broke reached no verdict", () => {
+  const { root } = twoRounds();
+  // A run record of an earlier version: no pass, no time per step.
+  write(root, `delivery/work/${WORK}/runs/RUN-A-00/run-record.json`, JSON.stringify({
+    run: "RUN-A-00", work: WORK, startedAt: "2000-01-01T00:00:00.000Z", finishedAt: "2000-01-01T00:10:00.000Z",
+    terminal: { status: "CANCELLED" }, attempts: { review: 1 }, cost: { humanWaits: 0 },
+    evidence: [{ kind: "review", ref: ".buildbeat/runtime/runs/RUN-A-00/outputs/review-1.json", status: "passed" }],
+  }));
+  const metrics = workMetrics(root, WORK);
+  assert.equal(metrics.rounds, 3);
+  assert.equal(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
+  // It ended CANCELLED without asking anyone: its report is no verdict.
+  assert.deepEqual(metrics.blockingPerRound, [1, 0]);
+  assert.equal(metrics.verifyMs.length, 2);
+});
+
+test("a step closed as crashed by a later review adds no time", () => {
+  const ledger = {
+    events: [
+      { type: "STEP_STARTED", ts: "2026-01-01T00:00:00.000Z", data: { step: "verify", attempt: 1 } },
+      { type: "STEP_FINISHED", ts: "2026-01-02T00:00:00.000Z", data: { step: "verify", attempt: 1, status: "crashed", infra: true } },
+    ],
+  };
+  assert.deepEqual(ledgerCost(ledger).stepMs, {});
+});
+
+test("a review after the approval stays out of the approved rounds' figures", () => {
+  const { root } = twoRounds();
+  commit(root, "one more change\n\nWork: WORK-A", { "src/feature.txt": "more\n", "findings.json": P1 });
+  assert.equal(review(root).status, 0);
+  const metrics = workMetrics(root, WORK);
+  assert.equal(metrics.rounds, 2);
+  assert.equal(metrics.verifyMs.length, 2);
+  assert.deepEqual(metrics.blockingPerRound, [1, 0]);
+  assert.equal(metrics.blocking, 1);
 });
