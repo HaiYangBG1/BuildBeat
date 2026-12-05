@@ -64,16 +64,22 @@ function decisionRows(text) {
 
 // Paths every commit after `from` up to `to` touches, submodule pointers
 // included whatever diff.ignoreSubmodules says. A change made and then
-// undone still counts: it is in what gets pushed. A merge commit's own
-// diff is left out: against its first parent it repeats the approved
-// change itself (CI's merge preview of a pull request), and the commits a
-// merge brings in are listed one by one.
+// undone still counts: it is in what gets pushed. A merge counts only for
+// what it changes beyond merging its parents (a conflict resolved by
+// hand): against its first parent it would repeat the approved change
+// itself (CI's merge preview of a pull request), and the commits it brings
+// in are listed one by one. Git before 2.36 has no remerge diff; there a
+// merge counts against each parent.
 function pathsTouched(repoRoot, from, to) {
-  const out = git(repoRoot, [
-    "log", "--no-merges", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--format=", `${from}..${to}`,
-  ]);
-  return [...new Set(out.split("\0").map((path) => path.replace(/^\n+/, "")).filter(Boolean))];
+  const args = (merges) => [
+    "log", merges, "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--format=", `${from}..${to}`,
+  ];
+  const out = tryGit(repoRoot, args("--diff-merges=remerge")) ?? git(repoRoot, args("-m"));
+  return [...new Set(out.split("\0").filter(Boolean))];
 }
+
+// A path as one line of output.
+const shown = (path) => (/[\0-\x1f]/.test(path) ? JSON.stringify(path) : path);
 
 // The digests an approval may have recorded for this work.md: the text Git
 // holds, and the same text with CRLF line ends, which is what a checkout
@@ -130,7 +136,7 @@ export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "."
   // findings, a run record. Before the decisions are judged, so that an
   // approval made and not yet committed is not reported as missing. Read
   // without refreshing the index.
-  if (source === checkout) {
+  if (resolved === checkout) {
     const dirty = execFileSync("git", ["-C", repoRoot, "status", "--porcelain", "-z", "--untracked-files=all", "--", folder], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -140,7 +146,7 @@ export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "."
       .filter(Boolean)
       .map((entry) => entry.slice(3));
     if (dirty.length > 0) {
-      return notReady(`${dirty.length} record file(s) of ${workId} are not committed, e.g. ${dirty[0]}; commit them`);
+      return notReady(`${dirty.length} record file(s) of ${workId} are not committed, e.g. ${shown(dirty[0])}; commit them`);
     }
   }
   if (!latest) {
@@ -159,13 +165,13 @@ export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "."
     }
     const outside = pathsTouched(repoRoot, candidate, resolved).filter((path) => !path.startsWith(`${folder}/`));
     if (outside.length > 0) {
-      return notReady(`the commits after approved commit ${short(candidate)} (${latest.run}) up to ${short(resolved)} change ${outside.length} file(s) outside ${folder}/, e.g. ${outside[0]}; ${review}`);
+      return notReady(`the commits after approved commit ${short(candidate)} (${latest.run}) up to ${short(resolved)} change ${outside.length} file(s) outside ${folder}/, e.g. ${shown(outside[0])}; ${review}`);
     }
   }
   // The approved work.md, both where the records are and in the commit
   // checked: a clean checkout of that commit sees only the latter.
   for (const [commit, text] of [[source, description], [resolved, tryGit(repoRoot, ["show", `${resolved}:${folder}/work.md`])]]) {
-    if (text !== null && !descriptionDigests(text).includes(latest.subject.planDigest)) {
+    if (text === null || !descriptionDigests(text).includes(latest.subject.planDigest)) {
       return notReady(`work.md at ${short(commit)} is not the one approved in ${latest.run}; accept it again and ${review}`);
     }
   }

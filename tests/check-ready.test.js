@@ -233,3 +233,35 @@ test("an earlier version's adoption of a session's own changes is not an approva
   assert.equal(result.status, 1);
   assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A/);
 });
+
+test("a change made in a merge commit itself after the approval counts", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  git(root, ["switch", "-q", "-c", "work"]);
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  const records = commit(root, "record the review and approval of WORK-A");
+  // A side line that touches only the work's records merges in cleanly...
+  git(root, ["switch", "-q", "-c", "side", records]);
+  commit(root, "a note", { [`delivery/work/${WORK}/notes.md`]: "notes\n" });
+  git(root, ["switch", "-q", "work"]);
+  git(root, ["merge", "-q", "--no-ff", "--no-commit", "side"]);
+  // ...but the merge commit also carries code nobody reviewed.
+  write(root, "src/feature.txt", "changed in the merge\n");
+  git(root, ["add", "src/feature.txt"]);
+  git(root, ["commit", "-q", "--no-edit"]);
+  const result = ready(root);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /outside delivery\/work\/WORK-A\/, e\.g\. src\/feature\.txt;/);
+});
+
+test("--head on another commit does not look at what the checkout left uncommitted", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  const records = commit(root, "record the review and approval of WORK-A");
+  git(root, ["switch", "-q", "-c", "experiment"]);
+  commit(root, "try something", { "src/other.txt": "x\n" });
+  write(root, `delivery/work/${WORK}/notes.md`, "notes\n");
+  assert.equal(ready(root, ["--head", records]).status, 0);
+  assert.match(ready(root).out, /^not ready: 1 record file\(s\) of WORK-A are not committed/);
+});
