@@ -1,0 +1,108 @@
+{
+  "run": "RUN-STATUS-METRICS-04",
+  "work": "WORK-STATUS-METRICS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-STATUS-METRICS-05 (same work WORK-STATUS-METRICS)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:78cd33255c3691ee5c4ad86e5de4c2872842e1f578daedede8a3c33e5f8ea49f"
+  },
+  "startedAt": "2026-12-05T11:17:21.886Z",
+  "finishedAt": "2026-12-05T11:34:30.785Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 719643
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 307650
+  },
+  "workspaces": {
+    "RUN-STATUS-METRICS-04": {
+      "repo": ".",
+      "branch": "run/RUN-STATUS-METRICS-04",
+      "worktreePath": ".buildbeat/worktrees/RUN-STATUS-METRICS-04",
+      "base": "2f8ed645f4e17d2e3588299fd1b72889e37ace58",
+      "candidate": "4d03bc6c227707a6427bbbb9d111f9e6e52ad66e"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-04/logs/verify-1.log",
+      "kind": "command",
+      "subject": "4d03bc6c227707a6427bbbb9d111f9e6e52ad66e",
+      "digest": "sha256:043acd4f03490bd237a2747f71bae92ed62095c9a473a8000635647fc5644aa7",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-04/logs/review-1.log",
+      "kind": "command",
+      "subject": "4d03bc6c227707a6427bbbb9d111f9e6e52ad66e",
+      "digest": "sha256:2912e9a71cd87e6603ecae6799fe05f537c3d543c91c78de97f9075ade8fd86b",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-04/outputs/review-1.json",
+      "kind": "review",
+      "subject": "4d03bc6c227707a6427bbbb9d111f9e6e52ad66e",
+      "digest": "sha256:b1301238c9cb05a7927c3a51cdc9d932ec275ac3a16cc91b45a9877c75c2ae78",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "`src/runtime/metrics.js` 丢弃所有没有 `pass: true` 的旧记录，导致 `--metrics --work WORK-COMMITTED-WORKS` 在已有三轮归档审查时仍报告零项工作，连旧记录里可用的轮数和阻断意见也一起漏算。"
+        },
+        {
+          "severity": "P1",
+          "summary": "升级前已送审的工作在升级后再次送审时，`--metrics` 把升级后的那轮当成首次送审，高估接受到首次送审的耗时，也会让 `--since` 纳入实际在筛选日期前就已送审的工作。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`--metrics` 新增的 `earlierRuns`、`earlierRunsLeftOut`、`earlierWorksLeftOut` JSON 字段和 `left out:` 文本标签未在已确认的工作说明中约定。"
+        },
+        {
+          "severity": "P2",
+          "summary": "新增的 `--since` 测试只验证拒绝不存在的 `0050-02-30`，因此即使恢复到会误拒该年份合法日期的旧实现，测试仍会通过。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

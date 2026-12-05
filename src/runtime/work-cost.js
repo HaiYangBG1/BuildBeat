@@ -43,12 +43,18 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
     waits: emptyWaits(),
     infraFailures: 0,
     workerMs: 0,
+    // Wall time per step (verify, review), for status --metrics
+    // (WORK-STATUS-METRICS); run records before it carry workerMs only.
+    stepMs: {},
   };
   const open = new Map();
+  let interrupted = false;
   let waitingSince = null;
   let terminal = false;
   for (const event of ledger.events) {
-    if (event.type === "STEP_STARTED") {
+    if (event.type === "RUN_INTERRUPTED") {
+      interrupted = true;
+    } else if (event.type === "STEP_STARTED") {
       open.set(`${event.data.step}#${event.data.attempt}`, Date.parse(event.ts));
     } else if (event.type === "STEP_FINISHED") {
       const key = `${event.data.step}#${event.data.attempt}`;
@@ -57,6 +63,11 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
         const ms = Date.parse(event.ts) - startedAt;
         if (Number.isFinite(ms) && ms > 0) {
           cost.workerMs += ms;
+          // A step closed by a later review (after RUN_INTERRUPTED), long
+          // after its process died: that time ran nothing.
+          if (!interrupted) {
+            cost.stepMs[event.data.step] = (cost.stepMs[event.data.step] ?? 0) + ms;
+          }
         }
         open.delete(key);
       }

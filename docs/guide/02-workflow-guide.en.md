@@ -20,16 +20,18 @@ Fix in a new commit and send it for review; an earlier round of the same work th
 
 When review after review of a work finds a P0 or P1, `review` prints a `stop:` line every fifth one in a row, and `status` shows `blocking streak: <n> reviews in a row found blocking problems`. A round that reviewed nothing (verification failed, a tool broke) neither counts nor resets it; a review with no blocking finding resets it. On `stop:`, do not fix again yet: show the user how many rounds in a row, where the findings keep coming from and whether the same place is being changed back and forth, and ask whether to narrow the work, rule on the findings, or keep fixing. It is a prompt, not a gate: the next review still runs.
 
+To see where the time goes, `buildbeat status --repo . --metrics [--work <ID>] [--since <date>] [--json]` gives the median and 75th percentile of each segment from the existing records: accepted to first review; first review to the last review done, with the rounds, how long verify and review took per round, and how many rounds failed or were cancelled; waiting for a person's decision; approved to the first passing release readback; blocking findings per round, findings by severity, and the share of blocking findings raised from the second round on (rounds that usually review only the changes since the previous one, that is the fixes). Merge time is the project's and is not counted. Records older than this version carry no time per step, so those two segments count only the records that do.
+
 ## Configuration
 
 A project has one `delivery/run-config.yaml`; the sample is `templates/run-config.example.yaml`:
 
-- `workers.verifier`, `workers.reviewer`: the two commands (`command`, `args`, and optionally `timeoutMs`, `env`, `inheritEnv`). The verifier is required; the reviewer can wait, or be the tool you already use, see [Only one AI tool, or no review yet](04-adapter-guide.en.md#only-one-ai-tool-or-no-review-yet). The optional `workers.reader` is for the [reader test](07-approval-guide.en.md); without it the reviewer's command is used.
+- `workers.verifier`, `workers.reviewer`: the two commands (`command`, `args`, and optionally `timeoutMs`, `env`, `inheritEnv`). The verifier is required; the reviewer can wait, or be the tool you already use, see [Only one AI tool, or no review yet](04-adapter-guide.en.md#only-one-ai-tool-or-no-review-yet). The optional `workers.reader` is for the [reader test](07-approval-guide.en.md); without it the reviewer's command is used. The verifier may list under `deferred` the checks the project deliberately runs elsewhere instead of at review (each with `name` and `where`); the reviewer is given the list and does not ask for them because the verify log lacks them.
 - `envelope`: the directory of the review prompts, and variables.
 - `requires`: commands and minimum versions that must be there before a round starts; a missing one is reported plainly at once.
 - `redact`: regular expressions for masking evidence logs before they are written to disk.
 - `requireScreenshot: true`: for projects with a UI, see [Evidence](06-evidence-guide.en.md).
-- `maxReviewSeverity`: defaults to `P2`, meaning P0 and P1 block an approval; with `P3`, P2 blocks too.
+- `maxReviewSeverity`: defaults to `P2`, meaning P0 and P1 block an approval; with `P3`, P2 blocks too. The prompt decides what counts as P1: the bundled prompt asks that a P1 say how it happens in real use, and puts problems that only appear under contrived conditions at P2; acceptance items marked as confirmed by a person, after the merge or after the release are not asked for at review.
 - `release`: the release readback command, see [Decisions and evidence](07-approval-guide.en.md).
 
 When one work must differ from the project, write only the keys to override in `delivery/work/<ID>/run-config.yaml`. That file also takes:

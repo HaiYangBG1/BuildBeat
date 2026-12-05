@@ -92,16 +92,49 @@ function suggest(name, known) {
 }
 
 const WORKER_KEYS = ["command", "args", "timeoutMs", "inheritEnv", "env"];
+// The verifier may also name the checks the project deliberately leaves out
+// of it and runs elsewhere (WORK-VERIFY-DEFERRED): the reviewer is told, so
+// a skipped check is not a finding.
+const VERIFIER_KEYS = [...WORKER_KEYS, "deferred"];
+const DEFERRED_KEYS = ["name", "where"];
 
-function checkCommandSpec(where, spec) {
+function checkDeferred(where, deferred) {
+  if (!Array.isArray(deferred)) {
+    return [`${where}: must be a list of { name, where } (one "- name: ..." per check)`];
+  }
+  const problems = [];
+  deferred.forEach((item, index) => {
+    const at = `${where}[${index}]`;
+    if (!isMap(item)) {
+      problems.push(`${at}: must be a map with name and where, got ${JSON.stringify(item)}`);
+      return;
+    }
+    for (const key of Object.keys(item)) {
+      if (!DEFERRED_KEYS.includes(key)) {
+        problems.push(unknownKey(`${at}.`, key, DEFERRED_KEYS));
+      }
+    }
+    for (const key of DEFERRED_KEYS) {
+      if (!nonEmptyString(item[key])) {
+        problems.push(`${at}.${key}: required, a non-empty string`);
+      }
+    }
+  });
+  return problems;
+}
+
+function checkCommandSpec(where, spec, keys = WORKER_KEYS) {
   const problems = [];
   if (!isMap(spec)) {
     return [`${where}: must be a map with at least a command`];
   }
   for (const key of Object.keys(spec)) {
-    if (!WORKER_KEYS.includes(key)) {
-      problems.push(unknownKey(`${where}.`, key, WORKER_KEYS));
+    if (!keys.includes(key)) {
+      problems.push(unknownKey(`${where}.`, key, keys));
     }
+  }
+  if (spec.deferred !== undefined && keys.includes("deferred")) {
+    problems.push(...checkDeferred(`${where}.deferred`, spec.deferred));
   }
   if (!nonEmptyString(spec.command)) {
     problems.push(`${where}.command: required, a non-empty string`);
@@ -175,7 +208,7 @@ function shapeProblems(config, keys) {
         if (!KNOWN_WORKERS.includes(name)) {
           problems.push(unknownKey("workers.", name, KNOWN_WORKERS));
         } else {
-          problems.push(...checkCommandSpec(`workers.${name}`, spec));
+          problems.push(...checkCommandSpec(`workers.${name}`, spec, name === "verifier" ? VERIFIER_KEYS : WORKER_KEYS));
         }
       }
     }
@@ -335,6 +368,8 @@ export function loadReviewConfig(repoRoot, workId = null, { workers: needWorkers
       : null,
     allowedPaths: config.allowedPaths ?? null,
     base: config.base ?? null,
+    // What the project's verify deliberately does not run, for the reviewer.
+    deferred: (config.workers.verifier?.deferred ?? []).map(({ name, where }) => ({ name, where })),
     deliveryChecks: checks,
     planDigest: description && existsSync(description)
       ? sha256(readFileSync(description, "utf8"))

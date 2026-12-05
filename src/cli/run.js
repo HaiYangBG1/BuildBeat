@@ -33,6 +33,8 @@ import { closeWork, renderReleases, runReadback, summarizeReleases } from "../ru
 import { writeResultDraft } from "../runtime/closeout.js";
 import { installCommitHook, trailerWarning } from "../runtime/hooks.js";
 import { reviewCommit } from "../runtime/orchestrator.js";
+import { workReadiness } from "../runtime/ready.js";
+import { renderMetrics, repositoryMetrics } from "../runtime/metrics.js";
 import { blockingStreakStop, computeWorkCost, reviewerReports } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
 import { createShellAdapter } from "../adapters/shell.js";
@@ -56,9 +58,11 @@ Usage:
   buildbeat status --repo <path> [--work <WORK-ID> | --run <RUN-ID>] [--all-repos] [--json]
   buildbeat status --repo <path> [--all-repos] --ref <id> [--json]
   buildbeat status --repo <path> --releases [--all-repos] [--json]
+  buildbeat status --repo <path> --metrics [--work <WORK-ID>] [--since <date>] [--json]
   buildbeat history --repo <path> --path <file>[:<line>[-<line>]] [--json]
   buildbeat history --repo <path> --run <RUN-ID> [--verify]
   buildbeat check --repo <path> [--work <WORK-ID>]
+  buildbeat check --repo <path> --work <WORK-ID> --ready [--head <commit>]
   buildbeat hooks install --repo <path>
 
 review verifies and reviews one existing commit (default HEAD) with the workers in
@@ -68,7 +72,7 @@ git user.name for a person, the detected tool for an AI session); --as says
 which (default: agent inside a detected AI session, otherwise human).
 `;
 
-const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases"]);
+const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases", "ready", "metrics"]);
 
 function parseFlags(argv) {
   const flags = {};
@@ -435,6 +439,15 @@ function commandStatus(flags) {
   if (flags.ref && (flags.run || flags.work))
     throw new Error("status: choose --ref, --work or --run");
   if (flags.ref && flags.releases === "true") throw new Error("status: choose --ref or --releases");
+  // Where delivery time goes (WORK-STATUS-METRICS).
+  if (flags.metrics === "true") {
+    if (flags.run || flags.ref || flags.releases === "true" || flags["all-repos"] === "true")
+      throw new Error("status: --metrics goes with --work and --since only");
+    const metrics = repositoryMetrics(repoRoot, { since: flags.since ?? null, work: flags.work ?? null });
+    console.log(flags.json === "true" ? JSON.stringify({ metrics }, null, 2) : renderMetrics(metrics));
+    return;
+  }
+  if (flags.since) throw new Error("status: --since goes with --metrics");
   if (flags.ref) return commandStatusByRef(flags, repoRoot);
   // What runs where (WORK-RELEASE-ENVS): the latest passing readback per
   // environment, across this repository's works (and the repositories
@@ -679,6 +692,13 @@ function commandCheck(flags) {
   if (!flags.repo) {
     throw new Error("check requires --repo");
   }
+  if (flags.ready === "true") {
+    commandCheckReady(flags);
+    return;
+  }
+  if (flags.head) {
+    throw new Error("--head goes with --ready");
+  }
   const workId = flags.work ? workIdOf(flags, "check") : null;
   const repoRoot = resolve(flags.repo);
   const repoLabel = repoLabelFor(repoRoot, flags.repo);
@@ -712,6 +732,9 @@ function commandCheck(flags) {
       : "  prompts: none (workers get no BUILDBEAT_PROMPT)",
   );
   console.log(`  merge checks: accepted work.md, verify passed on the commit, no undismissed finding above ${options.deliveryChecks.maxSeverity}${options.deliveryChecks.requireScreenshot ? ", screenshots from verify" : ""}`);
+  if (options.deferred?.length > 0) {
+    console.log(`  left out of verify: ${options.deferred.map(({ name, where }) => `${name} (${where})`).join("; ")}`);
+  }
   console.log(`  release readback: ${options.release ? [options.release.command, ...(options.release.args ?? [])].join(" ") : "none"}`);
   if (options.allowedPaths) {
     console.log(`  allowed paths: ${options.allowedPaths.join(", ")} (the work's own folder is always allowed)`);
@@ -753,6 +776,23 @@ function commandCheck(flags) {
     return;
   }
   console.log(workId ? `ready: commit the change, then buildbeat review --repo ${repoLabel} --work ${workId}` : "ready");
+}
+
+// Whether the work can go up for merge, from the records the commit carries
+// (WORK-CHECK-READY); exit 1 when not. For a pre-push hook or the project's
+// CI: it needs neither the run config nor this machine's runtime directory.
+function commandCheckReady(flags) {
+  if (!flags.work) {
+    throw new Error("check --ready requires --work <WORK-ID>");
+  }
+  const workId = workIdOf(flags, "check");
+  const repoRoot = resolve(flags.repo);
+  const repoLabel = repoLabelFor(repoRoot, flags.repo);
+  const result = workReadiness(repoRoot, workId, { head: flags.head ?? "HEAD", repoLabel });
+  console.log(`${result.ready ? "ready" : "not ready"}: ${result.reason}`);
+  if (!result.ready) {
+    process.exitCode = 1;
+  }
 }
 
 function commandDecide(flags) {

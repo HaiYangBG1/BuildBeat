@@ -76,10 +76,12 @@ src/runtime/facts.js
 src/runtime/findings.js
 src/runtime/hints.js
 src/runtime/hooks.js
+src/runtime/metrics.js
 src/runtime/orchestrator.js
 src/runtime/overview-repos.js
 src/runtime/overview.js
 src/runtime/reader.js
+src/runtime/ready.js
 src/runtime/release.js
 src/runtime/repo-ref.js
 src/runtime/run-record.js

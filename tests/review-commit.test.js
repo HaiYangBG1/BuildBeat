@@ -556,6 +556,35 @@ test("the reviewer is told where the change starts and which commit it saw last"
   ]);
 });
 
+test("the reviewer, not the verifier, is told which checks the project runs elsewhere", () => {
+  const deferred = ["    deferred:", "      - name: browser tests", "        where: CI before the merge"];
+  const { root } = fixture({
+    projectConfig: yaml([
+      "workers:", "  verifier:", "    command: node", "    args:", "      - tools/echo-input.mjs", ...deferred,
+      "  reviewer:", "    command: node", "    args:", "      - tools/echo-input.mjs",
+    ]),
+  });
+  // Each worker leaves what it was told about deferred checks beside the
+  // run; the reviewer reports it as a P3 finding, which blocks nothing.
+  commit(root, "add a worker that reports its input", {
+    "tools/echo-input.mjs": [
+      'import { writeFileSync } from "node:fs";',
+      "const input = JSON.parse(process.env.BUILDBEAT_INPUT);",
+      'const summary = `${input.step} deferred=${JSON.stringify(input.deferred ?? null)}`;',
+      'if (input.step === "review") writeFileSync(process.env.BUILDBEAT_OUTPUT, JSON.stringify({ findings: [{ severity: "P3", summary }] }));',
+      'else if (input.deferred !== undefined) process.exit(1);',
+      "",
+    ].join("\n"),
+  });
+  commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  const checked = cli(["check", "--repo", root, "--work", WORK]);
+  assert.match(checked.out, /^ {2}left out of verify: browser tests \(CI before the merge\)$/m);
+  const reviewed = review(root);
+  assert.equal(reviewed.status, 0, reviewed.all);
+  const summaries = jsonl(root, "review-findings.jsonl").filter((row) => row.kind === "finding").map((row) => row.summary);
+  assert.deepEqual(summaries, ['review deferred=[{"name":"browser tests","where":"CI before the merge"}]']);
+});
+
 test("the commands of earlier versions are unknown commands", () => {
   const { root } = fixture();
   for (const old of ["run", "stop", "gc", "watch", "start", "resume", "overview", "inbox", "metrics", "approve", "reject", "findings", "doctor", "preflight", "events", "replay", "observe"]) {

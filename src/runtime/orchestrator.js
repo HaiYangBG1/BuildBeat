@@ -262,6 +262,11 @@ function beginStep(context, stepDef) {
     if (lastReviewed) {
       input.lastReviewed = lastReviewed;
     }
+    // Checks the project deliberately runs elsewhere, not in verify: their
+    // absence from the verify log is the project's choice, not a gap.
+    if (context.deferred?.length > 0) {
+      input.deferred = context.deferred;
+    }
     // The reviewer judges the real render it is shown, not a description.
     const screenshots = currentScreenshots(ledger.state.evidence, before.head);
     if (screenshots.length > 0) {
@@ -865,6 +870,7 @@ export function reviewCommit(options) {
         ledger,
         workspace,
         allowedPaths: options.allowedPaths ?? null,
+        deferred: options.deferred ?? [],
         envelope: options.envelope ?? null,
         redact: options.redact ?? [],
         end: (status, reason) => {
