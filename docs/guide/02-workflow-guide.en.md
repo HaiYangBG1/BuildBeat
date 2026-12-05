@@ -24,12 +24,12 @@ When review after review of a work finds a P0 or P1, `review` prints a `stop:` l
 
 A project has one `delivery/run-config.yaml`; the sample is `templates/run-config.example.yaml`:
 
-- `workers.verifier`, `workers.reviewer`: the two commands (`command`, `args`, and optionally `timeoutMs`, `env`, `inheritEnv`). The verifier is required; the reviewer can wait, or be the tool you already use, see [Only one AI tool, or no review yet](04-adapter-guide.en.md#only-one-ai-tool-or-no-review-yet). The optional `workers.reader` is for the [reader test](07-approval-guide.en.md); without it the reviewer's command is used.
+- `workers.verifier`, `workers.reviewer`: the two commands (`command`, `args`, and optionally `timeoutMs`, `env`, `inheritEnv`). The verifier is required; the reviewer can wait, or be the tool you already use, see [Only one AI tool, or no review yet](04-adapter-guide.en.md#only-one-ai-tool-or-no-review-yet). The optional `workers.reader` is for the [reader test](07-approval-guide.en.md); without it the reviewer's command is used. The verifier may list under `deferred` the checks the project deliberately runs elsewhere instead of at review (each with `name` and `where`); the reviewer is given the list and does not ask for them because the verify log lacks them.
 - `envelope`: the directory of the review prompts, and variables.
 - `requires`: commands and minimum versions that must be there before a round starts; a missing one is reported plainly at once.
 - `redact`: regular expressions for masking evidence logs before they are written to disk.
 - `requireScreenshot: true`: for projects with a UI, see [Evidence](06-evidence-guide.en.md).
-- `maxReviewSeverity`: defaults to `P2`, meaning P0 and P1 block an approval; with `P3`, P2 blocks too.
+- `maxReviewSeverity`: defaults to `P2`, meaning P0 and P1 block an approval; with `P3`, P2 blocks too. The prompt decides what counts as P1: the bundled prompt asks that a P1 say how it happens in real use, and puts problems that only appear under contrived conditions at P2; acceptance items marked as confirmed by a person, after the merge or after the release are not asked for at review.
 - `release`: the release readback command, see [Decisions and evidence](07-approval-guide.en.md).
 
 When one work must differ from the project, write only the keys to override in `delivery/work/<ID>/run-config.yaml`. That file also takes:

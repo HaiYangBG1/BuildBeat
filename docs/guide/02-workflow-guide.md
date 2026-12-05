@@ -24,12 +24,12 @@
 
 项目一份 `delivery/run-config.yaml`，样板是 `templates/run-config.example.yaml`：
 
-- `workers.verifier`、`workers.reviewer`：两条命令（`command`、`args`，可写 `timeoutMs`、`env`、`inheritEnv`）。验证必填；审查可以先不配，也可以用你手上那个工具，见[只有一个 AI 工具，或者先不配审查](04-adapter-guide.md#只有一个-ai-工具或者先不配审查)。可选的 `workers.reader` 是[读者测试](07-approval-guide.md)用的，不写就用审查者的命令。
+- `workers.verifier`、`workers.reviewer`：两条命令（`command`、`args`，可写 `timeoutMs`、`env`、`inheritEnv`）。验证必填；审查可以先不配，也可以用你手上那个工具，见[只有一个 AI 工具，或者先不配审查](04-adapter-guide.md#只有一个-ai-工具或者先不配审查)。可选的 `workers.reader` 是[读者测试](07-approval-guide.md)用的，不写就用审查者的命令。验证可以写 `deferred`，列出项目有意不在送审里跑、放在别处跑的检查（每项 `name` 和 `where`），审查者会收到这张表，不因为验证日志里没跑而要求补跑。
 - `envelope`：审查提示词所在目录和变量。
 - `requires`：开跑前要有的命令和最低版本，缺了直接报清楚。
 - `redact`：证据日志落盘前脱敏用的正则。
 - `requireScreenshot: true`：有界面的项目，见[证据](06-evidence-guide.md)。
-- `maxReviewSeverity`：默认 `P2`，即 P0、P1 拦批准；写 `P3` 则 P2 也拦。
+- `maxReviewSeverity`：默认 `P2`，即 P0、P1 拦批准；写 `P3` 则 P2 也拦。哪些问题算 P1 由提示词定：随包的提示词要求 P1 写得出真实使用中怎么触发，只在构造条件下出现的记 P2；写明由人确认、合并后或上线后才能核对的验收，送审时不追。
 - `release`：上线回读命令，见[决定与证据](07-approval-guide.md)。
 
 单项工作要和项目不一样时，在 `delivery/work/<ID>/run-config.yaml` 里只写要覆盖的键。那里还能写：
