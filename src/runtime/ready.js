@@ -62,20 +62,20 @@ function decisionRows(text) {
   return { rows, badLine: null };
 }
 
-// Paths every commit after `from` up to `to` touches, submodule pointers
-// included whatever diff.ignoreSubmodules says. A change made and then
-// undone still counts: it is in what gets pushed. A merge counts only for
-// what it changes beyond merging its parents (a conflict resolved by
-// hand): against its first parent it would repeat the approved change
-// itself (CI's merge preview of a pull request), and the commits it brings
-// in are listed one by one. Git before 2.36 has no remerge diff; there a
-// merge counts against each parent.
+// Paths that differ outside nothing but the records between `from` and
+// `to`: the final trees compared (whatever a merge did, by hand or by
+// rename detection, lands in `to`), plus every non-merge commit in between
+// (a change made and undone again is still in what gets pushed). Submodule
+// pointers count whatever diff.ignoreSubmodules says. Plain diffs only: no
+// merge is redone, so the answer needs no write access and does not depend
+// on the Git version or on merge drivers. A clean merge (CI's merge preview
+// of a pull request) adds nothing here; the commits it brings in are
+// listed one by one.
 function pathsTouched(repoRoot, from, to) {
-  const args = (merges) => [
-    "log", merges, "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--format=", `${from}..${to}`,
-  ];
-  const out = tryGit(repoRoot, args("--diff-merges=remerge")) ?? git(repoRoot, args("-m"));
-  return [...new Set(out.split("\0").filter(Boolean))];
+  const opts = ["--no-renames", "--ignore-submodules=none", "--no-ext-diff", "--name-only", "-z"];
+  const final = git(repoRoot, ["diff", ...opts, from, to]);
+  const commits = git(repoRoot, ["log", "--no-merges", ...opts, "--format=", `${from}..${to}`]);
+  return [...new Set(`${final}\0${commits}`.split("\0").filter(Boolean))];
 }
 
 // A path as one line of output.

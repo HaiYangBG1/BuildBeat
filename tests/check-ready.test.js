@@ -265,3 +265,19 @@ test("--head on another commit does not look at what the checkout left uncommitt
   assert.equal(ready(root, ["--head", records]).status, 0);
   assert.match(ready(root).out, /^not ready: 1 record file\(s\) of WORK-A are not committed/);
 });
+
+test("merging two lines of records at once after the approval is still ready", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  git(root, ["switch", "-q", "-c", "work"]);
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  const records = commit(root, "record the review and approval of WORK-A");
+  for (const name of ["one", "two"]) {
+    git(root, ["switch", "-q", "-c", name, records]);
+    commit(root, `note ${name}`, { [`delivery/work/${WORK}/${name}.md`]: `${name}\n` });
+  }
+  git(root, ["switch", "-q", "work"]);
+  git(root, ["merge", "-q", "--no-edit", "one", "two"]);
+  const result = ready(root);
+  assert.equal(result.status, 0, result.all);
+});
