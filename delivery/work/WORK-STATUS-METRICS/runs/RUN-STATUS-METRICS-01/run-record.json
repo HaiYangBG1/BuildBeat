@@ -1,0 +1,124 @@
+{
+  "run": "RUN-STATUS-METRICS-01",
+  "work": "WORK-STATUS-METRICS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-STATUS-METRICS-02 (same work WORK-STATUS-METRICS)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:c4bd14339be3dc241f63455ca4f647e1cd00f258a207470967262ad72257ed98"
+  },
+  "startedAt": "2026-12-05T09:31:48.284Z",
+  "finishedAt": "2026-12-05T09:43:07.418Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 304842
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 374000
+  },
+  "workspaces": {
+    "RUN-STATUS-METRICS-01": {
+      "repo": ".",
+      "branch": "run/RUN-STATUS-METRICS-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-STATUS-METRICS-01",
+      "base": "2f8ed645f4e17d2e3588299fd1b72889e37ace58",
+      "candidate": "32d84eb86e379a087fabb270fb1390479da5ca3d"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "32d84eb86e379a087fabb270fb1390479da5ca3d",
+      "digest": "sha256:892015b5dc1f148524373e8976f64c4a377e574df17cdf448171e9cff6d8880b",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "32d84eb86e379a087fabb270fb1390479da5ca3d",
+      "digest": "sha256:c430af84757820eca58b4ea6df293031e9fb13c955d2636f30903137c9417b64",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "32d84eb86e379a087fabb270fb1390479da5ca3d",
+      "digest": "sha256:651a63694786acf0516f2dbac0c49c3ad2eb603b6867b204036381b665a815df",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "`src/runtime/metrics.js` 丢弃所有没有 `pass: true` 的旧记录，导致 `--metrics --work WORK-COMMITTED-WORKS` 在已有三轮归档审查时仍报告零项工作，连旧记录里可用的轮数和阻断意见也一起漏算。"
+        },
+        {
+          "severity": "P1",
+          "summary": "`src/runtime/metrics.js` 把启动过审查器的轮次都视为已审，导致 `WORK-SINGLE-TOOL` 因工具故障没有审查结论的首轮被记为零阻断，首次完成审查的 8 条阻断意见全部被归入后续轮次。"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查进程被杀后隔天重跑时，`src/runtime/work-cost.js` 把重跑时补记的结束事件当作实际结束时间，将进程退出后无人运行的整段时间计入验证或审查耗时。"
+        },
+        {
+          "severity": "P1",
+          "summary": "一项工作获批后为补改动再次送审、而新一轮尚未获批时，`src/runtime/metrics.js` 的轮数停在原批准轮，验证和审查耗时及阻断意见却纳入新一轮，使同一送审阶段的统计使用不同的轮次范围。"
+        },
+        {
+          "severity": "P1",
+          "summary": "`--since` 接受 2 月 30 日一类不存在的日期并自动推算到 3 月，用户输错日期时仍会得到按错误起点筛选的报告。"
+        },
+        {
+          "severity": "P1",
+          "summary": "`tests/metrics.test.js` 只用不存在的工作编号检查 `--work`，因此即使该参数对有效编号也一律返回空，仍能通过验收测试。"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文流程指南把第二轮及以后描述为只审上一轮修补，但清理本机运行台账后继续送审时，历史轮次仍可从归档统计，审查器却可能收到全量差异。"
+        },
+        {
+          "severity": "P2",
+          "summary": "文字明细用固定宽度直接拼接工作编号和轮数，轮数达到三位数时会把 `WORK-A` 的 108 轮显示成 `WORK-A108`。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
