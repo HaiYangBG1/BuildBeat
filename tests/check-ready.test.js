@@ -5,9 +5,14 @@
 // person's decision, with nothing approved and no records committed.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
-import { PROJECT_CONFIG, cli, commit, decide, fixture, review, write, yaml } from "./support/review.js";
+import { acceptWork } from "../src/runtime/decisions.js";
+import { PROJECT_CONFIG, cli, commit, decide, fixture, git, review, write, yaml } from "./support/review.js";
+import { tempDir } from "./support/tmp.js";
 
 const WORK = "WORK-A";
 const ready = (root, extra = []) => cli(["check", "--repo", root, "--work", WORK, "--ready", ...extra]);
@@ -27,16 +32,17 @@ function approve(root, candidate) {
 
 test("a work nobody approved is not ready, and says what comes next", () => {
   const { root } = fixture({ prefix: "bb-ready-" });
+  commit(root, "record the acceptance of WORK-A");
   let result = ready(root);
   assert.equal(result.status, 1);
   assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A; buildbeat review --repo \S+ --work WORK-A, then have a person approve it and commit the records\n$/);
 
-  // Reviewed, waiting for the decision, records committed: still not ready.
-  reviewed(root);
-  commit(root, "record the review of WORK-A");
+  // Reviewed and waiting for the decision: sending it to review again would
+  // supersede the waiting review, so the person is asked for instead.
+  const candidate = reviewed(root);
   result = ready(root);
   assert.equal(result.status, 1);
-  assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A/);
+  assert.equal(result.out, `not ready: review RUN-A-01 of WORK-A (${candidate.slice(0, 7)}) waits for a person's decision; have them approve it, then commit the records of WORK-A\n`);
 });
 
 test("an approved work whose records are committed is ready", () => {
@@ -47,7 +53,7 @@ test("an approved work whose records are committed is ready", () => {
   // The approval is only in the checkout so far.
   let result = ready(root);
   assert.equal(result.status, 1);
-  assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A/);
+  assert.match(result.out, /^not ready: \d+ record file\(s\) of WORK-A are not committed/);
 
   const records = commit(root, "record the review and approval of WORK-A");
   result = ready(root);
@@ -69,22 +75,24 @@ test("after the approval only the work's own records may change", () => {
   commit(root, "add the result page of WORK-A", { [`delivery/work/${WORK}/notes.md`]: "notes\n" });
   assert.equal(ready(root).status, 0);
 
+  // A change made and undone again is still in what gets pushed.
   commit(root, "touch something else", { "src/other.txt": "other\n" });
+  commit(root, "undo it", { "src/other.txt": null });
   const result = ready(root);
   assert.equal(result.status, 1);
-  assert.match(result.out, new RegExp(`^not ready: \\w{7} changes 1 file\\(s\\) outside delivery/work/WORK-A/ after approved commit ${candidate.slice(0, 7)} \\(RUN-A-01\\), e\\.g\\. src/other\\.txt; buildbeat review --repo \\S+ --work WORK-A\\n$`));
+  assert.match(result.out, new RegExp(`^not ready: the commits after approved commit ${candidate.slice(0, 7)} \\(RUN-A-01\\) up to \\w{7} change 1 file\\(s\\) outside delivery/work/WORK-A/, e\\.g\\. src/other\\.txt; buildbeat review --repo \\S+ --work WORK-A\\n$`));
 });
 
-test("--head checks another commit; a commit without the approval is not ready", () => {
+test("--head judges another commit, with the records the checkout carries", () => {
   const { root } = fixture({ prefix: "bb-ready-" });
   const candidate = reviewed(root);
   approve(root, candidate);
   const records = commit(root, "record the review and approval of WORK-A");
   assert.equal(ready(root, ["--head", records]).status, 0);
-  // The approved commit itself does not carry the approval yet.
+  // The approved commit itself, its records committed on top of it.
   const result = ready(root, ["--head", candidate]);
-  assert.equal(result.status, 1);
-  assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A/);
+  assert.equal(result.status, 0, result.all);
+  assert.match(result.out, new RegExp(`records committed at ${records.slice(0, 7)}\\n$`));
   const bad = ready(root, ["--head", "no-such-commit"]);
   assert.equal(bad.status, 1);
   assert.match(bad.err, /^error: no-such-commit is not a commit in this repository$/m);
@@ -130,4 +138,58 @@ test("--ready needs a work, and --head needs --ready", () => {
   const headAlone = cli(["check", "--repo", root, "--head", "HEAD"]);
   assert.equal(headAlone.status, 1);
   assert.match(headAlone.err, /^error: --head goes with --ready$/m);
+});
+
+test("only an approval of a review's final step counts; a torn decision line stops the check", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const head = commit(root, "add the feature\n\nWork: WORK-A", { "src/feature.txt": "hello\n" });
+  const decisions = join(root, "delivery", "work", WORK, "decisions.jsonl");
+  const digest = `sha256:${createHash("sha256").update(readFileSync(join(root, "delivery", "work", WORK, "work.md"), "utf8")).digest("hex")}`;
+  // An earlier version's approval of an intermediate step.
+  appendFileSync(decisions, `${JSON.stringify({ run: "RUN-A-00", decision: "approved", transition: "enter-build", subject: { candidate: head, planDigest: digest } })}\n`);
+  write(root, `delivery/work/${WORK}/runs/RUN-A-00/run-record.json`, "{}\n");
+  commit(root, "an old intermediate approval");
+  let result = ready(root);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A/);
+
+  appendFileSync(decisions, '{"run":"RUN-A-01","decision":"appro\n');
+  commit(root, "a torn line");
+  result = ready(root);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /^not ready: line \d+ of delivery\/work\/WORK-A\/decisions\.jsonl at \w{7} is not a JSON record; restore it from Git history before going on\n$/);
+});
+
+test("a checkout with CRLF line ends in work.md is ready", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  commit(root, "check markdown out with CRLF", { ".gitattributes": "*.md text eol=crlf\n" });
+  const path = `delivery/work/${WORK}/work.md`;
+  rmSync(join(root, path));
+  git(root, ["checkout", "--", path]);
+  assert.match(readFileSync(join(root, path), "utf8"), /\r\n/);
+  acceptWork(root, WORK, { by: "owner", as: "human" });
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  commit(root, "record the review and approval of WORK-A");
+  const result = ready(root);
+  assert.equal(result.status, 0, result.all);
+});
+
+test("a shallow clone without the approved commit says to fetch it", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  commit(root, "record the review and approval of WORK-A");
+  const clone = join(tempDir("bb-ready-clone-"), "c");
+  git(root, ["clone", "-q", "--depth", "1", `file://${root}`, clone]);
+  const result = ready(clone);
+  assert.equal(result.status, 1);
+  assert.match(result.out, new RegExp(`^not ready: approved commit ${candidate.slice(0, 7)} \\(RUN-A-01\\) is not in this clone; fetch the history that holds it \\(a shallow CI checkout needs the full history, e\\.g\\. fetch-depth: 0\\)\\n$`));
+});
+
+test("a commit without work.md says what to do", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const result = cli(["check", "--repo", root, "--work", "WORK-Z", "--ready"]);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /^not ready: \w{7} has no delivery\/work\/WORK-Z\/work\.md; commit the accepted work\.md, or check a commit that has it\n$/);
 });

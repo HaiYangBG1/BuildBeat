@@ -6,16 +6,19 @@
 // committed; the project's own CI check failed, and the pull request sat
 // unnoticed for five hours after the session had ended.
 //
-// Ready means: the latest decision on a review of the work approved it; the
-// approved commit is the commit checked, or the commits after it change
-// only the work's own folder; that commit carries the approval, its run
-// record and the work.md that was approved. Undecided P0/P1 findings need
+// Ready means: no review of the work waits for a decision; the latest
+// decision on a review's final step approved it; the approved commit is the
+// commit checked, or every commit after it changes only the work's own
+// folder; the records (the approval, its run record, the approved work.md)
+// are committed. Undecided P0/P1 findings need
 // no second look: an approval is refused while any is open, and a later
 // review runs on a later commit, which the second rule already catches.
 // Ready is not permission to merge, push or release.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+
+import { waitingReview } from "./decisions.js";
 
 function git(repoRoot, args) {
   return execFileSync("git", ["-C", repoRoot, ...args], {
@@ -35,73 +38,94 @@ function tryGit(repoRoot, args) {
 
 const sha256 = (text) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 
-function jsonlRows(text) {
+const short = (sha) => sha.slice(0, 7);
+
+// The rows of a decisions file, or the number of the first line that is not
+// a JSON object: a torn line could hide a later decision, so it is never
+// skipped.
+function decisionRows(text) {
   const rows = [];
-  for (const line of (text ?? "").split("\n")) {
-    if (line.trim() === "") continue;
+  const lines = (text ?? "").split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].trim() === "") continue;
+    let row;
     try {
-      rows.push(JSON.parse(line));
+      row = JSON.parse(lines[index]);
     } catch {
-      // A torn or hand-edited line is not a decision.
+      return { rows, badLine: index + 1 };
     }
+    if (row === null || typeof row !== "object" || Array.isArray(row)) {
+      return { rows, badLine: index + 1 };
+    }
+    rows.push(row);
   }
-  return rows;
+  return { rows, badLine: null };
 }
 
-const short = (sha) => sha.slice(0, 7);
+// Paths every commit after `from` up to `to` touches, merges against each
+// parent, submodule pointers included whatever diff.ignoreSubmodules says.
+// A change made and then undone still counts: it is in what gets pushed.
+function pathsTouched(repoRoot, from, to) {
+  const out = git(repoRoot, [
+    "log", "-m", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--format=", `${from}..${to}`,
+  ]);
+  return [...new Set(out.split(/[\0\n]/).filter(Boolean))];
+}
+
+// The digests an approval may have recorded for this work.md: the text Git
+// holds, and the same text with CRLF line ends, which is what a checkout
+// with core.autocrlf or an eol attribute hashed.
+function descriptionDigests(text) {
+  return [sha256(text), sha256(text.replace(/\r?\n/g, "\r\n"))];
+}
 
 // { ready, reason } for one work at one commit. `reason` is one line: what
 // is missing and the next step when not ready, what was found when ready.
+// `head` is the commit to judge (default HEAD). The records are read from
+// the checkout's HEAD when it contains that commit (a session checking the
+// approved commit itself, its records committed on top), else from the
+// commit itself (CI checking a pushed head).
 export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "." } = {}) {
-  const resolved = tryGit(repoRoot, ["rev-parse", "--verify", `${head}^{commit}`])?.trim();
+  const resolved = tryGit(repoRoot, ["rev-parse", "--verify", "--end-of-options", `${head}^{commit}`])?.trim();
   if (!resolved) {
     throw new Error(`${head} is not a commit in this repository`);
   }
+  const checkout = tryGit(repoRoot, ["rev-parse", "--verify", "HEAD^{commit}"])?.trim() ?? null;
+  const source = checkout && (checkout === resolved || tryGit(repoRoot, ["merge-base", "--is-ancestor", resolved, checkout]) !== null)
+    ? checkout
+    : resolved;
   const folder = `delivery/work/${workId}`;
-  const at = (path) => tryGit(repoRoot, ["show", `${resolved}:${folder}/${path}`]);
+  const at = (path) => tryGit(repoRoot, ["show", `${source}:${folder}/${path}`]);
   const review = `buildbeat review --repo ${repoLabel} --work ${workId}`;
   const notReady = (reason) => ({ ready: false, head: resolved, reason });
 
   const description = at("work.md");
   if (description === null) {
-    return notReady(`${short(resolved)} has no ${folder}/work.md`);
+    return notReady(`${short(source)} has no ${folder}/work.md; commit the accepted work.md, or check a commit that has it`);
   }
-  // The latest decision on a review; an acceptance or a close is not one.
-  const decided = jsonlRows(at("decisions.jsonl")).filter((row) => typeof row.run === "string");
+  const { rows, badLine } = decisionRows(at("decisions.jsonl"));
+  if (badLine !== null) {
+    return notReady(`line ${badLine} of ${folder}/decisions.jsonl at ${short(source)} is not a JSON record; restore it from Git history before going on`);
+  }
+  // Decisions on a review's final step. Earlier versions also recorded
+  // approvals of intermediate steps (enter-build, enter-fix): not a merge.
+  const decided = rows.filter((row) => row.transition === "enter-wait-merge" && typeof row.run === "string");
   const latest = decided.at(-1);
-  if (!latest) {
-    return notReady(`${short(resolved)} carries no approved review of ${workId}; ${review}, then have a person approve it and commit the records`);
-  }
-  if (latest.decision !== "approved" || typeof latest.subject?.candidate !== "string") {
-    return notReady(`the latest decision on ${workId} at ${short(resolved)} is ${latest.decision} (${latest.run}); fix it in a new commit and ${review}`);
-  }
-  const candidate = latest.subject.candidate;
-  if (tryGit(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]) === null) {
-    return notReady(`approved commit ${short(candidate)} is not in this repository; fetch it, or ${review}`);
-  }
-  if (candidate !== resolved) {
-    if (tryGit(repoRoot, ["merge-base", "--is-ancestor", candidate, resolved]) === null) {
-      return notReady(`${short(resolved)} does not contain approved commit ${short(candidate)} (${latest.run}); ${review}`);
-    }
-    const changed = git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", candidate, resolved])
-      .split("\0")
-      .filter(Boolean);
-    const outside = changed.filter((path) => !path.startsWith(`${folder}/`));
-    if (outside.length > 0) {
-      return notReady(`${short(resolved)} changes ${outside.length} file(s) outside ${folder}/ after approved commit ${short(candidate)} (${latest.run}), e.g. ${outside[0]}; ${review}`);
-    }
-  }
-  if (sha256(description) !== latest.subject.planDigest) {
-    return notReady(`work.md at ${short(resolved)} is not the one approved in ${latest.run}; accept it again and ${review}`);
-  }
-  if (at(`runs/${latest.run}/run-record.json`) === null) {
-    return notReady(`${short(resolved)} does not carry ${folder}/runs/${latest.run}/run-record.json; commit the review records of ${workId}`);
+  // A review still waiting for the person (this machine's runtime only).
+  const waiting = waitingReview(repoRoot, workId);
+  if (waiting && !decided.some((row) => row.run === waiting.runId)) {
+    return notReady(`review ${waiting.runId} of ${workId} (${short(waiting.candidate)}) waits for a person's decision; have them approve it, then commit the records of ${workId}`);
   }
   // Records the checkout has but HEAD does not: a decision made since,
-  // findings, a run record. Only when the commit checked is the checkout's.
-  const checkout = tryGit(repoRoot, ["rev-parse", "HEAD"])?.trim();
-  if (checkout === resolved) {
-    const dirty = git(repoRoot, ["status", "--porcelain", "-z", "--untracked-files=all", "--", folder])
+  // findings, a run record. Before the decisions are judged, so that an
+  // approval made and not yet committed is not reported as missing. Read
+  // without refreshing the index.
+  if (source === checkout) {
+    const dirty = execFileSync("git", ["-C", repoRoot, "status", "--porcelain", "-z", "--untracked-files=all", "--", folder], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    })
       .split("\0")
       .filter(Boolean)
       .map((entry) => entry.slice(3));
@@ -109,12 +133,37 @@ export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "."
       return notReady(`${dirty.length} record file(s) of ${workId} are not committed, e.g. ${dirty[0]}; commit them`);
     }
   }
+  if (!latest) {
+    return notReady(`${short(source)} carries no approved review of ${workId}; ${review}, then have a person approve it and commit the records`);
+  }
+  if (latest.decision !== "approved" || typeof latest.subject?.candidate !== "string") {
+    return notReady(`the latest decision on ${workId} at ${short(source)} is ${latest.decision} (${latest.run}); fix it in a new commit and ${review}`);
+  }
+  const candidate = latest.subject.candidate;
+  if (candidate !== resolved) {
+    if (tryGit(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]) === null) {
+      return notReady(`approved commit ${short(candidate)} (${latest.run}) is not in this clone; fetch the history that holds it (a shallow CI checkout needs the full history, e.g. fetch-depth: 0)`);
+    }
+    if (tryGit(repoRoot, ["merge-base", "--is-ancestor", candidate, resolved]) === null) {
+      return notReady(`${short(resolved)} does not contain approved commit ${short(candidate)} (${latest.run}); ${review}`);
+    }
+    const outside = pathsTouched(repoRoot, candidate, resolved).filter((path) => !path.startsWith(`${folder}/`));
+    if (outside.length > 0) {
+      return notReady(`the commits after approved commit ${short(candidate)} (${latest.run}) up to ${short(resolved)} change ${outside.length} file(s) outside ${folder}/, e.g. ${outside[0]}; ${review}`);
+    }
+  }
+  if (!descriptionDigests(description).includes(latest.subject.planDigest)) {
+    return notReady(`work.md at ${short(source)} is not the one approved in ${latest.run}; accept it again and ${review}`);
+  }
+  if (at(`runs/${latest.run}/run-record.json`) === null) {
+    return notReady(`${short(source)} does not carry ${folder}/runs/${latest.run}/run-record.json; commit the review records of ${workId}`);
+  }
   const reviewed = latest.reviewed === false ? "verified, not reviewed" : "reviewed";
   return {
     ready: true,
     head: resolved,
     candidate,
     run: latest.run,
-    reason: `${workId} approved ${short(candidate)} (${latest.run}, ${reviewed}) by ${latest.by ?? "?"}; records committed at ${short(resolved)}`,
+    reason: `${workId} approved ${short(candidate)} (${latest.run}, ${reviewed}) by ${latest.by ?? "?"}; records committed at ${short(source)}`,
   };
 }
