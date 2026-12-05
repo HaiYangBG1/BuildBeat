@@ -8,6 +8,7 @@ import test from "node:test";
 
 import { OrchestratorError } from "../src/runtime/orchestrator.js";
 import { acquireLock, lockPathFor, releaseLock } from "../src/workspace/workspace-manager.js";
+import { acceptWork } from "../src/runtime/decisions.js";
 import { addWork, commit, fixture, git, reviewWith } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
 
@@ -79,4 +80,22 @@ test("the repository locks are shared by its worktrees; a run's own lock stays i
   assert.equal(lockPathFor(other, "RUN-B-01"), join(other, ".buildbeat", "runtime", "locks", "RUN-B-01.lock"));
   // Nothing of the repository's locks lands in a checkout.
   assert.ok(!lockPathFor(root, "active-run", { repository: true }).startsWith(join(root, ".buildbeat")));
+});
+
+test("a review from another worktree does not reuse a run number whose branch is still there", () => {
+  // A killed review leaves its run branch, shared by every worktree, while
+  // its ledger stays in its own checkout: another worktree numbered its run
+  // onto that branch and could not start.
+  const { root, work } = fixture({ prefix: "bb-lock-" });
+  const other = join(tempDir("bb-lock-wt-"), "b");
+  git(root, ["worktree", "add", "-q", "-b", "other", other]);
+  // A review in the first worktree was killed: its run branch is left,
+  // and its ledger is in that worktree only.
+  git(root, ["branch", "run/RUN-A-01"]);
+
+  acceptWork(other, work, { by: "owner", as: "human" });
+  commit(other, "add the feature here", { "src/feature.txt": "hello\n" });
+  const second = reviewWith(other, work);
+  assert.equal(second.runId, "RUN-A-02");
+  assert.equal(second.state.run.status, "WAITING_HUMAN");
 });

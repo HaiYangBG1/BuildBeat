@@ -171,6 +171,26 @@ export function nextAttemptId(repoRoot, workId, family) {
       }
     }
   }
+  // Run branches outlive their runs (they keep the reviewed commit
+  // reachable) and every git worktree of the repository shares them; a
+  // checkout that never saw an earlier run of the work, such as another
+  // worktree, must not number its run onto one (WORK-WORKTREE-LOCK).
+  let branches = "";
+  try {
+    branches = execFileSync(
+      "git",
+      ["-C", repoRoot, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/heads/run/"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+  } catch {
+    // not a git repository: nothing to collide with
+  }
+  for (const name of branches.split("\n")) {
+    const match = name.trim().match(pattern);
+    if (match) {
+      max = Math.max(max, Number(match[1]));
+    }
+  }
   return `${family}-${String(max + 1).padStart(2, "0")}`;
 }
 

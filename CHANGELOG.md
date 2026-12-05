@@ -4,7 +4,7 @@ Earlier history: see tag v5.5.0.
 
 ## Unreleased
 
-- One review at a time now holds across the git worktrees of a repository (WORK-WORKTREE-LOCK, #149). The repository's review lock and the lock on its shared git state moved from each checkout's `.buildbeat/runtime/locks/` to `<git-common-dir>/buildbeat/locks/`, which every worktree finds; a run's own lock stays in its checkout. A review sent from a second worktree while one runs is refused at once with `another review is running in this repository; held by …`, as in a single checkout. Upgrade every session working on a repository together: an older version still looks in the checkout and does not see the shared lock.
+- One review at a time now holds across the git worktrees of a repository (WORK-WORKTREE-LOCK, #149). The repository's review lock and the lock on its shared git state moved from each checkout's `.buildbeat/runtime/locks/` to `<git-common-dir>/buildbeat/locks/`, which every worktree finds; a run's own lock stays in its checkout. A review sent from a second worktree while one runs is refused at once with `another review is running in this repository; held by …`, as in a single checkout. A review also numbers its run past any `run/` branch a killed review left, so a worktree that never saw that run does not collide with its branch. Upgrade every session working on a repository together: an older version still looks in the checkout and does not see the shared lock.
 
 ## v6.2.1 — 2026-11-19（发版不再需要登录 npm）
 
