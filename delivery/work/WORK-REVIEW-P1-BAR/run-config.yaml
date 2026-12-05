@@ -1,0 +1,7 @@
+# What WORK-REVIEW-P1-BAR may change; everything else comes from delivery/run-config.yaml.
+allowedPaths:
+  - templates/envelope
+  - delivery/envelope
+  - example/delivery/envelope
+  - docs/guide
+  - CHANGELOG.md
