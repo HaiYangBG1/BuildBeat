@@ -55,15 +55,16 @@ function sha256(text) {
   return `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 }
 
-// One review runs in a repository at a time: it holds the repository's
-// active-run lock and its own run lock until it returns. A lock whose owner
+// One review runs in a repository at a time, across all its git worktrees:
+// it holds the repository's active-run lock and its own run lock until it
+// returns. A lock whose owner
 // process is gone is reclaimed inside acquireLock; what is reported here is
 // held, and names its owner.
 const ACTIVE_LOCK = "active-run";
 
 function withRunLock(repoRoot, runId, fn) {
   try {
-    acquireLock(repoRoot, ACTIVE_LOCK);
+    acquireLock(repoRoot, ACTIVE_LOCK, { repository: true });
   } catch (error) {
     const detail = error.lock?.detail;
     throw new OrchestratorError(
@@ -78,7 +79,7 @@ function withRunLock(repoRoot, runId, fn) {
       releaseLock(repoRoot, runId);
     }
   } finally {
-    releaseLock(repoRoot, ACTIVE_LOCK);
+    releaseLock(repoRoot, ACTIVE_LOCK, { repository: true });
   }
 }
 

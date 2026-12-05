@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- One review at a time now holds across the git worktrees of a repository (WORK-WORKTREE-LOCK, #149). The repository's review lock and the lock on its shared git state moved from each checkout's `.buildbeat/runtime/locks/` to `<git-common-dir>/buildbeat/locks/`, which every worktree finds; a run's own lock stays in its checkout. A review sent from a second worktree while one runs is refused at once with `another review is running in this repository; held by …`, as in a single checkout. Upgrade every session working on a repository together: an older version still looks in the checkout and does not see the shared lock.
+
 ## v6.2.1 — 2026-11-19（发版不再需要登录 npm）
 
 > **Published.** `@haiyangbg/buildbeat@6.2.1` was published on 2026-11-19 from `main` (release PR #146, merge commit `9cb074f`, annotated tag `v6.2.1`) through OIDC Trusted Publishing to dist-tag **`latest`** (run 44523014501). The first attempt published the package but could not move `next` (E403, "This trusted publisher cannot manage dist-tags": "Allow npm dist-tag" had not been saved on the trusted publisher). After the owner enabled it, re-running the failed jobs found the identical package already published, moved `next` to `6.2.1` with the workflow's own identity, and the verify job passed, including the `latest` and `next` check; nobody logged in to npm. The driving session approved the `npm-publish` environment for both attempts with the owner's account, as the owner said to release end to end. Independent readback from `registry.npmjs.org`: version 6.2.1, integrity `sha512-agrMUPbJXzsHDxsoqHVqku1VB0EvEDOhAoyR0rFFQKObf3CgrxThSq+fIQmHG9R1SX5iuirxQEyGWfYwGBNAlw==`, shasum `b5a54f7d1f2b8dbffccb9ec44bde8f1fc197dafb`, 102 files, each byte-identical to the tagged source; an isolated install prints `6.2.1` and the bare command exits 0 without writing; SLSA v1 provenance; `npm audit signatures` verified the registry signature and the attestation. The Claude Code plugin stays 0.9.0.

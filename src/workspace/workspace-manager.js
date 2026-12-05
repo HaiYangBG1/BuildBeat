@@ -7,9 +7,9 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export class WorkspaceError extends Error {
   constructor(message, details = {}) {
@@ -42,8 +42,35 @@ function git(cwd, args) {
 const OWNER_FILE = "owner.json";
 const CLAIM_SLOTS = 16;
 
-function lockPathFor(repoRoot, id) {
-  return join(repoRoot, ".buildbeat", "runtime", "locks", `${id}.lock`);
+// A checkout's own locks (one per run) live in the checkout, beside its run
+// ledgers. Locks for the whole repository (one review at a time, writes to
+// the shared .git) live in the git directory every worktree of the
+// repository shares (WORK-WORKTREE-LOCK): kept per checkout, several
+// worktrees of one repository reviewed at once and overloaded the machine.
+// Outside a git repository there is only the checkout.
+const repositoryLockDirs = new Map();
+
+function repositoryLockDir(repoRoot) {
+  if (!repositoryLockDirs.has(repoRoot)) {
+    let dir;
+    try {
+      const common = execFileSync("git", ["-C", repoRoot, "rev-parse", "--git-common-dir"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      // One spelling for every worktree: /var and /private/var are one place.
+      dir = join(realpathSync(resolve(repoRoot, common)), "buildbeat", "locks");
+    } catch {
+      dir = join(repoRoot, ".buildbeat", "runtime", "locks");
+    }
+    repositoryLockDirs.set(repoRoot, dir);
+  }
+  return repositoryLockDirs.get(repoRoot);
+}
+
+export function lockPathFor(repoRoot, id, { repository = false } = {}) {
+  const dir = repository ? repositoryLockDir(repoRoot) : join(repoRoot, ".buildbeat", "runtime", "locks");
+  return join(dir, `${id}.lock`);
 }
 
 function pidAlive(pid) {
@@ -179,8 +206,7 @@ export function reclaimStaleLock(lockPath, expectedOwner, { isAlive = pidAlive }
   return false;
 }
 
-function heldError(id, seen) {
-  const where = `.buildbeat/runtime/locks/${id}.lock`;
+function heldError(id, seen, where) {
   let detail;
   if (seen.state === "alive") {
     detail = `held by ${describeLockOwner(seen.owner)}; that process is still running: wait for it, or end it once you are sure it is stuck`;
@@ -194,9 +220,9 @@ function heldError(id, seen) {
   return new WorkspaceError(`run ${id} is already locked: ${detail}`, { lock: { id, ...seen, detail } });
 }
 
-export function acquireLock(repoRoot, runId) {
-  mkdirSync(join(repoRoot, ".buildbeat", "runtime", "locks"), { recursive: true });
-  const lockPath = lockPathFor(repoRoot, runId);
+export function acquireLock(repoRoot, runId, { repository = false } = {}) {
+  const lockPath = lockPathFor(repoRoot, runId, { repository });
+  mkdirSync(dirname(lockPath), { recursive: true });
   try {
     takeLock(lockPath);
     return lockPath;
@@ -207,7 +233,8 @@ export function acquireLock(repoRoot, runId) {
   }
   const seen = inspectLock(lockPath);
   if (seen.state !== "dead" || !reclaimStaleLock(lockPath, seen.owner)) {
-    throw heldError(runId, seen.state === "dead" ? inspectLock(lockPath) : seen);
+    const where = repository ? lockPath : `.buildbeat/runtime/locks/${runId}.lock`;
+    throw heldError(runId, seen.state === "dead" ? inspectLock(lockPath) : seen, where);
   }
   writeOwner(lockPath);
   process.stderr.write(`reclaimed stale lock ${runId} (owner ${describeLockOwner(seen.owner)} is gone)\n`);
@@ -219,14 +246,14 @@ function pause(ms) {
 }
 
 // Writes to the repository's shared git state (worktree add/remove, branch
-// create/delete, .git/config) are serialised: with parallel runs two drivers
+// create/delete, .git/config) are serialised across all its worktrees: with parallel runs two drivers
 // could otherwise race on .git/config.lock or index.lock. Held for
 // milliseconds, so a busy lock is waited for (bounded), not reported.
 export function withRepoGitLock(repoRoot, fn, { waitMs = 10_000 } = {}) {
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
-      acquireLock(repoRoot, "@repo-git");
+      acquireLock(repoRoot, "@repo-git", { repository: true });
       break;
     } catch (error) {
       if (!error.lock || Date.now() >= deadline) {
@@ -238,12 +265,12 @@ export function withRepoGitLock(repoRoot, fn, { waitMs = 10_000 } = {}) {
   try {
     return fn();
   } finally {
-    releaseLock(repoRoot, "@repo-git");
+    releaseLock(repoRoot, "@repo-git", { repository: true });
   }
 }
 
-export function releaseLock(repoRoot, runId) {
-  rmSync(lockPathFor(repoRoot, runId), { recursive: true, force: true });
+export function releaseLock(repoRoot, runId, { repository = false } = {}) {
+  rmSync(lockPathFor(repoRoot, runId, { repository }), { recursive: true, force: true });
 }
 
 // `at` checks the workspace out at an existing commit instead of at base (a

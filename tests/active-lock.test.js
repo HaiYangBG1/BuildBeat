@@ -7,15 +7,16 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { OrchestratorError } from "../src/runtime/orchestrator.js";
-import { acquireLock, releaseLock } from "../src/workspace/workspace-manager.js";
-import { commit, fixture, git, reviewWith } from "./support/review.js";
+import { acquireLock, lockPathFor, releaseLock } from "../src/workspace/workspace-manager.js";
+import { addWork, commit, fixture, git, reviewWith } from "./support/review.js";
+import { tempDir } from "./support/tmp.js";
 
 test("a review blocked by the repository lock names the process that holds it", () => {
   // Real incident: a session waited 3h23m behind another work's run with
   // only "another run is active" to go on.
   const { root, work } = fixture({ prefix: "bb-lock-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  acquireLock(root, "active-run");
+  acquireLock(root, "active-run", { repository: true });
   try {
     assert.throws(
       () => reviewWith(root, work),
@@ -30,8 +31,52 @@ test("a review blocked by the repository lock names the process that holds it", 
     assert.equal(existsSync(join(root, ".buildbeat", "worktrees")), false);
     assert.equal(git(root, ["branch", "--list", "run/*"]), "");
   } finally {
-    releaseLock(root, "active-run");
+    releaseLock(root, "active-run", { repository: true });
   }
   // Once the holder is done the same review goes through.
   assert.equal(reviewWith(root, work).state.run.status, "WAITING_HUMAN");
+});
+
+// WORK-WORKTREE-LOCK: the git worktrees of one repository are one
+// repository. Real incident: several sessions, each in its own worktree,
+// reviewed at once; browser tests timed out under the load and a work
+// failed verification three rounds in a row.
+function secondWorktree(root) {
+  const other = join(tempDir("bb-lock-wt-"), "b");
+  git(root, ["worktree", "add", "-q", "-b", "other", other]);
+  addWork(other, "WORK-B");
+  commit(other, "add the other feature", { "src/feature.txt": "other\n" });
+  return other;
+}
+
+test("a review in one worktree waits for no review in another worktree of the same repository", () => {
+  const { root } = fixture({ prefix: "bb-lock-" });
+  const other = secondWorktree(root);
+  acquireLock(root, "active-run", { repository: true });
+  try {
+    assert.throws(
+      () => reviewWith(other, "WORK-B"),
+      (error) =>
+        error instanceof OrchestratorError &&
+        /^another review is running in this repository; held by pid \d+ /.test(error.message),
+    );
+    assert.equal(existsSync(join(other, ".buildbeat", "runtime", "runs")), false);
+    assert.equal(existsSync(join(other, ".buildbeat", "worktrees")), false);
+    assert.equal(git(root, ["branch", "--list", "run/*"]), "");
+  } finally {
+    releaseLock(root, "active-run", { repository: true });
+  }
+  assert.equal(reviewWith(other, "WORK-B").state.run.status, "WAITING_HUMAN");
+});
+
+test("the repository locks are shared by its worktrees; a run's own lock stays in its checkout", () => {
+  const { root } = fixture({ prefix: "bb-lock-" });
+  const other = secondWorktree(root);
+  for (const id of ["active-run", "@repo-git"]) {
+    assert.equal(lockPathFor(other, id, { repository: true }), lockPathFor(root, id, { repository: true }));
+  }
+  assert.notEqual(lockPathFor(other, "RUN-B-01"), lockPathFor(root, "RUN-B-01"));
+  assert.equal(lockPathFor(other, "RUN-B-01"), join(other, ".buildbeat", "runtime", "locks", "RUN-B-01.lock"));
+  // Nothing of the repository's locks lands in a checkout.
+  assert.ok(!lockPathFor(root, "active-run", { repository: true }).startsWith(join(root, ".buildbeat")));
 });
