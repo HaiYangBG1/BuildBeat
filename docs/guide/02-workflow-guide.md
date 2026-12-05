@@ -24,7 +24,7 @@
 
 项目一份 `delivery/run-config.yaml`，样板是 `templates/run-config.example.yaml`：
 
-- `workers.verifier`、`workers.reviewer`：两条命令（`command`、`args`，可写 `timeoutMs`、`env`、`inheritEnv`）。验证必填；审查可以先不配，也可以用你手上那个工具，见[只有一个 AI 工具，或者先不配审查](04-adapter-guide.md#只有一个-ai-工具或者先不配审查)。可选的 `workers.reader` 是[读者测试](07-approval-guide.md)用的，不写就用审查者的命令。
+- `workers.verifier`、`workers.reviewer`：两条命令（`command`、`args`，可写 `timeoutMs`、`env`、`inheritEnv`）。验证必填；审查可以先不配，也可以用你手上那个工具，见[只有一个 AI 工具，或者先不配审查](04-adapter-guide.md#只有一个-ai-工具或者先不配审查)。可选的 `workers.reader` 是[读者测试](07-approval-guide.md)用的，不写就用审查者的命令。验证可以写 `deferred`，列出项目有意不在送审里跑、放在别处跑的检查（每项 `name` 和 `where`），审查者会收到这张表，不因为验证日志里没跑而要求补跑。
 - `envelope`：审查提示词所在目录和变量。
 - `requires`：开跑前要有的命令和最低版本，缺了直接报清楚。
 - `redact`：证据日志落盘前脱敏用的正则。

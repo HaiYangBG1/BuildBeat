@@ -169,3 +169,20 @@ test("every run config shipped in this repository loads unchanged", () => {
     assert.deepEqual(loadReviewConfig(ROOT).files, ["delivery/run-config.yaml"]);
   }
 });
+
+// WORK-VERIFY-DEFERRED: the checks a project deliberately runs elsewhere.
+test("the verifier may list the checks the project runs elsewhere", () => {
+  const lines = ["workers:", "  verifier:", "    command: bash", "    deferred:", "      - name: browser tests", "        where: CI before the merge", "  reviewer:", "    command: sh"];
+  assert.deepEqual(problems(lines), []);
+  assert.deepEqual(loadReviewConfig(project(lines)).deferred, [{ name: "browser tests", where: "CI before the merge" }]);
+  assert.deepEqual(loadReviewConfig(project(WORKERS)).deferred, []);
+});
+
+test("a malformed deferred list is named entry by entry", () => {
+  one(verifier("deferred: browser tests"), /^workers\.verifier\.deferred: must be a list of \{ name, where \}/);
+  one(verifier("deferred:", "  - browser tests"), /^workers\.verifier\.deferred\[0\]: must be a map with name and where/);
+  one(verifier("deferred:", "  - name: browser tests"), /^workers\.verifier\.deferred\[0\]\.where: required, a non-empty string$/);
+  one(verifier("deferred:", "  - name: browser tests", "    where: CI", "    when: later"), /^workers\.verifier\.deferred\[0\]\.when: unknown key/);
+  // Only the verifier takes it.
+  one(problems(["workers:", "  verifier:", "    command: bash", "  reviewer:", "    command: sh", "    deferred:", "      - name: x", "        where: y"]), /^workers\.reviewer\.deferred: unknown key/);
+});

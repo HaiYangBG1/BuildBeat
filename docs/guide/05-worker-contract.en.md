@@ -10,6 +10,6 @@ The review report goes into `$BUILDBEAT_OUTPUT`: `{"status":"succeeded","finding
 
 An unreadable report, a finding without severity, or an exit 0 with no report written (printing it to stdout does not count) is recorded as `invalid-output`. That is tool trouble, and it is no ground for asking for a code change.
 
-The reviewer's input has the work description (`workArtifact`: the path in the repository and the accepted digest), the starting commit, the commit reviewed last time and earlier rulings. Prompts may use them; the reviewer cannot approve on its own.
+The reviewer's input has the work description (`workArtifact`: the path in the repository and the accepted digest), the starting commit, the commit reviewed last time, earlier rulings, and the checks the project deliberately leaves out of verify (`deferred`, when configured). Prompts may use them; the reviewer cannot approve on its own.
 
 When the environment lacks a tool, the backend is unavailable or the sandbox forbids a necessary operation, use exit 75; do not hide an environment problem by changing code. Do not print credentials in logs. The runtime reads back the commit, the exit code and the evidence itself; a self-report does not replace facts.
