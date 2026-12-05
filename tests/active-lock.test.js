@@ -2,7 +2,9 @@
 // repository busy says who holds it and records nothing.
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -98,4 +100,21 @@ test("a review from another worktree does not reuse a run number whose branch is
   const second = reviewWith(other, work);
   assert.equal(second.runId, "RUN-A-02");
   assert.equal(second.state.run.status, "WAITING_HUMAN");
+});
+
+test("a review killed in one worktree leaves the repository lock, and another worktree takes it over", () => {
+  const { root } = fixture({ prefix: "bb-lock-" });
+  const other = secondWorktree(root);
+  // What the killed review in the first worktree left: the shared lock,
+  // owned by a process that is gone, and its run branch.
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const lock = lockPathFor(root, "active-run", { repository: true });
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: gone, host: hostname(), acquiredAt: "2026-01-01T00:00:00.000Z", command: "review" }));
+  git(root, ["branch", "run/RUN-B-01"]);
+
+  const result = reviewWith(other, "WORK-B");
+  assert.equal(result.runId, "RUN-B-02");
+  assert.equal(result.state.run.status, "WAITING_HUMAN");
+  assert.equal(existsSync(lock), false);
 });
