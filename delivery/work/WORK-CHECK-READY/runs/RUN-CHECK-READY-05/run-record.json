@@ -1,0 +1,128 @@
+{
+  "run": "RUN-CHECK-READY-05",
+  "work": "WORK-CHECK-READY",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:9b62af9185ec284a5181e143aeb0018f9261ed6435b7bd75b741149dd6e9e935"
+  },
+  "startedAt": "2026-12-05T09:00:59.360Z",
+  "finishedAt": "2026-12-05T11:34:25.051Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 8840106
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 364093
+  },
+  "workspaces": {
+    "RUN-CHECK-READY-05": {
+      "repo": ".",
+      "branch": "run/RUN-CHECK-READY-05",
+      "worktreePath": ".buildbeat/worktrees/RUN-CHECK-READY-05",
+      "base": "99889e9264640c2c096b2d1d3515e882f1356a3e",
+      "candidate": "6522450f0bbe32128da7b8e837e343beffe4a5cb"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-05/logs/verify-1.log",
+      "kind": "command",
+      "subject": "6522450f0bbe32128da7b8e837e343beffe4a5cb",
+      "digest": "sha256:ad80d6cecf106fbaad79d0ce86cc8519f6081a7cfcabba980d2c3a777af432e3",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-05/logs/review-1.log",
+      "kind": "command",
+      "subject": "6522450f0bbe32128da7b8e837e343beffe4a5cb",
+      "digest": "sha256:b9169e022f025986851a36273cbbef9407a6cabe7accd1f4ec3f9e3bac86e520",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-05/outputs/review-1.json",
+      "kind": "review",
+      "subject": "6522450f0bbe32128da7b8e837e343beffe4a5cb",
+      "digest": "sha256:df282b60e6d175c44ea5a043214a4e852797d7457cfcdb3fb19169e2e6c14db6",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "批准后的合并提交夹带范围外代码，随后在另一次合并中恢复获批版本时，`check --ready` 只比较最终树并跳过两次合并，导致待推送历史仍含未审代码却返回 0。 [Git 日志文档](https://git-scm.com/docs/git-log#Documentation/git-log.txt---no-merges)"
+        },
+        {
+          "severity": "P2",
+          "summary": "运行 `npm test` 的机器全局设置 `merge.ff=only` 时，新增的多分支合并用例会在创建合并提交时失败，验证门禁在执行就绪断言前便退出。 [Git 合并配置](https://git-scm.com/docs/git-merge#Documentation/git-merge.txt-mergeff)"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "6522450f0bbe32128da7b8e837e343beffe4a5cb",
+        "planDigest": "sha256:c88ada7958c3b454085ec034c5d9c462f039cede7c383a4767d7c8cbdc10b1ca",
+        "evidenceDigest": "sha256:df282b60e6d175c44ea5a043214a4e852797d7457cfcdb3fb19169e2e6c14db6"
+      },
+      "decisionRef": "D-RUN-CHECK-READY-05-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-CHECK-READY-05-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "6522450f0bbe32128da7b8e837e343beffe4a5cb",
+        "planDigest": "sha256:c88ada7958c3b454085ec034c5d9c462f039cede7c383a4767d7c8cbdc10b1ca",
+        "evidenceDigest": "sha256:df282b60e6d175c44ea5a043214a4e852797d7457cfcdb3fb19169e2e6c14db6"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}

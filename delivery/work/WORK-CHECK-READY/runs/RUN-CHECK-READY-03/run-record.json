@@ -1,0 +1,112 @@
+{
+  "run": "RUN-CHECK-READY-03",
+  "work": "WORK-CHECK-READY",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-CHECK-READY-04 (same work WORK-CHECK-READY)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:1090b86a3ead937ec5a415522b4b5e2c7a5d688d179f93d665272268dd688622"
+  },
+  "startedAt": "2026-12-05T08:30:29.125Z",
+  "finishedAt": "2026-12-05T08:48:58.174Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 933508
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 175219
+  },
+  "workspaces": {
+    "RUN-CHECK-READY-03": {
+      "repo": ".",
+      "branch": "run/RUN-CHECK-READY-03",
+      "worktreePath": ".buildbeat/worktrees/RUN-CHECK-READY-03",
+      "base": "99889e9264640c2c096b2d1d3515e882f1356a3e",
+      "candidate": "bdac7e728a4d0c8872924dc6a1593703dc66558a"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-03/logs/verify-1.log",
+      "kind": "command",
+      "subject": "bdac7e728a4d0c8872924dc6a1593703dc66558a",
+      "digest": "sha256:5f391063c6e316c5111508ef9209995ccc115a4442eacd55478770cfa68d0895",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-03/logs/review-1.log",
+      "kind": "command",
+      "subject": "bdac7e728a4d0c8872924dc6a1593703dc66558a",
+      "digest": "sha256:6b9b28c3425d5ebf7ea72a7a3b218ed9b163db1f03404a58bb151cbed6b9c1db",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-03/outputs/review-1.json",
+      "kind": "review",
+      "subject": "bdac7e728a4d0c8872924dc6a1593703dc66558a",
+      "digest": "sha256:55169cffd41abfa8cf428d2914a5694723d983a51d15c9429d861f3fe9082cfa",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "批准后合并分支并在合并提交中解决代码冲突时，`src/runtime/ready.js` 用 `--no-merges` 跳过合并提交本身，导致只出现在冲突解决结果里的范围外代码可以未经复审就返回就绪。"
+        },
+        {
+          "severity": "P1",
+          "summary": "从已批准且记录齐全的交付提交切出试验分支后，只要当前工作区留有未提交的工作笔记，`check --ready --head` 检查原交付提交也会退出 1，而工作说明只要求在检查当前 HEAD 时核对未提交记录。"
+        },
+        {
+          "severity": "P2",
+          "summary": "批准后删除 `work.md` 又在后续提交恢复时，`check --ready --head` 检查删除该文件的提交仍会返回就绪，因为目标提交缺少 `work.md` 时会跳过摘要核对。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`pathsTouched` 会删掉 Git 路径开头真实存在的换行符，导致对名称以换行符开头的根目录 `delivery` 的改动被当成工作记录目录内的改动而放行。"
+        },
+        {
+          "severity": "P2",
+          "summary": "批准后提交文件名中含换行符的范围外文件时，`check --ready` 会直接把路径中的换行符写入诊断，违反工作说明要求的单行输出。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
