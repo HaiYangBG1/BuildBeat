@@ -65,14 +65,15 @@ function workRuns(repoRoot, workId, ledgers) {
     const state = ledger.state;
     if (ledger.corruption || !state.run || state.run.work !== workId) continue;
     const events = ledger.events ?? [];
+    const cost = ledgerCost(ledger);
     runs.set(state.run.id, runFacts({
       id: state.run.id,
       pass: state.run.pass,
       startedAt: events[0]?.ts,
       finishedAt: state.terminal ? events.at(-1)?.ts : null,
       status: state.terminal?.status ?? state.run.status,
-      cost: ledgerCost(ledger),
-      reviewed: reachedVerdict(state.evidence, state.terminal, ledgerCost(ledger).humanWaits),
+      cost,
+      reviewed: reachedVerdict(state.evidence, state.terminal, cost.humanWaits),
     }));
   }
   const dir = join(repoRoot, "delivery", "work", workId, "runs");
@@ -97,8 +98,9 @@ function workRuns(repoRoot, workId, ledgers) {
       }));
     }
   }
-  // Runs of earlier versions (no pass: true) count as rounds too; their
-  // records carry no time per step.
+  // Runs of earlier versions (no pass: true) held several review rounds and
+  // waits in one run and cannot be split into rounds: they are left out of
+  // every figure and only counted, so the output can say so.
   return [...runs.values()]
     .filter((run) => run.startedAt)
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || attempt(a.id) - attempt(b.id));
@@ -113,13 +115,17 @@ function reachedVerdict(evidence, terminal, humanWaits) {
   return !(terminal?.status === "CANCELLED" && !(humanWaits > 0));
 }
 
+const isCurrent = (run) => run.pass;
+
 const attempt = (id) => Number(/-(\d+)$/.exec(String(id))?.[1] ?? 0);
 
 // The segments of one work. Null where a segment has not happened.
 export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoot) } = {}) {
   const workDir = join(repoRoot, "delivery", "work", workId);
   const decisions = readJsonl(join(workDir, "decisions.jsonl"));
-  const runs = workRuns(repoRoot, workId, ledgers);
+  const allRuns = workRuns(repoRoot, workId, ledgers);
+  const runs = allRuns.filter(isCurrent);
+  const earlierRuns = allRuns.length - runs.length;
   const acceptedAt = decisions.find((row) => row.transition === "accept-work")?.ts ?? null;
   const approval = decisions.filter((row) => row.decision === "approved" && typeof row.run === "string").at(-1) ?? null;
   const approvedRun = approval ? runs.find((run) => run.id === approval.run) ?? null : null;
@@ -151,6 +157,7 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
 
   return {
     work: workId,
+    earlierRuns,
     acceptedAt,
     firstReviewAt: runs[0]?.startedAt ?? null,
     approvedAt: approval?.ts ?? null,
@@ -180,7 +187,8 @@ function sinceTime(since) {
   const at = Date.parse(since);
   if (match && Number.isFinite(at)) {
     const [, y, m, d] = match.map(Number);
-    const day = new Date(Date.UTC(y, m - 1, d));
+    const day = new Date(0);
+    day.setUTCFullYear(y, m - 1, d);
     if (day.getUTCFullYear() === y && day.getUTCMonth() === m - 1 && day.getUTCDate() === d) return at;
   }
   throw new Error(`--since needs a date such as 2026-11-25, got ${since}`);
@@ -193,13 +201,19 @@ export function repositoryMetrics(repoRoot, { since = null, work = null } = {}) 
   const worksDir = join(repoRoot, "delivery", "work");
   const ledgers = readRunLedgers(repoRoot);
   const works = [];
+  // Works whose only runs are of earlier versions (all of them only when
+  // no --since: those runs have no rounds to date).
+  const earlier = [];
   const from = since === null ? null : sinceTime(since);
   if (existsSync(worksDir)) {
     for (const entry of readdirSync(worksDir).sort()) {
       if (work !== null && entry !== work) continue;
       if (!existsSync(join(worksDir, entry, "work.md"))) continue;
       const metrics = workMetrics(repoRoot, entry, { ledgers });
-      if (!metrics.firstReviewAt) continue;
+      if (!metrics.firstReviewAt) {
+        if (metrics.earlierRuns > 0 && from === null) earlier.push(metrics);
+        continue;
+      }
       if (from !== null && Date.parse(metrics.firstReviewAt) < from) continue;
       works.push(metrics);
     }
@@ -227,6 +241,8 @@ export function repositoryMetrics(repoRoot, { since = null, work = null } = {}) 
     blocking,
     blockingAfterFirstRound: later,
     perWork: works,
+    earlierRunsLeftOut: [...works, ...earlier].reduce((sum, work) => sum + work.earlierRuns, 0),
+    earlierWorksLeftOut: earlier.map((work) => work.work),
   };
 }
 
@@ -250,6 +266,9 @@ export function renderMetrics(metrics) {
     `  findings by severity              ${SEVERITIES.map((level) => `${level} ${metrics.severity[level]}`).join(", ")}`,
     `  blocking findings after round 1   ${metrics.blocking === 0 ? "-" : `${metrics.blockingAfterFirstRound} of ${metrics.blocking} (${Math.round((100 * metrics.blockingAfterFirstRound) / metrics.blocking)}%)`}`,
   ];
+  if (metrics.earlierRunsLeftOut > 0 || metrics.earlierWorksLeftOut.length > 0) {
+    lines.push(`  left out: ${metrics.earlierRunsLeftOut} run(s) of earlier versions, which held several rounds in one run${metrics.earlierWorksLeftOut.length ? `; ${metrics.earlierWorksLeftOut.length} work(s) have only such runs` : ""}`);
+  }
   if (metrics.perWork.length > 0) {
     lines.push("per work: rounds, accepted -> first review, first review -> last review done, waiting for a person, approved -> readback");
     const width = Math.max(...metrics.perWork.map((work) => work.work.length));

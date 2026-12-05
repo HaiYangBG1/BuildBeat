@@ -97,6 +97,7 @@ test("--metrics and --since are refused where they do not apply", () => {
   const cases = [
     [["--metrics", "--since", "soon"], /^error: --since needs a date such as 2026-11-25, got soon$/m],
     [["--metrics", "--since", "2026-02-30"], /^error: --since needs a date such as 2026-11-25, got 2026-02-30$/m],
+    [["--metrics", "--since", "0050-02-30"], /^error: --since needs a date such as 2026-11-25, got 0050-02-30$/m],
     [["--metrics", "--releases"], /^error: status: --metrics goes with --work and --since only$/m],
     [["--metrics", "--all-repos"], /^error: status: --metrics goes with --work and --since only$/m],
     [["--since", "2026-11-25"], /^error: status: --since goes with --metrics$/m],
@@ -108,30 +109,42 @@ test("--metrics and --since are refused where they do not apply", () => {
   }
 });
 
-test("a run of an earlier version counts as a round; a review that broke reached no verdict", () => {
+test("runs of earlier versions are left out of the figures and counted", () => {
   const { root } = twoRounds();
-  // A run record of an earlier version: no pass, no time per step.
+  // A run record of an earlier version: no pass, several rounds in one run.
   write(root, `delivery/work/${WORK}/runs/RUN-A-00/run-record.json`, JSON.stringify({
     run: "RUN-A-00", work: WORK, startedAt: "2000-01-01T00:00:00.000Z", finishedAt: "2000-01-01T00:10:00.000Z",
-    terminal: { status: "CANCELLED" }, attempts: { review: 1 }, cost: { humanWaits: 0 },
-    evidence: [{ kind: "review", ref: ".buildbeat/runtime/runs/RUN-A-00/outputs/review-1.json", status: "passed" }],
+    terminal: { status: "SUCCEEDED" }, attempts: { review: 3 }, cost: { humanWaits: 4 },
   }));
   const metrics = workMetrics(root, WORK);
-  assert.equal(metrics.rounds, 3);
-  assert.equal(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
-  // It ended CANCELLED without asking anyone: its report is no verdict.
-  assert.deepEqual(metrics.blockingPerRound, [1, 0]);
-  assert.equal(metrics.verifyMs.length, 2);
+  assert.equal(metrics.rounds, 2);
+  assert.equal(metrics.earlierRuns, 1);
+  assert.notEqual(metrics.firstReviewAt, "2000-01-01T00:00:00.000Z");
+  assert.match(cli(["status", "--repo", root, "--metrics"]).out, /^ {2}left out: 1 run\(s\) of earlier versions, which held several rounds in one run$/m);
 });
 
-test("a step closed as crashed by a later review adds no time", () => {
-  const ledger = {
-    events: [
-      { type: "STEP_STARTED", ts: "2026-01-01T00:00:00.000Z", data: { step: "verify", attempt: 1 } },
-      { type: "STEP_FINISHED", ts: "2026-01-02T00:00:00.000Z", data: { step: "verify", attempt: 1, status: "crashed", infra: true } },
-    ],
-  };
-  assert.deepEqual(ledgerCost(ledger).stepMs, {});
+test("a review that broke without asking anyone reached no verdict", () => {
+  const { root } = fixture({ prefix: "bb-metrics-" });
+  commit(root, "add the feature\n\nWork: WORK-A", { "src/feature.txt": "hello\n", "findings.json": P1 });
+  assert.equal(review(root).status, 0);
+  // A later run whose reviewer wrote a report and then timed out.
+  write(root, `delivery/work/${WORK}/runs/RUN-A-02/run-record.json`, JSON.stringify({
+    run: "RUN-A-02", work: WORK, pass: true, startedAt: new Date(Date.now() + 1000).toISOString(),
+    terminal: { status: "CANCELLED" }, cost: { humanWaits: 0 },
+    evidence: [{ kind: "review", ref: ".buildbeat/runtime/runs/RUN-A-02/outputs/review-1.json", status: "passed" }],
+  }));
+  const metrics = workMetrics(root, WORK);
+  assert.equal(metrics.rounds, 2);
+  assert.deepEqual(metrics.blockingPerRound, [1]);
+});
+
+test("a step closed by a later review adds no time; a step that crashed while running does", () => {
+  const started = { type: "STEP_STARTED", ts: "2026-01-01T00:00:00.000Z", data: { step: "verify", attempt: 1 } };
+  const crashed = (ts) => ({ type: "STEP_FINISHED", ts, data: { step: "verify", attempt: 1, status: "crashed", infra: true } });
+  const closedLater = { events: [started, { type: "RUN_INTERRUPTED", ts: "2026-01-02T00:00:00.000Z", data: {} }, crashed("2026-01-02T00:00:00.000Z")] };
+  assert.deepEqual(ledgerCost(closedLater).stepMs, {});
+  const killedWhileRunning = { events: [started, crashed("2026-01-01T00:05:00.000Z")] };
+  assert.deepEqual(ledgerCost(killedWhileRunning).stepMs, { verify: 300_000 });
 });
 
 test("a review after the approval stays out of the approved rounds' figures", () => {
