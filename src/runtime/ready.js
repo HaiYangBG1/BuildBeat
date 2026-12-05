@@ -62,14 +62,17 @@ function decisionRows(text) {
   return { rows, badLine: null };
 }
 
-// Paths every commit after `from` up to `to` touches, merges against each
-// parent, submodule pointers included whatever diff.ignoreSubmodules says.
-// A change made and then undone still counts: it is in what gets pushed.
+// Paths every commit after `from` up to `to` touches, submodule pointers
+// included whatever diff.ignoreSubmodules says. A change made and then
+// undone still counts: it is in what gets pushed. A merge commit's own
+// diff is left out: against its first parent it repeats the approved
+// change itself (CI's merge preview of a pull request), and the commits a
+// merge brings in are listed one by one.
 function pathsTouched(repoRoot, from, to) {
   const out = git(repoRoot, [
-    "log", "-m", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--format=", `${from}..${to}`,
+    "log", "--no-merges", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--format=", `${from}..${to}`,
   ]);
-  return [...new Set(out.split(/[\0\n]/).filter(Boolean))];
+  return [...new Set(out.split("\0").map((path) => path.replace(/^\n+/, "")).filter(Boolean))];
 }
 
 // The digests an approval may have recorded for this work.md: the text Git
@@ -108,13 +111,20 @@ export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "."
     return notReady(`line ${badLine} of ${folder}/decisions.jsonl at ${short(source)} is not a JSON record; restore it from Git history before going on`);
   }
   // Decisions on a review's final step. Earlier versions also recorded
-  // approvals of intermediate steps (enter-build, enter-fix): not a merge.
-  const decided = rows.filter((row) => row.transition === "enter-wait-merge" && typeof row.run === "string");
+  // approvals of intermediate steps (enter-build, enter-fix) and a
+  // session's adoption of its own changes (adopted): neither is a merge.
+  const decided = rows.filter((row) => row.transition === "enter-wait-merge" && typeof row.run === "string" && row.adopted === undefined);
   const latest = decided.at(-1);
-  // A review still waiting for the person (this machine's runtime only).
+  // A review still waiting for the person (this machine's runtime only),
+  // of a commit the commit checked contains: one on another branch is
+  // another line of work.
   const waiting = waitingReview(repoRoot, workId);
-  if (waiting && !decided.some((row) => row.run === waiting.runId)) {
-    return notReady(`review ${waiting.runId} of ${workId} (${short(waiting.candidate)}) waits for a person's decision; have them approve it, then commit the records of ${workId}`);
+  if (
+    waiting &&
+    !decided.some((row) => row.run === waiting.runId) &&
+    (waiting.candidate === resolved || tryGit(repoRoot, ["merge-base", "--is-ancestor", waiting.candidate, resolved]) !== null)
+  ) {
+    return notReady(`review ${waiting.runId} of ${workId} (${short(waiting.candidate)}) waits for a person's decision; buildbeat status --repo ${repoLabel} --work ${workId} shows what it needs, then commit the records of ${workId}`);
   }
   // Records the checkout has but HEAD does not: a decision made since,
   // findings, a run record. Before the decisions are judged, so that an
@@ -152,8 +162,12 @@ export function workReadiness(repoRoot, workId, { head = "HEAD", repoLabel = "."
       return notReady(`the commits after approved commit ${short(candidate)} (${latest.run}) up to ${short(resolved)} change ${outside.length} file(s) outside ${folder}/, e.g. ${outside[0]}; ${review}`);
     }
   }
-  if (!descriptionDigests(description).includes(latest.subject.planDigest)) {
-    return notReady(`work.md at ${short(source)} is not the one approved in ${latest.run}; accept it again and ${review}`);
+  // The approved work.md, both where the records are and in the commit
+  // checked: a clean checkout of that commit sees only the latter.
+  for (const [commit, text] of [[source, description], [resolved, tryGit(repoRoot, ["show", `${resolved}:${folder}/work.md`])]]) {
+    if (text !== null && !descriptionDigests(text).includes(latest.subject.planDigest)) {
+      return notReady(`work.md at ${short(commit)} is not the one approved in ${latest.run}; accept it again and ${review}`);
+    }
   }
   if (at(`runs/${latest.run}/run-record.json`) === null) {
     return notReady(`${short(source)} does not carry ${folder}/runs/${latest.run}/run-record.json; commit the review records of ${workId}`);

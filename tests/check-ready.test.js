@@ -42,7 +42,7 @@ test("a work nobody approved is not ready, and says what comes next", () => {
   const candidate = reviewed(root);
   result = ready(root);
   assert.equal(result.status, 1);
-  assert.equal(result.out, `not ready: review RUN-A-01 of WORK-A (${candidate.slice(0, 7)}) waits for a person's decision; have them approve it, then commit the records of WORK-A\n`);
+  assert.equal(result.out, `not ready: review RUN-A-01 of WORK-A (${candidate.slice(0, 7)}) waits for a person's decision; buildbeat status --repo <repo-path> --work WORK-A shows what it needs, then commit the records of WORK-A\n`);
 });
 
 test("an approved work whose records are committed is ready", () => {
@@ -192,4 +192,44 @@ test("a commit without work.md says what to do", () => {
   const result = cli(["check", "--repo", root, "--work", "WORK-Z", "--ready"]);
   assert.equal(result.status, 1);
   assert.match(result.out, /^not ready: \w{7} has no delivery\/work\/WORK-Z\/work\.md; commit the accepted work\.md, or check a commit that has it\n$/);
+});
+
+test("a pull request's merge preview with only the work's records after the approval is ready", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const main = git(root, ["rev-parse", "HEAD"]);
+  git(root, ["switch", "-q", "-c", "work"]);
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  const records = commit(root, "record the review and approval of WORK-A");
+  // What CI checks out for a pull request: main merged with its head.
+  git(root, ["switch", "-q", "--detach", main]);
+  git(root, ["merge", "-q", "--no-ff", "--no-edit", records]);
+  const result = ready(root);
+  assert.equal(result.status, 0, result.all);
+});
+
+test("a review waiting on another branch does not hold up an approved branch", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const candidate = reviewed(root);
+  approve(root, candidate);
+  const records = commit(root, "record the review and approval of WORK-A");
+  git(root, ["switch", "-q", "-c", "experiment"]);
+  commit(root, "try something\n\nWork: WORK-A", { "src/feature.txt": "tried\n" });
+  assert.equal(review(root).status, 0);
+  const result = ready(root, ["--head", records]);
+  assert.equal(result.status, 0, result.all);
+  // On the experiment itself the waiting review is what comes next.
+  assert.match(ready(root).out, /^not ready: review RUN-A-02 of WORK-A \(\w{7}\) waits for a person's decision/);
+});
+
+test("an earlier version's adoption of a session's own changes is not an approval", () => {
+  const { root } = fixture({ prefix: "bb-ready-" });
+  const head = commit(root, "add the feature\n\nWork: WORK-A", { "src/feature.txt": "hello\n" });
+  const digest = `sha256:${createHash("sha256").update(readFileSync(join(root, "delivery", "work", WORK, "work.md"), "utf8")).digest("hex")}`;
+  appendFileSync(join(root, "delivery", "work", WORK, "decisions.jsonl"), `${JSON.stringify({ run: "RUN-A-00", decision: "approved", transition: "enter-wait-merge", adopted: head, subject: { candidate: head, planDigest: digest } })}\n`);
+  write(root, `delivery/work/${WORK}/runs/RUN-A-00/run-record.json`, "{}\n");
+  commit(root, "an old adoption");
+  const result = ready(root);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /^not ready: \w{7} carries no approved review of WORK-A/);
 });
