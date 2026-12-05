@@ -77,8 +77,9 @@ test("the locks are released when the review returns, however it ended", () => {
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   const free = (...ids) => {
     for (const id of ids) {
-      acquireLock(root, id);
-      releaseLock(root, id);
+      const repository = id === "active-run";
+      acquireLock(root, id, { repository });
+      releaseLock(root, id, { repository });
     }
   };
   const waiting = reviewWith(root, work);

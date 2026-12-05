@@ -55,14 +55,14 @@ test("a verifier that cannot be started leaves unverified evidence and a crashed
 test("only one review runs in a repository at a time", () => {
   const { root, work } = fixture({ prefix: "bb-inv-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  acquireLock(root, "active-run");
+  acquireLock(root, "active-run", { repository: true });
   try {
     assert.throws(
       () => reviewWith(root, work),
       (error) => error instanceof OrchestratorError && /another review is running in this repository/.test(error.message),
     );
   } finally {
-    releaseLock(root, "active-run");
+    releaseLock(root, "active-run", { repository: true });
   }
   // The refused review recorded nothing, so the run id is still free.
   const result = reviewWith(root, work);

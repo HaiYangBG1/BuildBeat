@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   acquireLock,
   inspectLock,
+  lockPathFor,
   reclaimStaleLock,
   releaseLock,
   WorkspaceError,
@@ -212,10 +213,12 @@ test("a review takes over the locks a dead process left and releases them when i
   const { root, work } = fixture({ prefix: "bb-stale-locks-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   const gone = deadPid();
-  plantLock(root, "active-run", owner(gone, { command: "review" }));
+  const activeLock = lockPathFor(root, "active-run", { repository: true });
+  mkdirSync(activeLock, { recursive: true });
+  writeFileSync(join(activeLock, "owner.json"), JSON.stringify(owner(gone, { command: "review" })));
   plantLock(root, "RUN-A-01", owner(gone, { command: "review" }));
   const result = reviewWith(root, work, { runId: "RUN-A-01" });
   assert.equal(result.state.run.status, "WAITING_HUMAN");
-  assert.equal(existsSync(lockPath(root, "active-run")), false);
+  assert.equal(existsSync(activeLock), false);
   assert.equal(existsSync(lockPath(root, "RUN-A-01")), false);
 });

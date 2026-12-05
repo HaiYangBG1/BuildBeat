@@ -1,0 +1,100 @@
+{
+  "run": "RUN-WORKTREE-LOCK-01",
+  "work": "WORK-WORKTREE-LOCK",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-WORKTREE-LOCK-02 (same work WORK-WORKTREE-LOCK)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:3498d7bd3e63903d4cfe37c71dee0409c39ee1ec85de8004cc2b9ab885676242"
+  },
+  "startedAt": "2026-12-05T07:41:52.471Z",
+  "finishedAt": "2026-12-05T07:48:40.638Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 234650
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 173298
+  },
+  "workspaces": {
+    "RUN-WORKTREE-LOCK-01": {
+      "repo": ".",
+      "branch": "run/RUN-WORKTREE-LOCK-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-WORKTREE-LOCK-01",
+      "base": "59e979ec444637e75e54b38ee19f6725aa3d0ecf",
+      "candidate": "b1a197cad16bfe6e132d3571229d06ee6d143b1a"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-WORKTREE-LOCK-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "b1a197cad16bfe6e132d3571229d06ee6d143b1a",
+      "digest": "sha256:87c999fa4db9d97a5cfdb1b06fa5e08ac401afcb7d96c69bc60278e8d0eadf04",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-WORKTREE-LOCK-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "b1a197cad16bfe6e132d3571229d06ee6d143b1a",
+      "digest": "sha256:4d6fdcc71777da2f0d51f7474ca9a54c1971445f018debce2630f98f5c3e9a56",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-WORKTREE-LOCK-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "b1a197cad16bfe6e132d3571229d06ee6d143b1a",
+      "digest": "sha256:6e0901cf36a8514a695044d88d1809e5cf5bf47b335eda6011abb74f8368be43",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "worktree A 的审查进程被终止并遗留 `run/` 分支后，没有本地运行记录的 worktree B 重送同一工作会在接管共享锁后复用同一运行编号，因分支已存在而无法启动验证，现有测试未覆盖这条跨 worktree 接管路径。"
+        },
+        {
+          "severity": "P2",
+          "summary": "Git 公用目录名以空格结尾时，`.trim()` 会截断有效路径并触发静默回退，让各 worktree 使用各自的锁，同一仓库仍可并行送审。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
