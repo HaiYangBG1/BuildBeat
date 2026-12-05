@@ -1,0 +1,1 @@
+{"ts":"2026-12-05T07:58:20.281Z","kind":"finding","run":"RUN-REVIEW-P1-BAR-01","step":"review","attempt":1,"id":"F-RUN-REVIEW-P1-BAR-01-review-1-1","severity":"P2","summary":"中英文工作流指南把仅在构造条件下出现的问题一律归为 P2，遗漏了工作说明和默认审查提示词明确保留的 P0 例外。","fingerprint":"df89715defd5175e"}

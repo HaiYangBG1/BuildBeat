@@ -1,0 +1,124 @@
+{
+  "run": "RUN-REVIEW-P1-BAR-01",
+  "work": "WORK-REVIEW-P1-BAR",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:a8eecd1654146c1fd8aff94f497afa5ef95eca51ecd6187351a775c502faa92e"
+  },
+  "startedAt": "2026-12-05T07:56:22.221Z",
+  "finishedAt": "2026-12-05T09:31:40.581Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 5600299
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 117857
+  },
+  "workspaces": {
+    "RUN-REVIEW-P1-BAR-01": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-P1-BAR-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-P1-BAR-01",
+      "base": "0454d7dd9b45dbeaf4f788e94bbaeee9c1b9da01",
+      "candidate": "eb816393d64cf66b315526fb96a1baf9e1a7460c"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-P1-BAR-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "eb816393d64cf66b315526fb96a1baf9e1a7460c",
+      "digest": "sha256:4b6d09b306f48e37ec6d0b9682f1fb04ae1b0992725daeab04c71c41b7778099",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-P1-BAR-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "eb816393d64cf66b315526fb96a1baf9e1a7460c",
+      "digest": "sha256:c7e7051e1a6e2d3efb5dd2be6ae02d0b5339c621de733254ed27306480cde233",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-P1-BAR-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "eb816393d64cf66b315526fb96a1baf9e1a7460c",
+      "digest": "sha256:55731e962a2e6f90e05f35ddbc1cf939c38805a439e01d6165ea837791acff24",
+      "status": "passed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P2",
+          "summary": "中英文工作流指南把仅在构造条件下出现的问题一律归为 P2，遗漏了工作说明和默认审查提示词明确保留的 P0 例外。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "eb816393d64cf66b315526fb96a1baf9e1a7460c",
+        "planDigest": "sha256:bb2dacccf57d482be6f1ebdfb64abbdc696d67bc3514190c9172cda408191b9c",
+        "evidenceDigest": "sha256:55731e962a2e6f90e05f35ddbc1cf939c38805a439e01d6165ea837791acff24"
+      },
+      "decisionRef": "D-RUN-REVIEW-P1-BAR-01-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-REVIEW-P1-BAR-01-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "eb816393d64cf66b315526fb96a1baf9e1a7460c",
+        "planDigest": "sha256:bb2dacccf57d482be6f1ebdfb64abbdc696d67bc3514190c9172cda408191b9c",
+        "evidenceDigest": "sha256:55731e962a2e6f90e05f35ddbc1cf939c38805a439e01d6165ea837791acff24"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}
