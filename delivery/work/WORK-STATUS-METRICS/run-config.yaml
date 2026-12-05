@@ -1,0 +1,6 @@
+# What WORK-STATUS-METRICS may change; everything else comes from delivery/run-config.yaml.
+allowedPaths:
+  - src
+  - tests
+  - docs/guide
+  - CHANGELOG.md
