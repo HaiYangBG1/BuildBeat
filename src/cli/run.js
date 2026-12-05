@@ -33,6 +33,7 @@ import { closeWork, renderReleases, runReadback, summarizeReleases } from "../ru
 import { writeResultDraft } from "../runtime/closeout.js";
 import { installCommitHook, trailerWarning } from "../runtime/hooks.js";
 import { reviewCommit } from "../runtime/orchestrator.js";
+import { workReadiness } from "../runtime/ready.js";
 import { blockingStreakStop, computeWorkCost, reviewerReports } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
 import { createShellAdapter } from "../adapters/shell.js";
@@ -59,6 +60,7 @@ Usage:
   buildbeat history --repo <path> --path <file>[:<line>[-<line>]] [--json]
   buildbeat history --repo <path> --run <RUN-ID> [--verify]
   buildbeat check --repo <path> [--work <WORK-ID>]
+  buildbeat check --repo <path> --work <WORK-ID> --ready [--head <commit>]
   buildbeat hooks install --repo <path>
 
 review verifies and reviews one existing commit (default HEAD) with the workers in
@@ -68,7 +70,7 @@ git user.name for a person, the detected tool for an AI session); --as says
 which (default: agent inside a detected AI session, otherwise human).
 `;
 
-const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases"]);
+const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases", "ready"]);
 
 function parseFlags(argv) {
   const flags = {};
@@ -679,6 +681,13 @@ function commandCheck(flags) {
   if (!flags.repo) {
     throw new Error("check requires --repo");
   }
+  if (flags.ready === "true") {
+    commandCheckReady(flags);
+    return;
+  }
+  if (flags.head) {
+    throw new Error("--head goes with --ready");
+  }
   const workId = flags.work ? workIdOf(flags, "check") : null;
   const repoRoot = resolve(flags.repo);
   const repoLabel = repoLabelFor(repoRoot, flags.repo);
@@ -756,6 +765,23 @@ function commandCheck(flags) {
     return;
   }
   console.log(workId ? `ready: commit the change, then buildbeat review --repo ${repoLabel} --work ${workId}` : "ready");
+}
+
+// Whether the work can go up for merge, from the records the commit carries
+// (WORK-CHECK-READY); exit 1 when not. For a pre-push hook or the project's
+// CI: it needs neither the run config nor this machine's runtime directory.
+function commandCheckReady(flags) {
+  if (!flags.work) {
+    throw new Error("check --ready requires --work <WORK-ID>");
+  }
+  const workId = workIdOf(flags, "check");
+  const repoRoot = resolve(flags.repo);
+  const repoLabel = repoLabelFor(repoRoot, flags.repo);
+  const result = workReadiness(repoRoot, workId, { head: flags.head ?? "HEAD", repoLabel });
+  console.log(`${result.ready ? "ready" : "not ready"}: ${result.reason}`);
+  if (!result.ready) {
+    process.exitCode = 1;
+  }
 }
 
 function commandDecide(flags) {

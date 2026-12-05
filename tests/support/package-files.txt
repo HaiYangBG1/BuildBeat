@@ -80,6 +80,7 @@ src/runtime/orchestrator.js
 src/runtime/overview-repos.js
 src/runtime/overview.js
 src/runtime/reader.js
+src/runtime/ready.js
 src/runtime/release.js
 src/runtime/repo-ref.js
 src/runtime/run-record.js
