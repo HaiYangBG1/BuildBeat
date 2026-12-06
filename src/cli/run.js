@@ -712,6 +712,9 @@ function commandCheck(flags) {
       : "  prompts: none (workers get no BUILDBEAT_PROMPT)",
   );
   console.log(`  merge checks: accepted work.md, verify passed on the commit, no undismissed finding above ${options.deliveryChecks.maxSeverity}${options.deliveryChecks.requireScreenshot ? ", screenshots from verify" : ""}`);
+  if (options.deferred?.length > 0) {
+    console.log(`  left out of verify: ${options.deferred.map(({ name, where }) => `${name} (${where})`).join("; ")}`);
+  }
   console.log(`  release readback: ${options.release ? [options.release.command, ...(options.release.args ?? [])].join(" ") : "none"}`);
   if (options.allowedPaths) {
     console.log(`  allowed paths: ${options.allowedPaths.join(", ")} (the work's own folder is always allowed)`);

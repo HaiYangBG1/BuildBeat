@@ -1,0 +1,9 @@
+# What WORK-VERIFY-DEFERRED may change; everything else comes from delivery/run-config.yaml.
+allowedPaths:
+  - src
+  - tests
+  - templates
+  - delivery/envelope
+  - example/delivery/envelope
+  - docs/guide
+  - CHANGELOG.md
