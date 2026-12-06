@@ -1,0 +1,132 @@
+{
+  "run": "RUN-VERIFY-DEFERRED-01",
+  "work": "WORK-VERIFY-DEFERRED",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:dc37854d53bb2cacdb540d4f33f1bf60c2a4de7e988fcef49e905fcab1343f71"
+  },
+  "startedAt": "2026-12-05T07:58:28.612Z",
+  "finishedAt": "2026-12-05T09:31:40.941Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 5439626
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 152488
+  },
+  "workspaces": {
+    "RUN-VERIFY-DEFERRED-01": {
+      "repo": ".",
+      "branch": "run/RUN-VERIFY-DEFERRED-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-VERIFY-DEFERRED-01",
+      "base": "0b9ad069f93b0ab8d5f04f2384ccdb0f46ec08a8",
+      "candidate": "cc0f19da5a4c1cb6ce6538c9637086b12fc308ba"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-VERIFY-DEFERRED-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "cc0f19da5a4c1cb6ce6538c9637086b12fc308ba",
+      "digest": "sha256:ac34c209a0dec33676b9165adf43db324469c915faab88bc8ca2b7fa286a1eda",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-VERIFY-DEFERRED-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "cc0f19da5a4c1cb6ce6538c9637086b12fc308ba",
+      "digest": "sha256:fd31aea2a116dc6db5370d3210d9a9f71c721ba8a1ba58b417ad9c45f19e9dcb",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-VERIFY-DEFERRED-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "cc0f19da5a4c1cb6ce6538c9637086b12fc308ba",
+      "digest": "sha256:2b952ed0adb8b630f0f40e8557b53f26a24278e02a31037b6d0e65eb22d1cdce",
+      "status": "passed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P2",
+          "summary": "中英文流程指南遗漏了升级审查提示词这一步，已有项目沿用旧版 reviewer.md 时，添加 deferred 配置后提示词仍未指示审查者读取该字段。"
+        },
+        {
+          "severity": "P2",
+          "summary": "deferred 项包含未知键 __proto__ 时，YAML 解析器会在配置校验前丢掉这个键，导致无效配置通过校验且没有报告项号和键名。"
+        },
+        {
+          "severity": "P2",
+          "summary": "当 name 或 where 含 YAML 双引号转义的换行时，buildbeat check 会原样输出换行，把约定的单行 left out of verify 摘要拆成多行。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "cc0f19da5a4c1cb6ce6538c9637086b12fc308ba",
+        "planDigest": "sha256:e8a7801c269b64b258338c99ca82f5c13df17809721bea5791895b13d0e147f2",
+        "evidenceDigest": "sha256:2b952ed0adb8b630f0f40e8557b53f26a24278e02a31037b6d0e65eb22d1cdce"
+      },
+      "decisionRef": "D-RUN-VERIFY-DEFERRED-01-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-VERIFY-DEFERRED-01-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "cc0f19da5a4c1cb6ce6538c9637086b12fc308ba",
+        "planDigest": "sha256:e8a7801c269b64b258338c99ca82f5c13df17809721bea5791895b13d0e147f2",
+        "evidenceDigest": "sha256:2b952ed0adb8b630f0f40e8557b53f26a24278e02a31037b6d0e65eb22d1cdce"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}
