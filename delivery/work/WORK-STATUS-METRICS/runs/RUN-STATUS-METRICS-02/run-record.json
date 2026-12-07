@@ -1,0 +1,82 @@
+{
+  "run": "RUN-STATUS-METRICS-02",
+  "work": "WORK-STATUS-METRICS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "CANCELLED",
+    "reason": "worker infrastructure failure at review: timeout; not a candidate defect"
+  },
+  "events": {
+    "from": 1,
+    "to": 12,
+    "lastDigest": "sha256:6e70e4d604374f3ffb69fd4e26a0cb7c1cc2069b8e652b2a291acec41a2d6457"
+  },
+  "startedAt": "2026-12-05T09:43:07.425Z",
+  "finishedAt": "2026-12-05T11:06:04.061Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 0,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 1,
+    "workerMs": 4976371
+  },
+  "workspaces": {
+    "RUN-STATUS-METRICS-02": {
+      "repo": ".",
+      "branch": "run/RUN-STATUS-METRICS-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-STATUS-METRICS-02",
+      "base": "2f8ed645f4e17d2e3588299fd1b72889e37ace58",
+      "candidate": "015e369245c3f3938e2cf71a28ae2ab29c0484e0"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "015e369245c3f3938e2cf71a28ae2ab29c0484e0",
+      "digest": "sha256:e084a4c78e4fb2dc492746114500efd4825750c6fa6ef57147bfdd98193c7b0c",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-02/logs/review-1.log",
+      "kind": "command",
+      "subject": "015e369245c3f3938e2cf71a28ae2ab29c0484e0",
+      "digest": "sha256:50277ea5580e6f11b7241a3d8897a754aad64973958efc238ee4a84930b83680",
+      "status": "failed",
+      "grade": "L2"
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

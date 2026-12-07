@@ -34,6 +34,7 @@ import { writeResultDraft } from "../runtime/closeout.js";
 import { installCommitHook, trailerWarning } from "../runtime/hooks.js";
 import { reviewCommit } from "../runtime/orchestrator.js";
 import { workReadiness } from "../runtime/ready.js";
+import { renderMetrics, repositoryMetrics } from "../runtime/metrics.js";
 import { blockingStreakStop, computeWorkCost, reviewerReports } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
 import { createShellAdapter } from "../adapters/shell.js";
@@ -57,6 +58,7 @@ Usage:
   buildbeat status --repo <path> [--work <WORK-ID> | --run <RUN-ID>] [--all-repos] [--json]
   buildbeat status --repo <path> [--all-repos] --ref <id> [--json]
   buildbeat status --repo <path> --releases [--all-repos] [--json]
+  buildbeat status --repo <path> --metrics [--work <WORK-ID>] [--since <date>] [--json]
   buildbeat history --repo <path> --path <file>[:<line>[-<line>]] [--json]
   buildbeat history --repo <path> --run <RUN-ID> [--verify]
   buildbeat check --repo <path> [--work <WORK-ID>]
@@ -70,7 +72,7 @@ git user.name for a person, the detected tool for an AI session); --as says
 which (default: agent inside a detected AI session, otherwise human).
 `;
 
-const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases", "ready"]);
+const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases", "ready", "metrics"]);
 
 function parseFlags(argv) {
   const flags = {};
@@ -437,6 +439,15 @@ function commandStatus(flags) {
   if (flags.ref && (flags.run || flags.work))
     throw new Error("status: choose --ref, --work or --run");
   if (flags.ref && flags.releases === "true") throw new Error("status: choose --ref or --releases");
+  // Where delivery time goes (WORK-STATUS-METRICS).
+  if (flags.metrics === "true") {
+    if (flags.run || flags.ref || flags.releases === "true" || flags["all-repos"] === "true")
+      throw new Error("status: --metrics goes with --work and --since only");
+    const metrics = repositoryMetrics(repoRoot, { since: flags.since ?? null, work: flags.work ?? null });
+    console.log(flags.json === "true" ? JSON.stringify({ metrics }, null, 2) : renderMetrics(metrics));
+    return;
+  }
+  if (flags.since) throw new Error("status: --since goes with --metrics");
   if (flags.ref) return commandStatusByRef(flags, repoRoot);
   // What runs where (WORK-RELEASE-ENVS): the latest passing readback per
   // environment, across this repository's works (and the repositories

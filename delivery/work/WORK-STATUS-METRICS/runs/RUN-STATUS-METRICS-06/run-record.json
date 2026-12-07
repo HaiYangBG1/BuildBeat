@@ -1,0 +1,124 @@
+{
+  "run": "RUN-STATUS-METRICS-06",
+  "work": "WORK-STATUS-METRICS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:5621c9f6a339c31d6d6b3c0efa17e9e10280d3027715cf34b84d8d33ed3d0adc"
+  },
+  "startedAt": "2026-12-05T14:04:43.994Z",
+  "finishedAt": "2026-12-05T14:38:35.230Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 1601277
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 427532
+  },
+  "workspaces": {
+    "RUN-STATUS-METRICS-06": {
+      "repo": ".",
+      "branch": "run/RUN-STATUS-METRICS-06",
+      "worktreePath": ".buildbeat/worktrees/RUN-STATUS-METRICS-06",
+      "base": "2f8ed645f4e17d2e3588299fd1b72889e37ace58",
+      "candidate": "de2cc59b9d4441b2a0b43de596dc8dd6a18b08cc"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-06/logs/verify-1.log",
+      "kind": "command",
+      "subject": "de2cc59b9d4441b2a0b43de596dc8dd6a18b08cc",
+      "digest": "sha256:b65e8e95cbb035777ca860c849ac8b62e81804df1a20f150a9123a9801fb86d4",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-06/logs/review-1.log",
+      "kind": "command",
+      "subject": "de2cc59b9d4441b2a0b43de596dc8dd6a18b08cc",
+      "digest": "sha256:2722dbd572f218d83e5fdafdf58aa88d6161daf051e5efd884208e594e637768",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-06/outputs/review-1.json",
+      "kind": "review",
+      "subject": "de2cc59b9d4441b2a0b43de596dc8dd6a18b08cc",
+      "digest": "sha256:40d1ab33d9e9a52483407d60645dd0b5fc293901e17df1f6a50339cdf73a52b8",
+      "status": "passed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P2",
+          "summary": "`tests/metrics.test.js` 的兼容性用例只断言首次送审时间与旧版 Run 的开始时间不同，即使误取新版第二轮的开始时间也会通过。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "de2cc59b9d4441b2a0b43de596dc8dd6a18b08cc",
+        "planDigest": "sha256:9691acb012fbb5b6d95259d6f9f58667e9204fc1b936ff37a19a4a8a506010d5",
+        "evidenceDigest": "sha256:40d1ab33d9e9a52483407d60645dd0b5fc293901e17df1f6a50339cdf73a52b8"
+      },
+      "decisionRef": "D-RUN-STATUS-METRICS-06-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-STATUS-METRICS-06-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "de2cc59b9d4441b2a0b43de596dc8dd6a18b08cc",
+        "planDigest": "sha256:9691acb012fbb5b6d95259d6f9f58667e9204fc1b936ff37a19a4a8a506010d5",
+        "evidenceDigest": "sha256:40d1ab33d9e9a52483407d60645dd0b5fc293901e17df1f6a50339cdf73a52b8"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}

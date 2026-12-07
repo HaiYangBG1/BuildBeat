@@ -1,0 +1,104 @@
+{
+  "run": "RUN-STATUS-METRICS-05",
+  "work": "WORK-STATUS-METRICS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-STATUS-METRICS-06 (same work WORK-STATUS-METRICS)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:592095fcf33e160c7b73c401ff1dd1f8200bdeaaa86800694b036801b48e5f1f"
+  },
+  "startedAt": "2026-12-05T11:34:30.791Z",
+  "finishedAt": "2026-12-05T14:04:43.990Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 8748025
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 264798
+  },
+  "workspaces": {
+    "RUN-STATUS-METRICS-05": {
+      "repo": ".",
+      "branch": "run/RUN-STATUS-METRICS-05",
+      "worktreePath": ".buildbeat/worktrees/RUN-STATUS-METRICS-05",
+      "base": "2f8ed645f4e17d2e3588299fd1b72889e37ace58",
+      "candidate": "79b43c827653f76c692b87f4bc318a69ff893026"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-05/logs/verify-1.log",
+      "kind": "command",
+      "subject": "79b43c827653f76c692b87f4bc318a69ff893026",
+      "digest": "sha256:e7a0ef0c93708b08fc8a273b36f9775aad278f6c6ff96fd4ba2668c0f19eb9bc",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-05/logs/review-1.log",
+      "kind": "command",
+      "subject": "79b43c827653f76c692b87f4bc318a69ff893026",
+      "digest": "sha256:973e6181004d4560cfeaa848593fa83d76bca2da06cdd2e479acdb35bd46ad93",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-STATUS-METRICS-05/outputs/review-1.json",
+      "kind": "review",
+      "subject": "79b43c827653f76c692b87f4bc318a69ff893026",
+      "digest": "sha256:4fde6aa7b30001094a5cd2711bb254f9a6049e450e537e8dccb54068adfa349f",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "`src/runtime/metrics.js` 将 `WORK-LIVE-FACTS` 在开工前取消且从未开始验证的旧版 Run 算作首次送审，导致 `--since` 的起点落在该 Run 与实际首次送审之间时漏掉这项工作。"
+        },
+        {
+          "severity": "P1",
+          "summary": "旧版工作完成送审后在新版再次送审并获批时，`src/runtime/metrics.js` 将旧版 Run 的创建时刻当作首次送审时刻，把 `WORK-COMMITTED-WORKS` 这类工作在送审前等待批准开工的时间计入送审阶段，低估接受到首次送审的耗时。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`CHANGELOG.md` 和 `src/runtime/metrics.js` 的注释仍将旧版 Run 描述为排除项，但混合版本工作的旧版 Run 已参与计算首次送审时间，并会改变耗时统计和 `--since` 的筛选结果。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
