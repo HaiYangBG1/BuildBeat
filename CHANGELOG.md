@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.3.0 — 2026-12-08（送审前后少绕路：合并前自查、多工作树不撞、审查少提假问题、看时间花在哪）
 
 - One review at a time now holds across the git worktrees of a repository (WORK-WORKTREE-LOCK, #149). The repository's review lock and the lock on its shared git state moved from each checkout's `.buildbeat/runtime/locks/` to `<git-common-dir>/buildbeat/locks/`, which every worktree finds; a run's own lock stays in its checkout. A review sent from a second worktree while one runs is refused at once with `another review is running in this repository; held by …`, as in a single checkout. A review also numbers its run past any `run/` branch a killed review left, so a worktree that never saw that run does not collide with its branch. Upgrade every session working on a repository together: an older version still looks in the checkout and does not see the shared lock.
 - The bundled review prompt (`templates/envelope/prompts/reviewer.md`) sets a clearer bar for P1 (WORK-REVIEW-P1-BAR, #150). A P1 must say in its summary how it happens in real use or in the known environment; a problem that only appears under contrived conditions (a forged or truncated response, a race that needs two things in the same instant, input past a configured limit) is P2 unless its consequence is P0. Acceptance items marked as confirmed by a person, after the merge or after the release (`result.md`, release readback) are not asked for at review. The reviewer lists everything it sees in one round and does not reopen a settled trade-off from another angle. `maxReviewSeverity` is unchanged. Projects that copied the prompt earlier keep their copy; copy the new one into `delivery/envelope/prompts/` to adopt it.
