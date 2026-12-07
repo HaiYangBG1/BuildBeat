@@ -1,0 +1,119 @@
+{
+  "run": "RUN-WORKTREE-LOCK-03",
+  "work": "WORK-WORKTREE-LOCK",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:7703890dcd519a57aa4f3a8e6072bbfbd7ace05c99600e87bb1df2c3cf093af3"
+  },
+  "startedAt": "2026-12-05T07:54:25.612Z",
+  "finishedAt": "2026-12-05T09:31:40.145Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 5726805
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 107517
+  },
+  "workspaces": {
+    "RUN-WORKTREE-LOCK-03": {
+      "repo": ".",
+      "branch": "run/RUN-WORKTREE-LOCK-03",
+      "worktreePath": ".buildbeat/worktrees/RUN-WORKTREE-LOCK-03",
+      "base": "59e979ec444637e75e54b38ee19f6725aa3d0ecf",
+      "candidate": "d806572011880f3eef9914fa93d7b33917716259"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-WORKTREE-LOCK-03/logs/verify-1.log",
+      "kind": "command",
+      "subject": "d806572011880f3eef9914fa93d7b33917716259",
+      "digest": "sha256:ecb3987eb896dd76cbfaa29c72a6060054393277a6ea37c890c017c86e5aff92",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-WORKTREE-LOCK-03/logs/review-1.log",
+      "kind": "command",
+      "subject": "d806572011880f3eef9914fa93d7b33917716259",
+      "digest": "sha256:7b326bc8dbe606808ee77704419026061180d7db966c49a275df87abf4588ff0",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-WORKTREE-LOCK-03/outputs/review-1.json",
+      "kind": "review",
+      "subject": "d806572011880f3eef9914fa93d7b33917716259",
+      "digest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75",
+      "status": "passed",
+      "grade": "L2",
+      "findings": []
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "d806572011880f3eef9914fa93d7b33917716259",
+        "planDigest": "sha256:9a48b1d357f4e6b2d30737fbda6c1b79ab7ff9466b521306e2a19ebd3982b02e",
+        "evidenceDigest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75"
+      },
+      "decisionRef": "D-RUN-WORKTREE-LOCK-03-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-WORKTREE-LOCK-03-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "d806572011880f3eef9914fa93d7b33917716259",
+        "planDigest": "sha256:9a48b1d357f4e6b2d30737fbda6c1b79ab7ff9466b521306e2a19ebd3982b02e",
+        "evidenceDigest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}

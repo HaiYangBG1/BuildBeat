@@ -1,0 +1,136 @@
+{
+  "run": "RUN-CHECK-READY-01",
+  "work": "WORK-CHECK-READY",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-CHECK-READY-02 (same work WORK-CHECK-READY)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:e6d66129f3fbdf18eedefb2f793473cb3833715b0041a3299d337148a4ac1288"
+  },
+  "startedAt": "2026-12-05T08:01:23.275Z",
+  "finishedAt": "2026-12-05T08:16:10.303Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 567330
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 319497
+  },
+  "workspaces": {
+    "RUN-CHECK-READY-01": {
+      "repo": ".",
+      "branch": "run/RUN-CHECK-READY-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-CHECK-READY-01",
+      "base": "99889e9264640c2c096b2d1d3515e882f1356a3e",
+      "candidate": "85d54c493f791ee2b862042cd1c6fe084d7cfa1a"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "85d54c493f791ee2b862042cd1c6fe084d7cfa1a",
+      "digest": "sha256:fab00b5273ec0623af1b0da3c2a86e6c82f2d46da9e8b1b9673c24e56f59daf0",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "85d54c493f791ee2b862042cd1c6fe084d7cfa1a",
+      "digest": "sha256:e76a19105ced9d3b17d8f0bee3db3c47029863b64a642d7c680bbaa927fcc51f",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-CHECK-READY-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "85d54c493f791ee2b862042cd1c6fe084d7cfa1a",
+      "digest": "sha256:cd8d266cc6b64eeabe742982b6f0e145e6a021b7cfd0833f7dc36deeb07b5333",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "批准后提交记录，再用 `--head` 指向获批 SHA 时，命令仍从获批提交读取后来才产生的批准记录并返回 1，`tests/check-ready.test.js` 还把这个结果固化成断言，与工作说明的验收要求相反。"
+        },
+        {
+          "severity": "P1",
+          "summary": "启用 `core.autocrlf=true` 或通过 `.gitattributes` 将 `work.md` 检出为 CRLF 时，批准保存的是检出文件的摘要，`check --ready` 却散列 Git 中的 LF 原文，导致有效批准被误判为工作说明已更改。"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查已结束并等待人工决定时，`check --ready` 仍输出与从未送审相同的重新送审指令，照做会取代正在等待的审查，现有测试也未覆盖工作说明要求的不同原因。"
+        },
+        {
+          "severity": "P1",
+          "summary": "批准后提交工作目录外的代码并再提交一次回退时，`src/runtime/ready.js` 只比较两端文件树，因此会返回就绪，尽管待推送的提交历史仍包含范围外改动。"
+        },
+        {
+          "severity": "P1",
+          "summary": "旧版项目提交了已取消或被替代的 run 记录及其阶段批准后，只要候选提交和摘要匹配，`check --ready` 就会把 `enter-build` 或 `enter-fix` 的批准当成最终合并批准。"
+        },
+        {
+          "severity": "P1",
+          "summary": "CI 以深度 1 检出已提交批准记录的分支时，`check --ready` 因缺少获批提交而拒绝有效批准，中英文批准指南均未说明需要获取覆盖获批提交的历史。"
+        },
+        {
+          "severity": "P1",
+          "summary": "仓库设置 `diff.ignoreSubmodules=all` 后，批准后提交工作目录外的子模块版本更新时，范围检查会漏掉该提交中的子模块指针变化并返回就绪。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`src/runtime/ready.js` 会静默跳过截断的决定行，使较早的批准可能继续生效，遇到合法 JSON 值 `null` 则因读取 `row.run` 直接报错。"
+        },
+        {
+          "severity": "P2",
+          "summary": "检查当前 HEAD 时，`src/runtime/ready.js` 调用的 `git status` 可能刷新并写入 Git 索引，因为未禁用可选锁。"
+        },
+        {
+          "severity": "P2",
+          "summary": "目标提交缺少 `work.md` 时，`check --ready` 只报告文件缺失，未按工作说明给出下一步。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`SKILL.md` 重复新增了同一条推送前检查指引，插件通过符号链接也会显示两遍。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
