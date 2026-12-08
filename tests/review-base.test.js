@@ -1,0 +1,334 @@
+// Where a review counts a work's changes from (WORK-REVIEW-BASE): from the
+// commit that first added work.md, without what the mainline already has;
+// and only under a config its commit carries.
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+import { acceptWork } from "../src/runtime/decisions.js";
+import { workStart } from "../src/runtime/work-start.js";
+import { listChangedPaths } from "../src/workspace/workspace-manager.js";
+import { PROJECT_CONFIG, WORK_MD, addWork, cli, commit, emptyRepo, fixture, git, review, reviewWith, statusRow, write, yaml } from "./support/review.js";
+import { tempDir } from "./support/tmp.js";
+
+const WORK = "WORK-A";
+const WORK_REF = `delivery/work/${WORK}/work.md`;
+const CONFIG_REF = `delivery/work/${WORK}/run-config.yaml`;
+const SCOPE = ["allowedPaths:", "  - src"];
+const VERIFY_ONLY = yaml(PROJECT_CONFIG.trimEnd().split("\n").slice(0, 6));
+
+const head = (root, ref = "HEAD") => git(root, ["rev-parse", ref]);
+const start = (root, { work = WORK, ...extra } = {}) => workStart({ repoRoot: root, workId: work, commit: head(root), ...extra });
+const nothingRecorded = (root) => assert.equal(existsSync(join(root, "delivery", "work", WORK, "runs")), false);
+
+// A start every change since which is the work's.
+const whole = (base, leaves = null) => ({ base, scope: { from: base, except: [] }, leaves });
+
+// The work's changes outside src/ and its own folder, at HEAD.
+function outside(root, work = WORK) {
+  const { scope } = start(root, { work });
+  return listChangedPaths(root, scope.from)
+    .filter((path) => !scope.except.includes(path) && !path.startsWith("src/") && !path.startsWith(`delivery/work/${work}/`));
+}
+
+// A clone whose origin's default branch is `main`, with one commit on it.
+function cloned({ main = "main" } = {}) {
+  const origin = tempDir("bb-origin-");
+  execFileSync("git", ["init", "-q", "--bare", "-b", main, origin]);
+  const seed = emptyRepo("bb-seed-");
+  git(seed, ["branch", "-m", main]);
+  commit(seed, "baseline", { ".gitignore": ".buildbeat/\n", "delivery/run-config.yaml": VERIFY_ONLY, "src/old.txt": "old\n", "docs/guide.md": "guide\n" });
+  git(seed, ["push", "-q", origin, main]);
+  const root = clone(origin);
+  return { origin, root, main };
+}
+
+function clone(origin) {
+  const root = join(tempDir("bb-clone-"), "clone");
+  execFileSync("git", ["clone", "-q", origin, root]);
+  git(root, ["config", "user.email", "pilot@example.com"]);
+  git(root, ["config", "user.name", "Pilot"]);
+  return root;
+}
+
+// Somebody else's commit on the mainline, seen here after a fetch.
+function landed({ origin, root, main }, files, message = "somebody else's change") {
+  const other = clone(origin);
+  const sha = commit(other, message, files);
+  git(other, ["push", "-q", "origin", `HEAD:${main}`]);
+  git(root, ["fetch", "-q", "origin"]);
+  return sha;
+}
+
+const merge = (root, ref) => {
+  git(root, ["merge", "-q", "--no-edit", ref]);
+  return head(root);
+};
+
+test("editing work.md after the code does not move the start past it", () => {
+  const { root, base } = fixture({ workConfig: yaml(SCOPE) });
+  commit(root, "add the feature and more", { "src/feature.txt": "hello\n", "docs/extra.md": "extra\n" });
+  commit(root, "say more", { [WORK_REF]: `${WORK_MD}\nMore.\n` });
+  acceptWork(root, WORK, { by: "owner", as: "human" });
+  commit(root, "polish", { "src/feature.txt": "hello!\n" });
+  const reviewed = review(root);
+  assert.equal(reviewed.status, 1, reviewed.all);
+  assert.match(reviewed.out, new RegExp(`\\(changes since ${base.slice(0, 7)}\\)`));
+  assert.match(reviewed.out, /terminal: FAILED \(the commit changes paths outside the allowed scope: docs\/extra\.md\)/);
+
+  // Taking work.md out and putting it back does not move it either.
+  commit(root, "drop work.md", { [WORK_REF]: null });
+  commit(root, "put work.md back", { [WORK_REF]: `${WORK_MD}\nMore.\n` });
+  assert.equal(start(root).base, base);
+});
+
+test("code committed together with work.md counts", () => {
+  const { root } = fixture({ accept: false });
+  const before = head(root);
+  const ref = "delivery/work/WORK-B/work.md";
+  const both = commit(root, "describe it and do it", { [ref]: WORK_MD, "src/feature.txt": "hello\n", "docs/extra.md": "extra\n" });
+  acceptWork(root, "WORK-B", { by: "owner", as: "human" });
+  assert.deepEqual(start(root, { work: "WORK-B" }), whole(before));
+  assert.deepEqual(outside(root, "WORK-B"), ["docs/extra.md"]);
+  // It can be reviewed as it is, and base: cannot skip it.
+  const reviewed = review(root, "WORK-B");
+  assert.equal(reviewed.status, 0, reviewed.all);
+  assert.match(reviewed.out, new RegExp(`\\(changes since ${before.slice(0, 7)}\\)`));
+  assert.throws(() => start(root, { work: "WORK-B", named: both }), new RegExp(`starts at ${both.slice(0, 7)}, the commit that first added its work\\.md`));
+  // Several descriptions in one commit carry no code.
+  const several = commit(root, "describe two more", { "delivery/work/WORK-C/work.md": WORK_MD, "delivery/work/WORK-D/work.md": WORK_MD });
+  commit(root, "polish", { "src/feature.txt": "hello!\n" });
+  assert.deepEqual(start(root, { work: "WORK-C" }), whole(several));
+});
+
+test("base: cannot leave out changes of the work, committed or not", () => {
+  const { root, base } = fixture({ workConfig: yaml(SCOPE) });
+  commit(root, "add the feature and more", { "src/feature.txt": "hello\n", "docs/extra.md": "extra\n" });
+  const before = head(root);
+  commit(root, "polish", { "src/feature.txt": "hello!\n" });
+
+  write(root, CONFIG_REF, yaml([...SCOPE, "base: HEAD~1"]));
+  const edited = review(root);
+  assert.equal(edited.status, 1);
+  assert.match(edited.err, new RegExp(`^error: ${CONFIG_REF} differs from the version in commit ${head(root).slice(0, 7)}; commit the change or undo it, then review again`));
+  nothingRecorded(root);
+
+  commit(root, "move the start", { [CONFIG_REF]: yaml([...SCOPE, `base: ${before}`]) });
+  const moved = review(root);
+  assert.equal(moved.status, 1);
+  assert.match(moved.err, new RegExp(`base: ${before.slice(0, 7)} in ${CONFIG_REF} would leave out changes of this work, which starts at ${base.slice(0, 7)}, the commit that first added its work\\.md; remove base:, or name a commit before that\n`));
+  nothingRecorded(root);
+
+  // A commit before the start counts more, so it may be named.
+  commit(root, "start earlier", { [CONFIG_REF]: yaml([...SCOPE, `base: ${base}~1`]) });
+  const earlier = review(root);
+  assert.equal(earlier.status, 1);
+  assert.match(earlier.out, new RegExp(`\\(changes since ${head(root, `${base}~1`).slice(0, 7)}\\)`));
+  assert.match(earlier.out, /outside the allowed scope: docs\/extra\.md/);
+});
+
+test("a review refuses a config its commit does not carry, and names the file", async (t) => {
+  const refused = (root, files) => {
+    const result = review(root);
+    assert.equal(result.status, 1, result.all);
+    assert.match(result.err, new RegExp(`^error: ${files} from the version in commit \\w{7}; commit the change or undo it, then review again`));
+    nothingRecorded(root);
+  };
+  await t.test("the project's, edited", () => {
+    const { root } = fixture();
+    commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+    write(root, "delivery/run-config.yaml", PROJECT_CONFIG.replace("test -f src/feature.txt", "true"));
+    const checked = cli(["check", "--repo", root, "--work", WORK]);
+    assert.equal(checked.status, 0, checked.all);
+    assert.match(checked.out, /^warning: delivery\/run-config\.yaml is not committed as it is here; review refuses it until it is$/m);
+    refused(root, "delivery/run-config\\.yaml differs");
+    // Staged is not committed, and hiding the edit from status does not help.
+    git(root, ["add", "delivery/run-config.yaml"]);
+    refused(root, "delivery/run-config\\.yaml differs");
+    git(root, ["reset", "-q"]);
+    git(root, ["update-index", "--assume-unchanged", "delivery/run-config.yaml"]);
+    refused(root, "delivery/run-config\\.yaml differs");
+    git(root, ["update-index", "--no-assume-unchanged", "delivery/run-config.yaml"]);
+    commit(root, "change the verification");
+    assert.doesNotMatch(cli(["check", "--repo", root, "--work", WORK]).out, /not committed/);
+    const committed = review(root);
+    assert.equal(committed.status, 0, committed.all);
+  });
+  await t.test("the work's, added, or both", () => {
+    const { root } = fixture();
+    commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+    write(root, CONFIG_REF, yaml(["requireScreenshot: false"]));
+    refused(root, `${CONFIG_REF} differs`);
+    write(root, "delivery/run-config.yaml", `${PROJECT_CONFIG}maxReviewSeverity: P3\n`);
+    refused(root, `delivery/run-config\\.yaml and ${CONFIG_REF} differ`);
+  });
+  await t.test("the work's, removed", () => {
+    const { root } = fixture({ workConfig: yaml(SCOPE) });
+    commit(root, "add the feature and more", { "src/feature.txt": "hello\n", "docs/extra.md": "extra\n" });
+    rmSync(join(root, CONFIG_REF));
+    refused(root, `${CONFIG_REF} differs`);
+  });
+  await t.test("one Git is told to ignore", () => {
+    const { root } = fixture({ projectConfig: null });
+    commit(root, "add the feature", { "src/feature.txt": "hello\n", ".gitignore": ".buildbeat/\ndelivery/run-config.yaml\n" });
+    write(root, "delivery/run-config.yaml", PROJECT_CONFIG);
+    refused(root, "delivery/run-config\\.yaml differs");
+  });
+  await t.test("a checkout that converts line ends carries the same config", () => {
+    const { root } = fixture();
+    commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+    git(root, ["config", "core.autocrlf", "true"]);
+    write(root, "delivery/run-config.yaml", PROJECT_CONFIG.replaceAll("\n", "\r\n"));
+    const reviewed = review(root);
+    assert.doesNotMatch(reviewed.all, /differs? from the version/);
+  });
+});
+
+test("a work whose first half is merged goes on from the mainline", () => {
+  const repo = cloned();
+  const { root } = repo;
+  git(root, ["switch", "-q", "-c", "feature"]);
+  const first = addWork(root, WORK, { workConfig: yaml(SCOPE) });
+  const half = commit(root, "first half", { "src/half.txt": "1\n" });
+  assert.deepEqual(start(root), whole(first));
+  git(root, ["push", "-q", "origin", "feature:main"]);
+  const merged = landed(repo, { "docs/other.md": "other\n" });
+  git(root, ["switch", "-q", "-c", "second", "origin/main"]);
+  commit(root, "second half", { "src/feature.txt": "hello\n" });
+  assert.deepEqual(start(root), whole(merged, "origin/main"));
+  const reviewed = review(root);
+  assert.equal(reviewed.status, 0, reviewed.all);
+  assert.match(reviewed.out, new RegExp(`\\(changes since ${merged.slice(0, 7)}, without those already on origin/main\\)`));
+  // base: may name a commit of the mainline, not one after it.
+  for (const named of [first, half, merged]) {
+    assert.equal(start(root, { named }).base, merged);
+  }
+  assert.throws(() => start(root, { named: head(root) }),
+    /would leave out changes of this work.*; remove base:, or name a commit before that or one already on origin\/main \(if that is not the mainline: git remote set-head origin --auto\)$/);
+});
+
+test("what merging the mainline brings in is not the work's change", () => {
+  const repo = cloned();
+  const { root } = repo;
+  git(root, ["switch", "-q", "-c", "feature"]);
+  addWork(root, WORK, { workConfig: yaml(SCOPE) });
+  commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  // Others change docs/, and src/ next to the work's own file.
+  const theirs = landed(repo, { "docs/guide.md": "new guide\n", "docs/new.md": "new\n", "src/theirs.txt": "theirs\n" });
+  merge(root, "origin/main");
+  assert.deepEqual(start(root), whole(theirs, "origin/main"));
+  const reviewed = review(root);
+  assert.equal(reviewed.status, 0, reviewed.all);
+  // The work's own change outside is still one, even in a file they changed
+  // too, or made inside the merge.
+  commit(root, "touch their guide", { "docs/guide.md": "new guide, mine\n" });
+  assert.deepEqual(outside(root), ["docs/guide.md"]);
+  commit(root, "leave it", { "docs/guide.md": "new guide\n" });
+  assert.deepEqual(outside(root), []);
+  landed(repo, { "src/again.txt": "again\n" });
+  git(root, ["merge", "-q", "--no-commit", "--no-ff", "origin/main"]);
+  commit(root, "merge and slip one in", { "docs/slipped.md": "slipped\n" });
+  assert.deepEqual(outside(root), ["docs/slipped.md"]);
+  // So is undoing what others merged.
+  commit(root, "take it out, and theirs with it", { "docs/slipped.md": null, "docs/new.md": null });
+  assert.deepEqual(outside(root), ["docs/new.md"]);
+});
+
+test("what a branch underneath changed is not the work's change", () => {
+  const repo = cloned();
+  const { root } = repo;
+  git(root, ["switch", "-q", "-c", "lower"]);
+  addWork(root, "WORK-LOWER");
+  commit(root, "the lower work", { "docs/lower.md": "lower\n", "docs/guide.md": "guide\n\n\n\nlower\n" });
+  git(root, ["switch", "-q", "-c", "upper"]);
+  const first = addWork(root, WORK);
+  commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  assert.deepEqual(start(root), whole(first));
+  assert.deepEqual(outside(root), []);
+  // The mainline merged in on top, changing a file the lower work changed
+  // too: the reviewer still starts where the work does.
+  landed(repo, { "docs/new.md": "new\n", "docs/guide.md": "new guide\n" });
+  git(root, ["merge", "-q", "--no-edit", "-X", "ours", "origin/main"]);
+  assert.equal(start(root).base, first);
+  assert.deepEqual(outside(root), []);
+  const { base, scope } = start(root);
+  assert.equal(reviewWith(root, WORK, { base, scope, allowedPaths: ["src"] }).state.terminal, null);
+  commit(root, "touch the lower work", { "docs/lower.md": "lower, mine\n" });
+  assert.deepEqual(outside(root), ["docs/lower.md"]);
+  commit(root, "leave it", { "docs/lower.md": "lower\n" });
+  // The lower work lands as one squashed commit and is taken in.
+  const squashed = landed(repo, Object.fromEntries(
+    ["docs/lower.md", "docs/guide.md", "delivery/work/WORK-LOWER/work.md", "delivery/work/WORK-LOWER/decisions.jsonl"]
+      .map((path) => [path, `${git(root, ["show", `HEAD:${path}`])}\n`]),
+  ));
+  merge(root, "origin/main");
+  assert.equal(start(root).base, squashed);
+  assert.deepEqual(outside(root), []);
+});
+
+test("the mainline is the remote's default branch, whatever its name and however old the local copy", async (t) => {
+  const onFeature = (repo) => {
+    git(repo.root, ["switch", "-q", "-c", "feature"]);
+    addWork(repo.root, WORK);
+    const theirs = landed(repo, { "docs/guide.md": "new guide\n" });
+    merge(repo.root, `origin/${repo.main}`);
+    commit(repo.root, "add the feature", { "src/feature.txt": "hello\n" });
+    return theirs;
+  };
+  await t.test("another name", () => {
+    const repo = cloned({ main: "trunk" });
+    const theirs = onFeature(repo);
+    assert.deepEqual(start(repo.root), whole(theirs, "origin/trunk"));
+  });
+  await t.test("a remote that does not say which branch is the default", () => {
+    const repo = cloned({ main: "master" });
+    const theirs = onFeature(repo);
+    git(repo.root, ["remote", "set-head", "origin", "--delete"]);
+    assert.deepEqual(start(repo.root), whole(theirs, "origin/master"));
+  });
+  await t.test("a local main left behind, or ahead", () => {
+    const repo = cloned();
+    const theirs = onFeature(repo);
+    assert.notEqual(head(repo.root, "main"), theirs);
+    assert.deepEqual(start(repo.root), whole(theirs, "origin/main"));
+    git(repo.root, ["branch", "-f", "main", "HEAD"]);
+    commit(repo.root, "polish", { "src/feature.txt": "hello!\n" });
+    assert.deepEqual(start(repo.root), whole(theirs, "origin/main"));
+  });
+  await t.test("no remote: the local main, unless it holds the commit itself", () => {
+    const { root, base } = fixture();
+    commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+    assert.deepEqual(start(root), whole(base));
+    git(root, ["switch", "-q", "-c", "feature"]);
+    addWork(root, "WORK-B");
+    git(root, ["switch", "-q", "main"]);
+    const theirs = commit(root, "somebody else's change", { "docs/guide.md": "new guide\n" });
+    git(root, ["switch", "-q", "feature"]);
+    merge(root, "main");
+    commit(root, "the other feature", { "src/b.txt": "b\n" });
+    assert.deepEqual(start(root, { work: "WORK-B" }), whole(theirs, "main"));
+  });
+  await t.test("a commit already on the mainline counts from the start", () => {
+    const { root } = cloned();
+    const first = addWork(root, WORK);
+    commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+    git(root, ["push", "-q", "origin", "main"]);
+    assert.deepEqual(start(root), whole(first));
+  });
+});
+
+test("a work.md updated after the start is not told its own facts changed", () => {
+  const { root } = fixture();
+  commit(root, "half of it", { "src/feature.txt": "half\n" });
+  const pin = head(root);
+  commit(root, "check the facts again", { [WORK_REF]: `${WORK_MD}\n## Facts checked (2026-12-08, on ${pin.slice(0, 7)})\n- \`src/feature.txt\` says half.\n` });
+  acceptWork(root, WORK, { by: "owner", as: "human" });
+  commit(root, "the rest", { "src/feature.txt": "hello\n" });
+  assert.equal(review(root).status, 0);
+  const { facts } = statusRow(root, WORK, ["--work", WORK]);
+  assert.equal(facts.checkedOn, pin);
+  assert.deepEqual(facts.pointers.map((item) => item.state), ["same"]);
+});

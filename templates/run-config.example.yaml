@@ -5,7 +5,7 @@
 #
 # 单项工作要和项目不一样时，在 delivery/work/<WORK-ID>/run-config.yaml 里只写要覆盖的键；那里还能写：
 #   allowedPaths：这项工作能改哪些目录（越界的提交记为失败；工作自己的文件夹总是允许）
-#   base：这项工作从哪个提交算起（不写就是最后一次改它 work.md 的那个提交）
+#   base：这项工作从更早的哪个提交算起（不写就从第一次提交它 work.md 算起）
 #   release：声明这项工作要上线，关窗前必须回读通过
 #
 # 内核把 prompts/<worker>.md 喂给 worker（$BUILDBEAT_PROMPT）；模板见 templates/envelope/prompts/

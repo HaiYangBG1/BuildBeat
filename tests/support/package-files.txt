@@ -88,6 +88,7 @@ src/runtime/run-record.js
 src/runtime/threads.js
 src/runtime/work-commits.js
 src/runtime/work-cost.js
+src/runtime/work-start.js
 src/storage/event-ledger.js
 src/workspace/workspace-manager.js
 templates/AGENTS.md

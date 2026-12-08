@@ -6,6 +6,7 @@
 // Nothing here drives an agent: there is no builder, fixer, budget, retry or
 // stop boundary to configure, and those keys are reported as unknown.
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -282,6 +283,22 @@ function readConfig(repoRoot, ref, keys) {
     throw new RunConfigError(ref, problems);
   }
   return { doc, dir: dirname(path) };
+}
+
+// The config files that are not here as `commit` holds them: edited, added
+// or removed and not committed, or kept out of Git. Compared as Git would
+// store them, whatever the index says about the file.
+export function configNotIn(repoRoot, commit, workId = null) {
+  const blob = (args) => {
+    try {
+      return execFileSync("git", ["-C", repoRoot, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return null;
+    }
+  };
+  return [PROJECT_CONFIG, workId && workConfigRef(workId)].filter(
+    (ref) => ref && blob(["rev-parse", "--verify", "--quiet", `${commit}:./${ref}`]) !== blob(["hash-object", "--", ref]),
+  );
 }
 
 // The project config with the work's overrides applied, as the options the

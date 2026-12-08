@@ -34,13 +34,14 @@ import { writeResultDraft } from "../runtime/closeout.js";
 import { installCommitHook, trailerWarning } from "../runtime/hooks.js";
 import { reviewCommit } from "../runtime/orchestrator.js";
 import { workReadiness } from "../runtime/ready.js";
+import { workStart } from "../runtime/work-start.js";
 import { renderMetrics, repositoryMetrics } from "../runtime/metrics.js";
 import { blockingStreakStop, computeWorkCost, reviewerReports } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
 import { createShellAdapter } from "../adapters/shell.js";
 import { describeActor, selfMergeApproval } from "../runtime/actor.js";
 import { EventLedger } from "../storage/event-ledger.js";
-import { loadReviewConfig } from "./review-config.js";
+import { configNotIn, loadReviewConfig } from "./review-config.js";
 
 const USAGE = `BuildBeat runtime
 
@@ -535,8 +536,8 @@ const NO_REVIEWER =
 // Verify and review one existing commit of a work: the commit is checked out
 // by itself, the project's verifier runs on it and, when that passes, the
 // read-only reviewer. The change under review is what the commit adds after
-// the commit that holds the accepted work.md (or after `base:` in the work's
-// run config).
+// the commit that first added work.md (or after an earlier one that `base:`
+// in the work's run config names), without what the mainline already has.
 function commandReview(flags) {
   const workId = workIdOf(flags, "review");
   const repoRoot = resolve(flags.repo);
@@ -571,14 +572,19 @@ function commandReview(flags) {
   const commit = commitOf(flags.commit ?? "HEAD");
   const short = commit.slice(0, 7);
   const missing = `commit ${short} does not contain ${ref}; commit the accepted work.md first, then the change`;
-  // Where the work starts: the commit that last wrote its work.md, unless
-  // the work's run config names another one.
-  const base = options.base
-    ? commitOf(options.base)
-    : git(["log", "-1", "--format=%H", commit, "--", ref]);
-  if (!base) {
+  // The config decides what is checked and how, so it comes in the commit it
+  // judges: an edit nobody committed would leave no trace.
+  const edited = configNotIn(repoRoot, commit, workId);
+  if (edited.length > 0) {
+    throw new Error(
+      `${edited.join(" and ")} differ${edited.length === 1 ? "s" : ""} from the version in commit ${short}; commit the change or undo it, then review again`,
+    );
+  }
+  const start = workStart({ repoRoot, workId, commit, named: options.base ? commitOf(options.base) : null });
+  if (!start) {
     throw new Error(missing);
   }
+  const { base, scope, leaves } = start;
   if (base === commit) {
     throw new Error(
       `nothing to review: ${short} is the commit the work starts from; commit the change after it${options.base ? "" : `, or name an earlier start as base: in ${workConfigRef(workId)}`}`,
@@ -598,11 +604,11 @@ function commandReview(flags) {
     }
   };
   const runId = nextAttemptId(repoRoot, workId, options.family);
-  console.log(`reviewing ${short} as ${runId} (changes since ${base.slice(0, 7)})`);
+  console.log(`reviewing ${short} as ${runId} (changes since ${base.slice(0, 7)}${leaves ? `, without those already on ${leaves}` : ""})`);
   if (!options.adapters.reviewer) {
     console.log(NO_REVIEWER);
   }
-  const result = reviewCommit({ ...options, runId, base, commit, verifyCheckout });
+  const result = reviewCommit({ ...options, runId, base, scope, commit, verifyCheckout });
   for (const run of result.superseded ?? []) {
     console.log(
       `superseded ${run} (an earlier review of this work was still waiting; now SUPERSEDED)`,
@@ -754,6 +760,9 @@ function commandCheck(flags) {
     }
   } else {
     console.log("environment contract: none declared (implicit PATH facts stay unchecked)");
+  }
+  for (const ref of configNotIn(repoRoot, "HEAD", workId)) {
+    console.log(`warning: ${ref} is not committed as it is here; review refuses it until it is`);
   }
   if (workId) {
     const workDir = join(repoRoot, "delivery", "work", workId);

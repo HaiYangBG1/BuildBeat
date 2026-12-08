@@ -142,11 +142,14 @@ test("a fixed finding still holds a verify-only approval until a person dismisse
 
 test("a newer commit's clean review does not clear an older commit sent verify-only", () => {
   const { root } = fixture();
-  const old = commit(root, "add the feature", { "src/feature.txt": "helo\n", "findings.json": JSON.stringify({ findings: [P1] }) });
+  const verifyOnly = yaml(PROJECT_CONFIG.trim().split("\n").slice(0, 6));
+  commit(root, "add the feature", { "src/feature.txt": "helo\n", "findings.json": JSON.stringify({ findings: [P1] }) });
   assert.equal(review(root).status, 0);
-  commit(root, "fix the text", { "src/feature.txt": "hello\n", "findings.json": null });
+  const old = commit(root, "verify only from now on", { "delivery/run-config.yaml": verifyOnly });
+  commit(root, "fix the text, reviewed again", { "src/feature.txt": "hello\n", "findings.json": null, "delivery/run-config.yaml": PROJECT_CONFIG });
   assert.equal(review(root).status, 0);
-  commit(root, "verify only from now on", { "delivery/run-config.yaml": yaml(PROJECT_CONFIG.trim().split("\n").slice(0, 6)) });
+  // The older commit, under the config it carries.
+  write(root, "delivery/run-config.yaml", verifyOnly);
   assert.equal(review(root, ["--commit", old]).status, 0);
   const refused = decide(root, ["--action", "approve", "--candidate", old]);
   assert.equal(refused.status, 1);
@@ -517,15 +520,13 @@ test("the project config has only what a review needs; a work overrides what it 
     assert.match(reviewed.out, /step verify: SUCCEEDED/);
     assert.match(reviewed.out, /review found 1 blocking finding/);
   });
-  await t.test("base: in the work's file names where the work starts", () => {
+  await t.test("base: in the work's file names an earlier start", () => {
     const { root, base } = fixture();
-    const first = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-    commit(root, "polish", { "src/feature.txt": "hello!\n" });
-    write(root, `delivery/work/${WORK}/run-config.yaml`, yaml([`base: ${first}`]));
+    const before = git(root, ["rev-parse", `${base}~1`]);
+    commit(root, "add the feature", { "src/feature.txt": "hello\n", [`delivery/work/${WORK}/run-config.yaml`]: yaml([`base: ${before}`]) });
     const reviewed = review(root);
     assert.equal(reviewed.status, 0, reviewed.all);
-    assert.match(reviewed.out, new RegExp(`\\(changes since ${first.slice(0, 7)}\\)`));
-    assert.notEqual(first, base);
+    assert.match(reviewed.out, new RegExp(`\\(changes since ${before.slice(0, 7)}\\)`));
   });
 });
 
