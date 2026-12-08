@@ -57,11 +57,14 @@ function joined(repoRoot, start, merged) {
   ]).trim();
 }
 
-// Whether `to` changes anything but works' records since `from`.
-const holdsCode = (repoRoot, from, to) =>
+// Whether `to` changes anything outside `folder` since `from`.
+const changesBeside = (repoRoot, folder, from, to) =>
   git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", from, to])
     .split("\0")
-    .some((path) => path && !path.startsWith("delivery/work/"));
+    .some((path) => path && !path.startsWith(folder));
+
+// Where works keep their records; anything else counts as code.
+const RECORDS = "delivery/work/";
 
 // Where the changes of `workId` in `commit` are counted from, or null when
 // the commit does not hold its work.md:
@@ -73,7 +76,7 @@ const holdsCode = (repoRoot, from, to) =>
 //   mainline   the name of that mainline
 // `named` is the commit the work's `base:` names.
 export function workStart({ repoRoot, workId, commit, named = null }) {
-  const folder = `delivery/work/${workId}/`;
+  const folder = `${RECORDS}${workId}/`;
   const first = git(repoRoot, ["rev-list", commit, "--", `${folder}work.md`]).trim().split("\n").at(-1);
   if (!first) {
     return null;
@@ -81,7 +84,7 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
   // Sessions do commit work.md together with the code (28 of 175 works in
   // six projects): that commit is then part of the change.
   const parent = ask(repoRoot, ["rev-parse", "--verify", "--quiet", `${first}^`]);
-  const begin = parent && holdsCode(repoRoot, parent, first) ? parent : first;
+  const begin = parent && changesBeside(repoRoot, RECORDS, parent, first) ? parent : first;
   // A mainline that already holds the commit cannot tell what is new in it.
   const mainline = mainlineOf(repoRoot);
   const merged = mainline && !isAncestor(repoRoot, commit, mainline.ref)
@@ -96,12 +99,16 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
   if (!merged || isAncestor(repoRoot, merged, start)) {
     return { base: start, reference: start };
   }
-  const leaves = { landed: merged, mainline: mainline.name };
   // Nothing underneath but the mainline: the change is what the branch adds
-  // to it. On top of another branch, the commits under the start are not
-  // this work's, so the recorded range begins there.
+  // to it. On top of something else (another branch, other works described
+  // first), what is under the start is not this work's change; and when that
+  // holds code, the recorded range begins at the start to leave it out.
   const fork = ask(repoRoot, ["merge-base", start, merged]);
-  return fork && !holdsCode(repoRoot, fork, start)
-    ? { base: merged, reference: merged, ...leaves }
-    : { base: start, reference: joined(repoRoot, start, merged), ...leaves };
+  const underneath = (folderLeftOut) => !fork || changesBeside(repoRoot, folderLeftOut, fork, start);
+  return {
+    base: underneath(RECORDS) ? start : merged,
+    reference: underneath(folder) ? joined(repoRoot, start, merged) : merged,
+    landed: merged,
+    mainline: mainline.name,
+  };
 }

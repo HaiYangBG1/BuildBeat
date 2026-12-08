@@ -87,6 +87,15 @@ function commitsOf(repoRoot, names) {
   });
 }
 
+function isAncestor(repoRoot, older, newer) {
+  try {
+    git(repoRoot, ["merge-base", "--is-ancestor", older, newer]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // The base the latest run started from, from its ledger here or its record.
 export function runBase(repoRoot, workId, runId) {
   try {
@@ -182,9 +191,10 @@ export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD",
   }
   if (!target) return null;
   const files = new Set(git(repoRoot, ["ls-tree", "-r", "--name-only", "-z", pin]).split("\0").filter(Boolean));
-  // Checked again once the work was under way (its work.md was there): the
-  // work's start is older than these facts and says nothing about them.
-  if (reviewed && files.has(`delivery/work/${workId}/${file}`)) target = pin;
+  // Checked again once the work was under way (its work.md was there), and
+  // after the code that review started from: that code says nothing about
+  // these facts.
+  if (reviewed && files.has(`delivery/work/${workId}/${file}`) && !isAncestor(repoRoot, pin, target)) target = pin;
   const dirs = new Set();
   for (const path of files) {
     for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) dirs.add(path.slice(0, at));

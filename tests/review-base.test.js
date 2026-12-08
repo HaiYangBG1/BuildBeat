@@ -296,6 +296,26 @@ test("what a branch underneath changed is not the work's change", () => {
   assert.deepEqual(outside(root), []);
 });
 
+test("other works described on the branch first are not the work's change", () => {
+  const repo = cloned();
+  const { root } = repo;
+  git(root, ["switch", "-q", "-c", "plans"]);
+  addWork(root, "WORK-LOWER");
+  commit(root, "its decisions");
+  git(root, ["switch", "-q", "-c", "feature"]);
+  addWork(root, WORK, { workConfig: yaml(SCOPE) });
+  commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  const theirs = landed(repo, { "docs/guide.md": "new guide\n", "src/theirs.txt": "theirs\n" });
+  merge(root, "origin/main");
+  assert.equal(start(root).base, theirs);
+  assert.deepEqual(outside(root), []);
+  const reviewed = review(root);
+  assert.equal(reviewed.status, 0, reviewed.all);
+  // Changing that other work's description is.
+  commit(root, "touch it", { "delivery/work/WORK-LOWER/work.md": `${WORK_MD}\nMore.\n` });
+  assert.deepEqual(outside(root), ["delivery/work/WORK-LOWER/work.md"]);
+});
+
 test("the mainline is the remote's default branch, whatever its name and however old the local copy", async (t) => {
   const onFeature = (repo) => {
     git(repo.root, ["switch", "-q", "-c", "feature"]);
@@ -373,4 +393,23 @@ test("facts checked again after the start are not told that they changed", () =>
   merge(root, "origin/main");
   assert.equal(review(root).status, 0);
   assert.deepEqual(told(), ["base of RUN-A-02", "same"]);
+});
+
+test("facts checked between two halves are told what the mainline changed before the second", () => {
+  const repo = cloned();
+  const { root } = repo;
+  git(root, ["switch", "-q", "-c", "feature"]);
+  addWork(root, WORK);
+  commit(root, "first half", { "src/half.txt": "1\n" });
+  const pin = head(root);
+  commit(root, "check the facts again", { [WORK_REF]: `${WORK_MD}\n## Facts checked (2026-12-08, on ${pin.slice(0, 7)})\n- \`src/old.txt\` and \`src/half.txt\`.\n` });
+  acceptWork(root, WORK, { by: "owner", as: "human" });
+  commit(root, "its decisions");
+  git(root, ["push", "-q", "origin", "feature:main"]);
+  landed(repo, { "src/old.txt": "changed\n" });
+  git(root, ["switch", "-q", "-c", "second", "origin/main"]);
+  commit(root, "second half", { "src/feature.txt": "hello\n" });
+  assert.equal(review(root).status, 0);
+  const { pointers } = statusRow(root, WORK, ["--work", WORK]).facts;
+  assert.deepEqual(pointers.map((item) => [item.path, item.state]), [["src/old.txt", "changed"], ["src/half.txt", "same"]]);
 });
