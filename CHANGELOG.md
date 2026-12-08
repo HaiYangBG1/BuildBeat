@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.4.0 — 2026-12-08（第 2 轮起，审查只拦没修好的和平常会碰到的）
 
 - From the second review round on, the bundled review prompt (`templates/envelope/prompts/reviewer.md`) blocks on two things only (WORK-REVIEW-LATER-ROUNDS): an earlier finding that still fails the way it was described, and what people run into in ordinary use (wrong results, work they cannot finish, lost data, access or money going wrong). Everything else is P2: what needs several things to coincide, rare input, wording, window sizes or environments, and tests, evidence or documents that could be stricter. A P1 that had to say how it happens was not enough to stop the loop: a reviewer can always describe a way. A round without `lastReviewed` in its input (the first one, or after a rebase or on another machine) keeps the first-round bar. The Skill tells sessions to fix the P2 findings people would run into along with the P0 and P1 ones, and to show them to the person when a round has none. Projects that copied the prompt earlier keep their copy; copy the new one into `delivery/envelope/prompts/` to adopt it.
 
