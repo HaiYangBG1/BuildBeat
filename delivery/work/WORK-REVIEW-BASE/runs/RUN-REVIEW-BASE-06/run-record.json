@@ -1,0 +1,132 @@
+{
+  "run": "RUN-REVIEW-BASE-06",
+  "work": "WORK-REVIEW-BASE",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:3dca572ca88129d9857b0bbdaced17c4bea88edbb312093587aaf28e0cd3867c"
+  },
+  "startedAt": "2026-12-08T16:23:33.107Z",
+  "finishedAt": "2026-12-08T16:34:31.483Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 461792
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 196354,
+    "stepMs": {
+      "verify": 133752,
+      "review": 62602
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-BASE-06": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-BASE-06",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-BASE-06",
+      "base": "6934ce4822961993e5b2e0116dff4a7ae06834de",
+      "candidate": "317bceec46b2c853a8bc303295d8e377a346f457"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-06/logs/verify-1.log",
+      "kind": "command",
+      "subject": "317bceec46b2c853a8bc303295d8e377a346f457",
+      "digest": "sha256:ba72ad73f2f5a84b04596f9bc99c078602769b213c766e6a458a29c2d4a9aed4",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-06/logs/review-1.log",
+      "kind": "command",
+      "subject": "317bceec46b2c853a8bc303295d8e377a346f457",
+      "digest": "sha256:da9ee66320c1eb1438cb74d6001c0f9c9b7b15cc9463d49a5f5bd6f3988a6bdf",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-06/outputs/review-1.json",
+      "kind": "review",
+      "subject": "317bceec46b2c853a8bc303295d8e377a346f457",
+      "digest": "sha256:738fdf16d18f32f0a5830a7ab4c4b2122b1cd87580dd1a495f3e58cdc93ff251",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "首次提交本项 work.md 时一并修改了范围外的另一项工作配置，再合入更新后的主线送审，`src/runtime/work-start.js:110` 会把这次配置修改当成开工前已有的内容，导致范围检查和首轮审查都漏掉该修改。"
+        },
+        {
+          "severity": "P1",
+          "summary": "在原分支核实现状、压缩合入第一段工作，再从已修改引用代码的主线开始第二段并送审时，`src/runtime/facts.js:197` 会因核实提交不在主线的祖先链上而跳过比对，导致 `buildbeat status` 仍漏报核实后发生的主线改动。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "317bceec46b2c853a8bc303295d8e377a346f457",
+        "planDigest": "sha256:e0542f99ee8f42e9236673424ccb4b98bb369ab0076380437c77f2a02e5ab46e",
+        "evidenceDigest": "sha256:738fdf16d18f32f0a5830a7ab4c4b2122b1cd87580dd1a495f3e58cdc93ff251"
+      },
+      "decisionRef": "D-RUN-REVIEW-BASE-06-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-REVIEW-BASE-06-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "317bceec46b2c853a8bc303295d8e377a346f457",
+        "planDigest": "sha256:e0542f99ee8f42e9236673424ccb4b98bb369ab0076380437c77f2a02e5ab46e",
+        "evidenceDigest": "sha256:738fdf16d18f32f0a5830a7ab4c4b2122b1cd87580dd1a495f3e58cdc93ff251"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}
