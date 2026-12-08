@@ -96,7 +96,7 @@ Only after this readback should the matching GitHub Release be published and doc
 
 ## Trusted Publishing releases
 
-For Trusted Publishing, the public npm package must be bound to this repository and `.github/workflows/publish.yml`. The workflow is deliberately manual: a human supplies one exact annotated tag only after the release commit is the current `main` HEAD and its CI is green. The OIDC-bearing `publish` job uses a GitHub-hosted runner, Node 24, pinned npm 11.21.2, immutable full-SHA action references, `contents: read`, job-scoped `id-token: write`, and the protected `npm-publish` GitHub Environment. That Environment must be restricted to protected branches and require an authorized release reviewer; its branch policy and explicit approval form the server-side dispatch boundary.
+For Trusted Publishing, the public npm package must be bound to this repository and `.github/workflows/publish.yml`. The workflow never starts by itself: it is dispatched with one exact annotated tag, only after the owner said to release that version, the release commit is the current `main` HEAD and its CI is green. The OIDC-bearing `publish` job uses a GitHub-hosted runner, Node 24, pinned npm 11.21.2, immutable full-SHA action references, `contents: read`, job-scoped `id-token: write`, and the protected `npm-publish` GitHub Environment. That Environment must be restricted to protected branches and have a wait timer of 10 minutes; it has no required reviewer, so a dispatch publishes by itself once the wait is over. The owner chose this on 2026-12-08: the owner saying to release is the approval, and the wait is the time to stop it.
 
 Before publishing, the job rejects a non-semantic or lightweight tag, any dispatch outside `main`, a tag/checkout/event/remote-HEAD mismatch, a package-version mismatch, or failed release checks. It then packs one exact tarball. If the registry version already exists, publication may continue only when `dist.integrity` exactly matches that candidate. If `npm publish` returns an ambiguous failure, bounded registry reconciliation accepts only the same integrity. A different artifact fails closed.
 
@@ -119,6 +119,8 @@ For a new version, push the reviewed annotated tag, wait for its `main` CI, then
 gh workflow run publish.yml --ref main -f tag=vX.Y.Z
 gh run watch --exit-status
 ```
+
+The publish job first waits out the 10 minutes. To stop a release, cancel the run in that time (`gh run cancel <run-id>`); once the job has published, a version cannot be replaced. Merge nothing into `main` until the version is on the registry: the job refuses a new version whose tag is not the tip of `main`.
 
 npm now processes a publish asynchronously (`npm publish` prints "being processed and may take a few minutes"); the verify job waits up to ten minutes for the exact version, the dist-tag and the provenance to read back. If it still fails **only** on readback, wait for `npm view` to show the version and re-run the failed job (`gh run rerun <run-id> --failed`); never publish again. Real incident: 3.0.0 became readable about six minutes after `npm publish` returned.
 
