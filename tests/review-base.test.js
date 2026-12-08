@@ -215,15 +215,12 @@ test("what merging the mainline brings in is not the work's change", () => {
   const repo = cloned();
   const { root } = repo;
   git(root, ["switch", "-q", "-c", "feature"]);
-  const first = addWork(root, WORK, { workConfig: yaml(SCOPE) });
+  addWork(root, WORK, { workConfig: yaml(SCOPE) });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   // Others change docs/, and src/ next to the work's own file.
-  landed(repo, { "docs/guide.md": "new guide\n", "docs/new.md": "new\n", "src/theirs.txt": "theirs\n" });
+  const theirs = landed(repo, { "docs/guide.md": "new guide\n", "docs/new.md": "new\n", "src/theirs.txt": "theirs\n" });
   merge(root, "origin/main");
-  const { base, reference, mainline } = start(root);
-  assert.deepEqual([base, mainline], [first, "origin/main"]);
-  // The reviewer is shown the work's change and nothing else.
-  assert.deepEqual(git(root, ["diff", "--name-only", `${reference}..HEAD`]).split("\n").filter((path) => !path.startsWith("delivery/")), ["src/feature.txt"]);
+  assert.deepEqual(start(root), whole(theirs, "origin/main"));
   const reviewed = review(root);
   assert.equal(reviewed.status, 0, reviewed.all);
   // Nor does history credit the work with it.
@@ -366,6 +363,11 @@ test("facts checked again after the start are not told that they changed", () =>
     return [against, ...pointers.map((item) => item.state)];
   };
   assert.equal(review(root).status, 0);
+  assert.deepEqual(told(), ["base of RUN-A-01", "same"]);
+  // Also between the two: checked, and not reviewed yet.
+  const again = head(root);
+  commit(root, "and again", { [WORK_REF]: `${WORK_MD}\n## Facts checked (2026-12-09, on ${again.slice(0, 7)})\n- \`src/feature.txt\` says hello.\n` });
+  acceptWork(root, WORK, { by: "owner", as: "human" });
   assert.deepEqual(told(), ["base of RUN-A-01", "same"]);
   landed(repo, { "docs/guide.md": "new guide\n" });
   merge(root, "origin/main");

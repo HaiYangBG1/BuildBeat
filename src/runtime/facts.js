@@ -158,10 +158,8 @@ function touches(file, [start, end]) {
 
 // The facts of one work compared with `against`: null when its description
 // has no section whose heading names a commit; checkedOn null when none of
-// the named commits is in this repository.
-// `rewritten` is a commit of the work's: facts checked again after the work
-// started are compared with the commit that last wrote work.md there.
-export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD", rewritten = null } = {}) {
+// the named commits is in this repository. `reviewed`: against a review's base.
+export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD", reviewed = false } = {}) {
   const dir = join(repoRoot, "delivery", "work", workId);
   const file = "work.md";
   if (!existsSync(join(dir, file))) return null;
@@ -186,9 +184,7 @@ export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD",
   const files = new Set(git(repoRoot, ["ls-tree", "-r", "--name-only", "-z", pin]).split("\0").filter(Boolean));
   // Checked again once the work was under way (its work.md was there): the
   // work's start is older than these facts and says nothing about them.
-  if (rewritten && files.has(`delivery/work/${workId}/${file}`)) {
-    target = git(repoRoot, ["rev-list", "-1", rewritten, "--", `delivery/work/${workId}/${file}`]).trim() || target;
-  }
+  if (reviewed && files.has(`delivery/work/${workId}/${file}`)) target = pin;
   const dirs = new Set();
   for (const path of files) {
     for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) dirs.add(path.slice(0, at));
@@ -254,7 +250,7 @@ export function attachFacts(rows) {
   for (const row of rows) {
     if (!row.repo || row.stage === "CLOSED" || row.stage === "CANCELLED") continue;
     const base = row.latest?.id ? runBase(row.repo, row.work, row.latest.id) : null;
-    const facts = checkFacts(row.repo, row.work, base ? { against: base, label: `base of ${row.latest.id}`, rewritten: row.latest.candidate ? commitsOf(row.repo, [row.latest.candidate])[0] : null } : {});
+    const facts = checkFacts(row.repo, row.work, base ? { against: base, label: `base of ${row.latest.id}`, reviewed: true } : {});
     if (!facts) continue;
     const { file, ...shown } = facts;
     row.facts = shown;

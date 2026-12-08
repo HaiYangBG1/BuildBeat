@@ -1,0 +1,128 @@
+{
+  "run": "RUN-REVIEW-BASE-03",
+  "work": "WORK-REVIEW-BASE",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-REVIEW-BASE-04 (same work WORK-REVIEW-BASE)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:e337bd86df4b18cbb05ead449a2e131873970339e29aebc9a52642d739172755"
+  },
+  "startedAt": "2026-12-08T13:52:09.502Z",
+  "finishedAt": "2026-12-08T14:01:31.514Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 299872
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 261819,
+    "stepMs": {
+      "verify": 150994,
+      "review": 110825
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-BASE-03": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-BASE-03",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-BASE-03",
+      "base": "6934ce4822961993e5b2e0116dff4a7ae06834de",
+      "candidate": "08e44bf98918be03a3bfdb95899f3b3819872db4"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-03/logs/verify-1.log",
+      "kind": "command",
+      "subject": "08e44bf98918be03a3bfdb95899f3b3819872db4",
+      "digest": "sha256:2426ebc7f42f3756f4c855cfbd0146a714112dab2918c2d98e71796b308e5525",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-03/logs/review-1.log",
+      "kind": "command",
+      "subject": "08e44bf98918be03a3bfdb95899f3b3819872db4",
+      "digest": "sha256:301c4b11bae4687d87e629cf9fe996fe33b6fe34c2a7ece11daa676e014bfbcd",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-03/outputs/review-1.json",
+      "kind": "review",
+      "subject": "08e44bf98918be03a3bfdb95899f3b3819872db4",
+      "digest": "sha256:663580e7930fb81820b5cfa018aa82dd697af2312cd645bb9b87b0ee76603090",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "主线和下层分支修改了同一处越界文本时，上层手工选用主线内容解冲突，`src/runtime/work-start.js:50` 的 `-X theirs` 会把同样的处理写进基准，导致范围检查和首轮审查都漏掉这次应归上层的改动。 [Git 合并策略](https://git-scm.com/docs/git-merge#_merge_strategies)"
+        },
+        {
+          "severity": "P1",
+          "summary": "下层撤回上层开工前对越界文件的改动，上层同步下层后再合入压缩合并后的主线时，`src/runtime/work-start.js:94` 仍用含有已撤回内容的开工快照生成基准，导致与主线完全一致的文件被误判为越界。"
+        },
+        {
+          "severity": "P1",
+          "summary": "普通工作分支合入主线后送审，`src/runtime/work-start.js:94` 记录的开工提交会让 `src/runtime/code-trace.js:154` 把这次合入的主线提交也归给该工作，接手人用 `buildbeat history` 查询别人改过的代码时会看到错误归属。"
+        },
+        {
+          "severity": "P1",
+          "summary": "工作开工前核实过的代码后来由主线修改时，合入主线并送审后，`src/runtime/work-start.js:94` 记录的旧起点会让 `buildbeat status` 漏报本轮已经带入的代码变化。"
+        },
+        {
+          "severity": "P1",
+          "summary": "第一段工作压缩合入主线后，从新版主线继续并将其设为 `base` 时，`src/runtime/facts.js:196` 会因原核实提交与新基准没有祖先关系而跳过实际比较，导致 `buildbeat check` 漏报主线随后对已核实代码的改动。"
+        },
+        {
+          "severity": "P1",
+          "summary": "在 Debian 12 自带的 Git 2.39 上，上层分支正常合入主线后送审，`src/runtime/work-start.js:50` 新增的 `-X` 会使基准计算退回纯主线，把开工前已有的下层文件误判为上层越界改动。 [Debian 软件包](https://packages.debian.org/bookworm/git) · [Git 2.43 发布说明](https://github.com/git/git/blob/master/Documentation/RelNotes/2.43.0.adoc)"
+        },
+        {
+          "severity": "P2",
+          "summary": "主线删除了下层改过的文件时，`src/runtime/work-start.js:51` 仍用保留下层文件的冲突结果作为基准，所以上层手工决定保留该越界文件后，范围检查和首轮审查都看不到这次处理。 [Git 的修改与删除冲突处理](https://github.com/git/git/blob/v2.43.0/merge-ort.c#L3858-L3903)"
+        },
+        {
+          "severity": "P2",
+          "summary": "`src/runtime/facts.js:198` 在 `buildbeat status` 中新增了工作说明未确认的 `(older)` 文案。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
