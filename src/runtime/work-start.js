@@ -42,12 +42,12 @@ function mainlineOf(repoRoot) {
 
 // A commit that holds the start with the mainline merged in: what the branch
 // would be had the work changed nothing. It is an object in the repository's
-// database and on no branch. A conflict between the two (a branch underneath
-// against the mainline) leaves its markers in the file, so a conflict settled
-// by hand counts as this work's change. Before Git 2.38 the mainline alone:
+// database and on no branch. Where the two conflict (a branch underneath
+// against the mainline) it takes the mainline's side, so a conflict settled
+// otherwise counts as this work's change. Before Git 2.43 the mainline alone:
 // branches underneath then count too.
 function joined(repoRoot, start, merged) {
-  const { status, stdout } = spawnSync("git", ["-C", repoRoot, "merge-tree", "--write-tree", "--no-messages", start, merged], { encoding: "utf8" });
+  const { status, stdout } = spawnSync("git", ["-C", repoRoot, "merge-tree", "--write-tree", "--no-messages", "-X", "theirs", start, merged], { encoding: "utf8" });
   if (status !== 0 && status !== 1) {
     return merged;
   }
@@ -89,9 +89,7 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
   if (!merged || isAncestor(repoRoot, merged, start)) {
     return { base: start, reference: start, leaves: null };
   }
-  return {
-    base: merged,
-    reference: isAncestor(repoRoot, start, merged) ? merged : joined(repoRoot, start, merged),
-    leaves: mainline.name,
-  };
+  return isAncestor(repoRoot, start, merged)
+    ? { base: merged, reference: merged, leaves: mainline.name }
+    : { base: start, reference: joined(repoRoot, start, merged), leaves: mainline.name };
 }
