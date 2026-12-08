@@ -246,7 +246,7 @@ function beginStep(context, stepDef) {
   if (stepDef.readonly) {
     // The commit sits on its author's branch, so the branch does not say
     // where the change starts.
-    input.base = workspace.base;
+    input.base = context.reference;
     // Anchored review: a fresh reviewer inherits settled verdicts instead of
     // re-litigating them.
     const anchor = buildAnchor(context.repoRoot, ledger.state.run.work);
@@ -575,19 +575,17 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   }
 
   // What the runner checks on the commit itself, once verify passed.
-  // Scope: any path this work changed (work-start.js says which those are)
-  // outside allowedPaths. The work's own records (decisions, findings, run
-  // records) are committed next to the code and are always in scope; its
-  // work.md is bound by digest.
+  // Scope: any path changed outside allowedPaths. The work's own records
+  // (decisions, findings, run records) are committed next to the code and
+  // are always in scope; its work.md is bound by digest.
   if (context.allowedPaths) {
     const records = `delivery/work/${ledger.state.run.work}/`;
     const violations = listChangedPaths(
       workspace.worktreePath,
-      context.scope.from,
+      context.reference,
     ).filter(
       (path) =>
         !path.startsWith(records) &&
-        !context.scope.except.includes(path) &&
         !context.allowedPaths.some(
           (prefix) =>
             path === prefix ||
@@ -872,7 +870,7 @@ export function reviewCommit(options) {
         ledger,
         workspace,
         allowedPaths: options.allowedPaths ?? null,
-        scope: options.scope ?? { from: workspace.base, except: [] },
+        reference: options.reference ?? workspace.base,
         deferred: options.deferred ?? [],
         envelope: options.envelope ?? null,
         redact: options.redact ?? [],

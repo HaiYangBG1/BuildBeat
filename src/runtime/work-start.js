@@ -5,7 +5,7 @@
 // added work.md, and code committed along with it counts too; `base:` can
 // only count more, and what is already on the mainline is left out.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
 function git(repoRoot, args) {
   return execFileSync("git", ["-C", repoRoot, ...args], {
@@ -40,18 +40,29 @@ function mainlineOf(repoRoot) {
   return ref ? { ref, remote, name: ref.replace(/^refs\/(heads|remotes)\//, "") } : null;
 }
 
-const paths = (output) => output.split("\0").filter(Boolean);
-
-// Paths that differ between two commits; a move counts on both sides.
-const changed = (repoRoot, from, to) =>
-  paths(git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", from, to]));
+// A commit that holds the start with the mainline merged in: what the branch
+// would be had the work changed nothing. It is an object in the repository's
+// database and on no branch. A conflict between the two (a branch underneath
+// against the mainline) leaves its markers in the file, so a conflict settled
+// by hand counts as this work's change. Before Git 2.38 the mainline alone:
+// branches underneath then count too.
+function joined(repoRoot, start, merged) {
+  const { status, stdout } = spawnSync("git", ["-C", repoRoot, "merge-tree", "--write-tree", "--no-messages", start, merged], { encoding: "utf8" });
+  if (status !== 0 && status !== 1) {
+    return merged;
+  }
+  return git(repoRoot, [
+    "-c", "user.name=buildbeat", "-c", "user.email=buildbeat@localhost",
+    "commit-tree", stdout.split("\n")[0], "-p", start, "-p", merged, "-m", "a work's start with the mainline merged in",
+  ]).trim();
+}
 
 // Where the changes of `workId` in `commit` are counted from, or null when
 // the commit does not hold its work.md:
-//   base    the commit a review records and shows its reviewer
-//   scope   { from, except }: the paths that differ from `from`, other than
-//           those in `except`, are this work's changes
-//   leaves  the name of the mainline whose changes are left out, or null
+//   base       the commit a review records
+//   reference  the commit the change is compared with, for the scope check
+//              and for the reviewer; not always an ancestor of `commit`
+//   leaves     the name of the mainline whose changes are left out, or null
 // `named` is the commit the work's `base:` names.
 export function workStart({ repoRoot, workId, commit, named = null }) {
   const folder = `delivery/work/${workId}/`;
@@ -62,9 +73,8 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
   // Sessions do commit work.md together with the code (28 of 175 works in
   // six projects): that commit is then part of the change.
   const parent = ask(repoRoot, ["rev-parse", "--verify", "--quiet", `${first}^`]);
-  const begin = parent && changed(repoRoot, parent, first).some((path) => !path.startsWith("delivery/work/"))
-    ? parent
-    : first;
+  const carries = parent ? git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", parent, first]).split("\0") : [];
+  const begin = carries.some((path) => path && !path.startsWith("delivery/work/")) ? parent : first;
   // A mainline that already holds the commit cannot tell what is new in it.
   const mainline = mainlineOf(repoRoot);
   const merged = mainline && !isAncestor(repoRoot, commit, mainline.ref)
@@ -76,27 +86,12 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
     );
   }
   const start = named ?? begin;
-  const from = (base, leaves) => ({ base, scope: { from: base, except: [] }, leaves });
   if (!merged || isAncestor(repoRoot, merged, start)) {
-    return from(start, null);
+    return { base: start, reference: start, leaves: null };
   }
-  if (isAncestor(repoRoot, start, merged)) {
-    return from(merged, mainline.name);
-  }
-  // The mainline was merged into the branch after the work started there.
-  // What differs from the mainline is this work's, except what a branch
-  // underneath, not merged yet, changed before the work started and no commit
-  // of the work touched since.
-  const touched = new Set(paths(git(repoRoot, [
-    "-c", "log.showSignature=false", "log", "--no-merges", "--format=", "--name-only", "--no-renames", "-z",
-    `${start}..${commit}`, `^${merged}`,
-  ])));
-  const fork = ask(repoRoot, ["merge-base", start, merged]);
-  const except = (fork ? changed(repoRoot, fork, start) : [])
-    .filter((path) => !touched.has(path) && !path.startsWith(folder));
-  // The reviewer is shown the difference from one commit: the mainline when
-  // that shows only this work, else the start.
-  const below = new Set(except);
-  const mixed = except.length > 0 && changed(repoRoot, merged, commit).some((path) => below.has(path));
-  return { base: mixed ? start : merged, scope: { from: merged, except }, leaves: mainline.name };
+  return {
+    base: merged,
+    reference: isAncestor(repoRoot, start, merged) ? merged : joined(repoRoot, start, merged),
+    leaves: mainline.name,
+  };
 }

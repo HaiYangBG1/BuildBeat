@@ -296,8 +296,9 @@ export function configNotIn(repoRoot, commit, workId = null) {
       return null;
     }
   };
+  const here = (ref) => (existsSync(join(repoRoot, ref)) ? blob(["hash-object", "--", ref]) ?? "unreadable" : null);
   return [PROJECT_CONFIG, workId && workConfigRef(workId)].filter(
-    (ref) => ref && blob(["rev-parse", "--verify", "--quiet", `${commit}:./${ref}`]) !== blob(["hash-object", "--", ref]),
+    (ref) => ref && blob(["rev-parse", "--verify", "--quiet", `${commit}:./${ref}`]) !== here(ref),
   );
 }
 
