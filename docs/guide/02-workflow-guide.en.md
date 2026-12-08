@@ -37,7 +37,11 @@ A project has one `delivery/run-config.yaml`; the sample is `templates/run-confi
 When one work must differ from the project, write only the keys to override in `delivery/work/<ID>/run-config.yaml`. That file also takes:
 
 - `allowedPaths`: the directories this work may change. The work's own folder is always allowed.
-- `base`: the commit this work starts from. Without it, that is the last commit that changed its work.md, so work.md must be committed before the code.
+- `base`: an earlier commit to count this work's changes from. Without it, changes count from the commit that first added its work.md: everything after it, and any code committed along with it; editing work.md later does not move the start. It can only name a commit before that, or one already on the mainline; a later one would leave out changes of this work, and `review` refuses it.
+
+What is already on the mainline is not this work's change: after merging the mainline into the branch, other people's changes are not out of scope, and a work whose first half is merged goes on with what is new. On a stacked branch, what the branches underneath changed before the work started does not count either; an unmerged branch merged in afterwards does, so follow a lower branch by rebasing. The mainline is the remote's default branch (`origin` when there is one), or, without a remote, the local `main` or `master`. Where the default branch was changed on the server, run `git remote set-head origin --auto` once.
+
+The two config files a review uses must be the ones in the commit under review: `review` refuses one that was edited or removed and not committed, or is not in Git, and names it; `check` warns first.
 
 An unknown key, a wrong type or a misspelling is reported all at once by both `buildbeat check --repo . [--work <ID>]` and `review`, naming the file.
 

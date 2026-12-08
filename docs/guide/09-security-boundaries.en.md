@@ -5,7 +5,7 @@
 | Mechanism | Actual boundary |
 |---|---|
 | Temporary checkout | Verification and review run in a separate checkout of the commit; it is not an operating system sandbox |
-| allowedPaths | A commit that changed a directory out of scope is recorded as failed; it is not a filesystem write ban in advance |
+| allowedPaths | A commit that changed a directory out of scope is recorded as failed; it is not a filesystem write ban in advance. The start and the mainline come from the Git records on this machine, which does not stop rewritten history or a forged remote branch |
 | Read-only review | Git state is compared before and after the review, and a review that changed files is void; it is not a host write permission |
 | Push restriction | The pushurl of the remotes in the checkout is removed; this does not guarantee a command cannot add a remote or reach the network |
 | env allowlist | Limits the inherited environment variables; it does not isolate files under HOME, the keychain or SSH files |

@@ -1,0 +1,8 @@
+# What WORK-REVIEW-BASE may change; everything else comes from delivery/run-config.yaml.
+allowedPaths:
+  - src
+  - tests
+  - docs/guide
+  - templates/run-config.example.yaml
+  - SKILL.md
+  - CHANGELOG.md

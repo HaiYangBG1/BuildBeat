@@ -20,8 +20,8 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 | 接手放了一阵的工作 | `status --repo . --work <ID>` 看 `facts:`；列为变了或找不到的重新核实，更新现状和标题里的提交号后重新接受 |
 | 让没上下文的读者读一遍 | `buildbeat reader --repo . --work <ID>`：一个只看得到这份文档的只读 AI 回答几个固定问题。把它读出来的答案给用户看，它答不出的地方由你决定补不补进文档。写完 work.md、写完 result.md 各测一次；不拦接受和关窗 |
 | 接受工作说明 | `buildbeat accept --repo . --work <ID> --as human --by <owner> [--note <原话>]`；用户已明确授权就直接记，不重复问 |
-| 写代码 | 会话自己写、自己提交，提交信息末尾空一行写 `Work: <ID>`。work.md 要先于代码提交：它那个提交之后的改动才算这项工作的 |
-| 送审 | `buildbeat review --repo . --work <ID> [--commit <sha>]`，不写就是 HEAD。可能跑很久，脱离宿主的短超时启动 |
+| 写代码 | 会话自己写、自己提交，提交信息末尾空一行写 `Work: <ID>`。work.md 要先于代码提交：从它第一次提交起的改动都算这项工作的，后来再改 work.md 不会重新算起 |
+| 送审 | `buildbeat review --repo . --work <ID> [--commit <sha>]`，不写就是 HEAD。配置改了要先提交，送审用的是提交里的那份。可能跑很久，脱离宿主的短超时启动 |
 | 审查有问题 | 修在新提交里再送审，旧的那轮自动作废。不同意的问题请用户裁决：`buildbeat decide --repo . --work <ID> --action accept\|dismiss --fingerprint <fp> --as human --by <owner> --note <理由>` |
 | 批准、拒绝 | 转达用户的决定：`buildbeat decide --repo . --work <ID> --action approve --candidate <完整 SHA> --as human --by <owner>`；拒绝用 `--action reject --reason <原因>` |
 | 推送、开 PR 前 | 先提交送审记录，再 `buildbeat check --repo . --work <ID> --ready`；`not ready` 就按它写的下一步做，不要先推 |
@@ -65,7 +65,7 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 
 项目一份 `delivery/run-config.yaml`，说这个项目里一个提交怎么验、怎么审。样板是 `templates/run-config.example.yaml`，照抄后把验证命令和审查命令换成真实的；`templates/envelope/` 复制成 `delivery/envelope/`。审查命令用本机已有的 AI 命令行工具，只有一个就用它；按[只有一个 AI 工具，或者先不配审查](docs/guide/04-adapter-guide.md#只有一个-ai-工具或者先不配审查)的步骤配，配完跑 `buildbeat check`。用户暂时不想配审查，就删掉 `reviewer` 那段，不要因此卡住安装。
 
-单项工作要和项目不一样时，在 `delivery/work/<ID>/run-config.yaml` 里只写要覆盖的键。那里还能写 `allowedPaths`（这项工作能改哪些目录）、`base`（从哪个提交算起）、`release`（声明这项工作要上线，关窗前必须回读通过）。
+单项工作要和项目不一样时，在 `delivery/work/<ID>/run-config.yaml` 里只写要覆盖的键。那里还能写 `allowedPaths`（这项工作能改哪些目录）、`base`（从更早的哪个提交算起）、`release`（声明这项工作要上线，关窗前必须回读通过）。
 
 ## 按需阅读
 

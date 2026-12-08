@@ -1,0 +1,112 @@
+{
+  "run": "RUN-REVIEW-BASE-05",
+  "work": "WORK-REVIEW-BASE",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-REVIEW-BASE-06 (same work WORK-REVIEW-BASE)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:7e819c515dd70b50ef298416eb3c9c494e8ec5c9364475da8a631a6c85613ada"
+  },
+  "startedAt": "2026-12-08T14:07:25.297Z",
+  "finishedAt": "2026-12-08T16:23:33.101Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 7990610
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 176985,
+    "stepMs": {
+      "verify": 94638,
+      "review": 82347
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-BASE-05": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-BASE-05",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-BASE-05",
+      "base": "6934ce4822961993e5b2e0116dff4a7ae06834de",
+      "candidate": "3728a4ff3e7d8a87f46d761c3fa4176249987736"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-05/logs/verify-1.log",
+      "kind": "command",
+      "subject": "3728a4ff3e7d8a87f46d761c3fa4176249987736",
+      "digest": "sha256:3120b137cdf7c41d8b68038a2551b1e1a13407f263be29b7e65018c0006fce9a",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-05/logs/review-1.log",
+      "kind": "command",
+      "subject": "3728a4ff3e7d8a87f46d761c3fa4176249987736",
+      "digest": "sha256:29bf32e3835e235319f1bda90c72821d2028279d0844863e66d361b1a09e0db7",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-05/outputs/review-1.json",
+      "kind": "review",
+      "subject": "3728a4ff3e7d8a87f46d761c3fa4176249987736",
+      "digest": "sha256:681cd83e7794e0c48dd57517dda399eb823555bb1f38059dc7940516b8194288",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "从仅提交了工作说明的下层分支开出上层分支后，上层正常合入主线并送审时，`src/runtime/work-start.js:104` 会把下层已有的 `work.md` 算成上层改动，导致仅允许修改 `src` 的上层工作被范围检查拒绝。"
+        },
+        {
+          "severity": "P1",
+          "summary": "第一段工作合入主线后，接手人核实现状，再从已修改引用代码的新版主线开工并送审时，`src/runtime/facts.js:187` 会因为核实提交已有 `work.md` 而跳过比对，导致 `status` 漏报第二段开工前的主线改动。"
+        },
+        {
+          "severity": "P2",
+          "summary": "开工后重核现状再送审时，`src/runtime/facts.js:187` 实际跳过了与审查起点的比对，`status` 却仍显示已与该轮起点比对且有零处变化。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`delivery/work/WORK-REVIEW-BASE/decisions.jsonl:6` 将仍待所有者确认的现状比对和叠放分支历史归属调整记为 `approved`，使修改后的工作说明提前通过接受检查。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

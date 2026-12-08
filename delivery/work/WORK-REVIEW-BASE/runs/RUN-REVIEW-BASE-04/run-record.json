@@ -1,0 +1,124 @@
+{
+  "run": "RUN-REVIEW-BASE-04",
+  "work": "WORK-REVIEW-BASE",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-REVIEW-BASE-05 (same work WORK-REVIEW-BASE)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:bbb7e86fccb7f409e69cddc728b06e9b19d011df7962d4bdc3ee3d58ced4bb3f"
+  },
+  "startedAt": "2026-12-08T14:01:31.519Z",
+  "finishedAt": "2026-12-08T14:07:25.293Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 120460
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 233107,
+    "stepMs": {
+      "verify": 129344,
+      "review": 103763
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-BASE-04": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-BASE-04",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-BASE-04",
+      "base": "6934ce4822961993e5b2e0116dff4a7ae06834de",
+      "candidate": "ed37268cfdefc36bfc118068c3efd642b46be244"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-04/logs/verify-1.log",
+      "kind": "command",
+      "subject": "ed37268cfdefc36bfc118068c3efd642b46be244",
+      "digest": "sha256:e3c822d51fb52a0b665f6df9784b1bf6094bf5a6a7100ce7a8182536ba732ddb",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-04/logs/review-1.log",
+      "kind": "command",
+      "subject": "ed37268cfdefc36bfc118068c3efd642b46be244",
+      "digest": "sha256:a3f5ad6b5018450d5fcb533c3c9cf9cc5a751074f2e5366b4b8fdf230c720354",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-04/outputs/review-1.json",
+      "kind": "review",
+      "subject": "ed37268cfdefc36bfc118068c3efd642b46be244",
+      "digest": "sha256:2e6d8ea5c23e5251beb5e21ce33c162da88a549a2c125bdcb942232aa2f4a871",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "叠放分支首次送审前合入主线时，如果主线已撤回下层对某文件的改动，范围检查会排除与主线一致的文件，但 `src/runtime/orchestrator.js:249` 仍把含有下层旧内容的基准交给审查者，使首轮差异把该文件算成本项改动。"
+        },
+        {
+          "severity": "P1",
+          "summary": "工作配置将 `base` 指向主线上的开工提交时，先在工作分支写功能、再合入更新后的主线并送审，`src/runtime/code-trace.js:155` 的 `--ancestry-path` 会排掉合入前写的功能提交，导致没有 `Work:` 标记的代码在 `history --path` 中丢失归属。"
+        },
+        {
+          "severity": "P1",
+          "summary": "一轮送审后，用户重新核实现状并提交更新后的 `work.md`，再次送审前运行 `status` 时，`src/runtime/facts.js:257` 会用上一轮候选里的旧版 `work.md` 提交比较本轮事实，导致刚核实的代码被报为已变更或缺失。"
+        },
+        {
+          "severity": "P1",
+          "summary": "工作开工前核实过的代码后来由主线修改时，合入主线并送审后，`src/runtime/work-start.js:94` 记录的旧起点会让 `buildbeat status` 漏报本轮已经带入的代码变化。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`src/runtime/code-trace.js:155` 对旧送审记录也应用 `--ancestry-path`，会改变含有非基准后代提交的历史归属，超出工作说明明确保留旧记录归属的范围。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`src/runtime/facts.js:189` 将重核事实的比较目标换成最后一次写入 `work.md` 的提交后，`status` 仍显示 `compared with base of <run>`，把实际用于比对的提交标成送审起点。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`delivery/work/WORK-REVIEW-BASE/decisions.jsonl:5` 将注明仍需所有者确认的叠放分支改动判定规则和验收边界记为 `approved`，使当前版本的工作说明提前通过接受检查。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
