@@ -1,0 +1,128 @@
+{
+  "run": "RUN-REVIEW-BASE-02",
+  "work": "WORK-REVIEW-BASE",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-REVIEW-BASE-03 (same work WORK-REVIEW-BASE)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:ff2d68d153085009495e9f8014d173cab62d6c290c0b3a5af07c7ae949c4fb17"
+  },
+  "startedAt": "2026-12-08T13:42:55.580Z",
+  "finishedAt": "2026-12-08T13:52:09.498Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 172873
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 380829,
+    "stepMs": {
+      "verify": 262686,
+      "review": 118143
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-BASE-02": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-BASE-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-BASE-02",
+      "base": "6934ce4822961993e5b2e0116dff4a7ae06834de",
+      "candidate": "f0d9134597cc3f120ea3f84ac71ec820ea442b52"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "f0d9134597cc3f120ea3f84ac71ec820ea442b52",
+      "digest": "sha256:b8394bf568dd89358b07d5360084b430f7bc6983bf972fe713494d2caf0c98ae",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-02/logs/review-1.log",
+      "kind": "command",
+      "subject": "f0d9134597cc3f120ea3f84ac71ec820ea442b52",
+      "digest": "sha256:311f2e7d01eae6d092561e7f8b36c51bd127a9cb3bb144c79f87966a5cce44e2",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-BASE-02/outputs/review-1.json",
+      "kind": "review",
+      "subject": "f0d9134597cc3f120ea3f84ac71ec820ea442b52",
+      "digest": "sha256:338febc98aa2ec7fa1b9ab0896ff96d79f61c084dab1576d439f938364edccb2",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "叠放分支开工后，下层分支新增了上层范围外的文件时，上层正常合并下层以同步进度，`src/runtime/work-start.js:80` 仍会把该文件算成上层的改动并阻断送审。"
+        },
+        {
+          "severity": "P1",
+          "summary": "上层已同步下层的新版本、下层随后压缩合入主线时，即使上层再合入主线毫无冲突，`src/runtime/work-start.js:50` 也会拿下层的旧版本生成冲突标记，把与主线完全相同的文件误判为越界。"
+        },
+        {
+          "severity": "P1",
+          "summary": "叠放分支合入主线并送审后，`src/runtime/work-start.js:93` 把主线提交记为审查起点，导致接手人用 `buildbeat history` 查询下层原有代码时，结果会把这些代码也归到上层工作。"
+        },
+        {
+          "severity": "P1",
+          "summary": "分两段交付的工作在前半段合入主线后从新版主线继续、并把 `base` 指向该主线提交时，`src/runtime/facts.js:187` 会让送审前的 `check` 漏报主线对已核实代码的改动。"
+        },
+        {
+          "severity": "P2",
+          "summary": "`delivery/work/WORK-REVIEW-BASE/decisions.jsonl:4` 把仍待所有者确认的新版工作说明记为 `approved`，使默认分支回退、冲突归属和同步下层分支三项取舍提前被当成已批准。"
+        },
+        {
+          "severity": "P2",
+          "summary": "下层与主线的二进制文件发生冲突时，`src/runtime/work-start.js:50` 生成的基准会保留下层版本，所以上层手工选择保留该版本后，范围检查和审查者都看不到这次冲突处理。"
+        },
+        {
+          "severity": "P2",
+          "summary": "在 Git 2.38 之前的环境中，叠放分支合入主线后，`src/runtime/work-start.js:51` 会静默改用主线作为差异基准，把开工前已有的下层文件算成上层改动，并可能阻断送审。"
+        },
+        {
+          "severity": "P2",
+          "summary": "开工后重核现状再送审时，`src/runtime/facts.js:187` 实际跳过了与审查起点的比对，`status` 却仍显示已与该轮起点比对且有零处变化。"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

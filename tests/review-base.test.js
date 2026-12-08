@@ -25,12 +25,14 @@ const start = (root, { work = WORK, ...extra } = {}) => workStart({ repoRoot: ro
 const nothingRecorded = (root) => assert.equal(existsSync(join(root, "delivery", "work", WORK, "runs")), false);
 
 // A start the change is simply compared with.
-const whole = (base, leaves = null) => ({ base, reference: base, leaves });
+const whole = (base, mainline = null) => ({ base, reference: base, ...(mainline ? { landed: base, mainline } : {}) });
 
 // The work's changes outside src/ and its own folder, at HEAD.
 function outside(root, work = WORK) {
-  return listChangedPaths(root, start(root, { work }).reference)
-    .filter((path) => !path.startsWith("src/") && !path.startsWith(`delivery/work/${work}/`));
+  const { reference, landed } = start(root, { work });
+  const theirs = landed ? listChangedPaths(root, landed) : null;
+  return listChangedPaths(root, reference)
+    .filter((path) => (!theirs || theirs.includes(path)) && !path.startsWith("src/") && !path.startsWith(`delivery/work/${work}/`));
 }
 
 // A clone whose origin's default branch is `main`, with one commit on it.
@@ -218,12 +220,15 @@ test("what merging the mainline brings in is not the work's change", () => {
   // Others change docs/, and src/ next to the work's own file.
   landed(repo, { "docs/guide.md": "new guide\n", "docs/new.md": "new\n", "src/theirs.txt": "theirs\n" });
   merge(root, "origin/main");
-  const { base, reference, leaves } = start(root);
-  assert.deepEqual([base, leaves], [first, "origin/main"]);
+  const { base, reference, mainline } = start(root);
+  assert.deepEqual([base, mainline], [first, "origin/main"]);
   // The reviewer is shown the work's change and nothing else.
   assert.deepEqual(git(root, ["diff", "--name-only", `${reference}..HEAD`]).split("\n").filter((path) => !path.startsWith("delivery/")), ["src/feature.txt"]);
   const reviewed = review(root);
   assert.equal(reviewed.status, 0, reviewed.all);
+  // Nor does history credit the work with it.
+  const credited = (path) => JSON.parse(cli(["history", "--repo", root, "--path", path, "--json"]).out).works.map((row) => row.work);
+  assert.deepEqual([credited("src/feature.txt"), credited("src/theirs.txt")], [[WORK], []]);
   // The work's own change outside is still one, even in a file they changed
   // too, or made inside the merge.
   commit(root, "touch their guide", { "docs/guide.md": "new guide, mine\n" });
@@ -258,8 +263,8 @@ test("what a branch underneath changed is not the work's change", () => {
   // nor a file both changed. The reviewer sees the work's change alone.
   landed(repo, { "docs/new.md": "new\n", "docs/both.md": lines(1, "theirs") });
   merge(root, "origin/main");
-  const { base, reference, leaves } = start(root);
-  assert.deepEqual([base, leaves], [first, "origin/main"]);
+  const { base, reference, mainline } = start(root);
+  assert.deepEqual([base, mainline], [first, "origin/main"]);
   assert.deepEqual(git(root, ["diff", "--name-only", `${reference}..HEAD`]).split("\n").filter((path) => !path.startsWith("delivery/")), ["src/feature.txt"]);
   let told = null;
   const reviewer = worker(({ input }) => {
@@ -270,10 +275,10 @@ test("what a branch underneath changed is not the work's change", () => {
   assert.equal(git(root, ["diff", reference, told]), "");
 
   // The work's own change to a file of theirs or of the lower work counts,
-  // whichever version it goes back to, until it is undone.
+  // until it is undone. One that takes the mainline's version lands nothing.
   commit(root, "touch them", { "docs/lower.md": "lower, mine\n", "docs/both.md": lines(1, "theirs"), "docs/new.md": null });
-  assert.deepEqual(outside(root), ["docs/both.md", "docs/lower.md", "docs/new.md"]);
-  assert.match(reviewWith(root, WORK, { ...start(root), allowedPaths: ["src"] }).state.terminal.reason, /outside the allowed scope: docs\/both\.md, docs\/lower\.md, docs\/new\.md$/);
+  assert.deepEqual(outside(root), ["docs/lower.md", "docs/new.md"]);
+  assert.match(reviewWith(root, WORK, { ...start(root), allowedPaths: ["src"] }).state.terminal.reason, /outside the allowed scope: docs\/lower\.md, docs\/new\.md$/);
   commit(root, "leave them", { "docs/lower.md": "lower\n", "docs/both.md": lines("lower", "theirs"), "docs/new.md": "new\n" });
   assert.deepEqual(outside(root), []);
 
@@ -306,22 +311,22 @@ test("the mainline is the remote's default branch, whatever its name and however
   await t.test("another name", () => {
     const repo = cloned({ main: "trunk" });
     onFeature(repo);
-    assert.equal(start(repo.root).leaves, "origin/trunk");
+    assert.equal(start(repo.root).mainline, "origin/trunk");
   });
   await t.test("a remote that does not say which branch is the default", () => {
     const repo = cloned({ main: "master" });
     onFeature(repo);
     git(repo.root, ["remote", "set-head", "origin", "--delete"]);
-    assert.equal(start(repo.root).leaves, "origin/master");
+    assert.equal(start(repo.root).mainline, "origin/master");
   });
   await t.test("a local main left behind, or ahead", () => {
     const repo = cloned();
     onFeature(repo);
     assert.notEqual(head(repo.root, "main"), head(repo.root, "origin/main"));
-    assert.equal(start(repo.root).leaves, "origin/main");
+    assert.equal(start(repo.root).mainline, "origin/main");
     git(repo.root, ["branch", "-f", "main", "HEAD"]);
     commit(repo.root, "polish", { "src/feature.txt": "hello!\n" });
-    assert.equal(start(repo.root).leaves, "origin/main");
+    assert.equal(start(repo.root).mainline, "origin/main");
   });
   await t.test("no remote: the local main, unless it holds the commit itself", () => {
     const { root, base } = fixture();
@@ -334,7 +339,7 @@ test("the mainline is the remote's default branch, whatever its name and however
     git(root, ["switch", "-q", "feature"]);
     merge(root, "main");
     commit(root, "the other feature", { "src/b.txt": "b\n" });
-    assert.equal(start(root, { work: "WORK-B" }).leaves, "main");
+    assert.equal(start(root, { work: "WORK-B" }).mainline, "main");
     assert.deepEqual(outside(root, "WORK-B"), []);
   });
   await t.test("a commit already on the mainline counts from the start", () => {
@@ -361,13 +366,9 @@ test("facts checked again after the start are not told that they changed", () =>
     return [against, ...pointers.map((item) => item.state)];
   };
   assert.equal(review(root).status, 0);
-  assert.deepEqual(told(), ["base of RUN-A-01 (older)", "same"]);
+  assert.deepEqual(told(), ["base of RUN-A-01", "same"]);
   landed(repo, { "docs/guide.md": "new guide\n" });
   merge(root, "origin/main");
   assert.equal(review(root).status, 0);
-  assert.deepEqual(told(), ["base of RUN-A-02 (older)", "same"]);
-  // A start that comes after them is compared as ever.
-  const later = commit(root, "somebody else's change", { "src/feature.txt": "theirs\n" });
-  commit(root, "start from there", { [CONFIG_REF]: yaml([`base: ${later}`]) });
-  assert.match(cli(["check", "--repo", root, "--work", WORK]).out, /^warning: facts .* 1 referenced places changed since: src\/feature\.txt;/m);
+  assert.deepEqual(told(), ["base of RUN-A-02", "same"]);
 });

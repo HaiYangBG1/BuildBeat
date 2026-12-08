@@ -584,7 +584,7 @@ function commandReview(flags) {
   if (!start) {
     throw new Error(missing);
   }
-  const { base, reference, leaves } = start;
+  const { base, reference, landed, mainline } = start;
   if (base === commit) {
     throw new Error(
       `nothing to review: ${short} is the commit the work starts from; commit the change after it${options.base ? "" : `, or name an earlier start as base: in ${workConfigRef(workId)}`}`,
@@ -604,11 +604,11 @@ function commandReview(flags) {
     }
   };
   const runId = nextAttemptId(repoRoot, workId, options.family);
-  console.log(`reviewing ${short} as ${runId} (changes since ${base.slice(0, 7)}${leaves ? `, without those already on ${leaves}` : ""})`);
+  console.log(`reviewing ${short} as ${runId} (changes since ${base.slice(0, 7)}${mainline ? `, without those already on ${mainline}` : ""})`);
   if (!options.adapters.reviewer) {
     console.log(NO_REVIEWER);
   }
-  const result = reviewCommit({ ...options, runId, base, reference, commit, verifyCheckout });
+  const result = reviewCommit({ ...options, runId, base, reference, landed, commit, verifyCheckout });
   for (const run of result.superseded ?? []) {
     console.log(
       `superseded ${run} (an earlier review of this work was still waiting; now SUPERSEDED)`,

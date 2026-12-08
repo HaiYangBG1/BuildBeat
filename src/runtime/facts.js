@@ -87,15 +87,6 @@ function commitsOf(repoRoot, names) {
   });
 }
 
-function isAncestor(repoRoot, older, newer) {
-  try {
-    git(repoRoot, ["merge-base", "--is-ancestor", older, newer]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // The base the latest run started from, from its ledger here or its record.
 export function runBase(repoRoot, workId, runId) {
   try {
@@ -168,7 +159,9 @@ function touches(file, [start, end]) {
 // The facts of one work compared with `against`: null when its description
 // has no section whose heading names a commit; checkedOn null when none of
 // the named commits is in this repository.
-export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD" } = {}) {
+// `rewritten` is a commit of the work's: facts checked again after the work
+// started are compared with the commit that last wrote work.md there.
+export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD", rewritten = null } = {}) {
   const dir = join(repoRoot, "delivery", "work", workId);
   const file = "work.md";
   if (!existsSync(join(dir, file))) return null;
@@ -191,11 +184,10 @@ export function checkFacts(repoRoot, workId, { against = "HEAD", label = "HEAD" 
   }
   if (!target) return null;
   const files = new Set(git(repoRoot, ["ls-tree", "-r", "--name-only", "-z", pin]).split("\0").filter(Boolean));
-  // Checked again once the work was under way (its work.md was there): a
-  // start that does not come after them says nothing about these facts.
-  if (against !== "HEAD" && files.has(`delivery/work/${workId}/${file}`) && !isAncestor(repoRoot, pin, target)) {
-    target = pin;
-    label = `${label} (older)`;
+  // Checked again once the work was under way (its work.md was there): the
+  // work's start is older than these facts and says nothing about them.
+  if (rewritten && files.has(`delivery/work/${workId}/${file}`)) {
+    target = git(repoRoot, ["rev-list", "-1", rewritten, "--", `delivery/work/${workId}/${file}`]).trim() || target;
   }
   const dirs = new Set();
   for (const path of files) {
@@ -262,7 +254,7 @@ export function attachFacts(rows) {
   for (const row of rows) {
     if (!row.repo || row.stage === "CLOSED" || row.stage === "CANCELLED") continue;
     const base = row.latest?.id ? runBase(row.repo, row.work, row.latest.id) : null;
-    const facts = checkFacts(row.repo, row.work, base ? { against: base, label: `base of ${row.latest.id}` } : {});
+    const facts = checkFacts(row.repo, row.work, base ? { against: base, label: `base of ${row.latest.id}`, rewritten: row.latest.candidate ? commitsOf(row.repo, [row.latest.candidate])[0] : null } : {});
     if (!facts) continue;
     const { file, ...shown } = facts;
     row.facts = shown;

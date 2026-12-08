@@ -132,7 +132,8 @@ const execFileAsync = promisify(execFile);
 
 // Commit -> runs whose base..candidate range contains it, for the runs whose
 // base and candidate exist in this checkout (records kept elsewhere for this
-// checkout's commits count too). One rev-list per run dominates the cost in a
+// checkout's commits count too). Only commits made on top of the base: what
+// merging the mainline brought in is somebody else's. One rev-list per run dominates the cost in a
 // large repository (124 runs took 11.6 s one after another in a pilot), so
 // they run several at a time.
 async function runRanges(root, runs) {
@@ -151,7 +152,7 @@ async function runRanges(root, runs) {
     while (next < usable.length) {
       const index = next++;
       const { base, candidate } = usable[index];
-      const { stdout } = await execFileAsync("git", ["-C", root, "rev-list", `${base}..${candidate}`], {
+      const { stdout } = await execFileAsync("git", ["-C", root, "rev-list", "--ancestry-path", `${base}..${candidate}`], {
         encoding: "utf8",
         maxBuffer: 256 * 1024 * 1024,
       });

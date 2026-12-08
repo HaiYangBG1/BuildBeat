@@ -575,16 +575,19 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   }
 
   // What the runner checks on the commit itself, once verify passed.
-  // Scope: any path changed outside allowedPaths. The work's own records
+  // Scope: any path changed outside allowedPaths, unless it is as the
+  // mainline has it (work-start.js). The work's own records
   // (decisions, findings, run records) are committed next to the code and
   // are always in scope; its work.md is bound by digest.
   if (context.allowedPaths) {
     const records = `delivery/work/${ledger.state.run.work}/`;
+    const landed = context.landed && listChangedPaths(workspace.worktreePath, context.landed);
     const violations = listChangedPaths(
       workspace.worktreePath,
       context.reference,
     ).filter(
       (path) =>
+        (!landed || landed.includes(path)) &&
         !path.startsWith(records) &&
         !context.allowedPaths.some(
           (prefix) =>
@@ -871,6 +874,7 @@ export function reviewCommit(options) {
         workspace,
         allowedPaths: options.allowedPaths ?? null,
         reference: options.reference ?? workspace.base,
+        landed: options.landed ?? null,
         deferred: options.deferred ?? [],
         envelope: options.envelope ?? null,
         redact: options.redact ?? [],

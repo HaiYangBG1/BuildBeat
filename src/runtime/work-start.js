@@ -43,11 +43,11 @@ function mainlineOf(repoRoot) {
 // A commit that holds the start with the mainline merged in: what the branch
 // would be had the work changed nothing. It is an object in the repository's
 // database and on no branch. Where the two conflict (a branch underneath
-// against the mainline) it takes the mainline's side, so a conflict settled
-// otherwise counts as this work's change. Before Git 2.43 the mainline alone:
-// branches underneath then count too.
+// against the mainline) it holds the conflict, so settling it counts as this
+// work's change. Before Git 2.38 the mainline alone: branches underneath then
+// count too.
 function joined(repoRoot, start, merged) {
-  const { status, stdout } = spawnSync("git", ["-C", repoRoot, "merge-tree", "--write-tree", "--no-messages", "-X", "theirs", start, merged], { encoding: "utf8" });
+  const { status, stdout } = spawnSync("git", ["-C", repoRoot, "merge-tree", "--write-tree", "--no-messages", start, merged], { encoding: "utf8" });
   if (status !== 0 && status !== 1) {
     return merged;
   }
@@ -62,7 +62,9 @@ function joined(repoRoot, start, merged) {
 //   base       the commit a review records
 //   reference  the commit the change is compared with, for the scope check
 //              and for the reviewer; not always an ancestor of `commit`
-//   leaves     the name of the mainline whose changes are left out, or null
+//   landed     the mainline's last commit in `commit`, when it came after the
+//              start: a path that is the same there changes nothing
+//   mainline   the name of that mainline
 // `named` is the commit the work's `base:` names.
 export function workStart({ repoRoot, workId, commit, named = null }) {
   const folder = `delivery/work/${workId}/`;
@@ -87,9 +89,9 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
   }
   const start = named ?? begin;
   if (!merged || isAncestor(repoRoot, merged, start)) {
-    return { base: start, reference: start, leaves: null };
+    return { base: start, reference: start };
   }
   return isAncestor(repoRoot, start, merged)
-    ? { base: merged, reference: merged, leaves: mainline.name }
-    : { base: start, reference: joined(repoRoot, start, merged), leaves: mainline.name };
+    ? { base: merged, reference: merged, landed: merged, mainline: mainline.name }
+    : { base: start, reference: joined(repoRoot, start, merged), landed: merged, mainline: mainline.name };
 }
