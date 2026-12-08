@@ -1,0 +1,8 @@
+# What WORK-REVIEW-LATER-ROUNDS may change; everything else comes from delivery/run-config.yaml.
+allowedPaths:
+  - templates/envelope
+  - delivery/envelope
+  - example/delivery/envelope
+  - docs/guide
+  - SKILL.md
+  - CHANGELOG.md
