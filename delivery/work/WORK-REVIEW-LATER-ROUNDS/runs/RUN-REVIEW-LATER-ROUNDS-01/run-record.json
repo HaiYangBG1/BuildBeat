@@ -1,0 +1,132 @@
+{
+  "run": "RUN-REVIEW-LATER-ROUNDS-01",
+  "work": "WORK-REVIEW-LATER-ROUNDS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:81380e1b21e419b5e20dc2f8325285cb5b741dcfd523c9055f1679ffcf1fd381"
+  },
+  "startedAt": "2026-12-08T07:18:15.506Z",
+  "finishedAt": "2026-12-08T07:24:51.148Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 238845
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 156579,
+    "stepMs": {
+      "verify": 108371,
+      "review": 48208
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-LATER-ROUNDS-01": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-LATER-ROUNDS-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-LATER-ROUNDS-01",
+      "base": "af0ff22d4b0a33245127aa5ed7af7fc91dca0d0e",
+      "candidate": "3a782ae8579f5a9cf17ceaf2a2450780c79c0f98"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-LATER-ROUNDS-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "3a782ae8579f5a9cf17ceaf2a2450780c79c0f98",
+      "digest": "sha256:267a561db1eebfe2337fdf57220b68e3103545941624ae9eefb57fb046be7777",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-LATER-ROUNDS-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "3a782ae8579f5a9cf17ceaf2a2450780c79c0f98",
+      "digest": "sha256:e93277082de88a53b465c6ba8365ff63b4805abb0a86dfbac4beeb89f3321d92",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-LATER-ROUNDS-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "3a782ae8579f5a9cf17ceaf2a2450780c79c0f98",
+      "digest": "sha256:9fc733964469b548a0d4fdba3c918a230f931578d69d3f0ed8ce43c91fd3349d",
+      "status": "passed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P2",
+          "summary": "CHANGELOG.md:7 和 SKILL.md:37 对阻断范围的说明缺少默认配置这一前提，设置 maxReviewSeverity: P3 的项目在第 2 轮仍会因未裁决的 P2 无法批准。"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文工作流指南第 34 行把新规则写成按轮次生效，遗漏了 lastReviewed 这一实际条件，导致同一提交重审或变基后找不到已审祖先时，读者会误判本轮采用的严重度标准。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "3a782ae8579f5a9cf17ceaf2a2450780c79c0f98",
+        "planDigest": "sha256:2dc2b8c608ae9a5627750c21bdb40117cc00b15ec5b872e295bd839b0bf891e1",
+        "evidenceDigest": "sha256:9fc733964469b548a0d4fdba3c918a230f931578d69d3f0ed8ce43c91fd3349d"
+      },
+      "decisionRef": "D-RUN-REVIEW-LATER-ROUNDS-01-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-REVIEW-LATER-ROUNDS-01-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "3a782ae8579f5a9cf17ceaf2a2450780c79c0f98",
+        "planDigest": "sha256:2dc2b8c608ae9a5627750c21bdb40117cc00b15ec5b872e295bd839b0bf891e1",
+        "evidenceDigest": "sha256:9fc733964469b548a0d4fdba3c918a230f931578d69d3f0ed8ce43c91fd3349d"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}
