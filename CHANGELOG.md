@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- From the second review round on, the bundled review prompt (`templates/envelope/prompts/reviewer.md`) blocks on two things only (WORK-REVIEW-LATER-ROUNDS): an earlier finding that still fails the way it was described, and what people run into in ordinary use (wrong results, work they cannot finish, lost data, access or money going wrong). Everything else is P2: what needs several things to coincide, rare input, wording, window sizes or environments, and tests, evidence or documents that could be stricter. A P1 that had to say how it happens was not enough to stop the loop: a reviewer can always describe a way. A round without `lastReviewed` in its input (the first one, or after a rebase or on another machine) keeps the first-round bar. The Skill tells sessions to fix the P2 findings people would run into along with the P0 and P1 ones, and to show them to the person when a round has none. Projects that copied the prompt earlier keep their copy; copy the new one into `delivery/envelope/prompts/` to adopt it.
+
 ## v6.3.0 — 2026-12-08（送审前后少绕路：合并前自查、多工作树不撞、审查少提假问题、看时间花在哪）
 
 > **Published.** `@haiyangbg/buildbeat@6.3.0` was published on 2026-12-08 from `main` (release PR #160, merge commit `843dd24`, annotated tag `v6.3.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.3.0` (run 47877655780; the publish and verify jobs both succeeded on the first attempt). The owner approved the `npm-publish` environment. Independent readback from `registry.npmjs.org`: version 6.3.0, integrity `sha512-voclfz7oSw02u2GEU6kaJP0zOb9I/0xM1B6vpM7uq6W317c8i6ph9BYgODokooap1VqUl2D4uo098W4ZqHSQiA==`, shasum `c5cd3f71fbaf377a597196469750e64f45e54c34`, 104 files, each byte-identical to the tagged source; an isolated install prints `6.3.0` and the bare command exits 0 without writing; SLSA v1 provenance; `npm audit signatures` verified the registry signature and the attestation. The Claude Code plugin is 0.10.0.
