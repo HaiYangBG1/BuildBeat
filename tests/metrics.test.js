@@ -160,3 +160,47 @@ test("a review after the approval stays out of the approved rounds' figures", ()
   assert.deepEqual(metrics.blockingPerRound, [1, 0]);
   assert.equal(metrics.blocking, 1);
 });
+
+test("metrics report mean rounds, >3-round share, structured observability and exclude pre_existing from blocking", () => {
+  const { root } = fixture({ prefix: "bb-metrics-structured-" });
+  const roundFindings = [
+    [
+      { severity: "P1", file: "src/api.js", line: 10, category: "auth", scope: "new", summary: "round 1 auth gap" },
+      { severity: "P1", file: "src/legacy.js", line: 5, category: "style", scope: "pre_existing", summary: "old debt" },
+    ],
+    [
+      { severity: "P1", file: "src/api.js", line: 22, category: "auth", scope: "new", summary: "round 2 auth still missing" },
+    ],
+    [
+      { severity: "P1", file: "src/api.js", line: 35, category: "auth", scope: "new", summary: "round 3 auth edge" },
+    ],
+    [],
+  ];
+  let lastSha = null;
+  for (const [idx, findings] of roundFindings.entries()) {
+    lastSha = commit(root, `round ${idx + 1}\n\nWork: ${WORK}`, {
+      "src/feature.txt": `r${idx + 1}\n`,
+      "findings.json": JSON.stringify({ findings }),
+    });
+    assert.equal(review(root).status, 0);
+  }
+  assert.equal(decide(root, WORK, ["--action", "approve", "--candidate", lastSha]).status, 0);
+
+  const json = JSON.parse(cli(["status", "--repo", root, "--metrics", "--json"]).out).metrics;
+  assert.equal(json.worksOverThreeRounds, 1);
+  assert.equal(json.summary.roundsPerWork.mean, 4);
+  // Pre-existing P1 is NOT counted as blocking, only the 3 new P1s are.
+  assert.equal(json.blocking, 3);
+  assert.equal(json.blockingAfterFirstRound, 2);
+  assert.deepEqual(json.findingsObservability, {
+    total: 4,
+    withFile: 4,
+    withAnchor: 4,
+    preExisting: 1,
+    repeatedAnchors: 1,
+  });
+
+  const shown = cli(["status", "--repo", root, "--metrics"]).out;
+  assert.match(shown, /rounds mean \/ >3 rounds +4 \/ 1 of 1 \(100%\)/);
+  assert.match(shown, /structured findings +file 4\/4 \(100%\), anchor 4\/4, pre-existing 1, repeated anchors 1/);
+});

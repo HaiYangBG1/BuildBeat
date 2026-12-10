@@ -12,7 +12,13 @@ import { checkPromotions, readResult } from "./closeout.js";
 import { listInbox } from "./decisions.js";
 import { directory, discoverRepos, hasProjectConfig, pathLabel, readRunLedgers, shellArg, workDeclaresRelease } from "./overview-repos.js";
 
-import { fingerprintFinding, latestAdjudications, readFindingsAccount } from "./findings.js";
+import {
+  fingerprintFinding,
+  formatFindingLocation,
+  isPreExisting,
+  latestAdjudications,
+  readFindingsAccount,
+} from "./findings.js";
 import { nextReply } from "./hints.js";
 import { readReleases } from "./release.js";
 import { computeWorkCost, renderBlockingStreak, renderWorkCost } from "./work-cost.js";
@@ -298,7 +304,11 @@ export function computeOverview(
     const standing = (row) =>
       adjudicated.get(row.fingerprint)?.action ?? (!raised || raised.includes(row.fingerprint) ? "open" : "not raised again");
     const openFindings = findingRows.filter(
-      (row) => row.kind === "finding" && (row.severity === "P0" || row.severity === "P1") && standing(row) === "open",
+      (row) =>
+        row.kind === "finding" &&
+        (row.severity === "P0" || row.severity === "P1") &&
+        standing(row) === "open" &&
+        !isPreExisting(row),
     ).length;
     const live = runs.filter((run) => run.status !== "SUPERSEDED");
     const latest = live[live.length - 1] ?? null;
@@ -566,10 +576,26 @@ export function renderOverview(rows, { decisions = false, extra = null } = {}) {
       parts.push(`unadjudicated P0/P1 findings ${row.openFindings}`);
     }
     if (!settled && row.findings?.length) {
-      for (const finding of row.findings)
-        lines.push(
-          `  [${finding.severity} ${finding.fingerprint}] (${finding.adjudication}${finding.adjudicatedBy ? ` by ${finding.adjudicatedBy}` : ""}) ${finding.summary}`,
-        );
+      const renderFindingLine = (finding, indent) => {
+        const loc = formatFindingLocation(finding);
+        const by = finding.adjudicatedBy ? ` by ${finding.adjudicatedBy}` : "";
+        return `${indent}[${finding.severity} ${finding.fingerprint}] (${finding.adjudication}${by})${loc ? ` ${loc}` : ""} ${finding.summary}`;
+      };
+      const scoped = row.findings.filter(
+        (finding) => !isPreExisting(finding) || finding.adjudication === "accept",
+      );
+      const preExisting = row.findings.filter(
+        (finding) => isPreExisting(finding) && finding.adjudication !== "accept",
+      );
+      for (const finding of scoped) {
+        lines.push(renderFindingLine(finding, "  "));
+      }
+      if (preExisting.length > 0) {
+        lines.push("  pre-existing (non-blocking):");
+        for (const finding of preExisting) {
+          lines.push(renderFindingLine(finding, "    "));
+        }
+      }
     }
     if (row.envFacts) {
       parts.push("env-facts ✓");

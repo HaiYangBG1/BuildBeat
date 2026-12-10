@@ -11,7 +11,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { readFindingsAccount } from "./findings.js";
+import {
+  anchorFingerprintFinding,
+  isPreExisting,
+  readFindingsAccount,
+  repeatedAnchors,
+} from "./findings.js";
 import { readRunLedgers } from "./overview-repos.js";
 import { formatMs } from "./hints.js";
 import { readJsonl } from "./overview.js";
@@ -35,6 +40,12 @@ export function percentile(values, p) {
 function summary(values) {
   const known = values.filter((value) => Number.isFinite(value));
   return { n: known.length, median: percentile(known, 50), p75: percentile(known, 75) };
+}
+
+function roundMean(values) {
+  const known = values.filter((value) => Number.isFinite(value));
+  if (known.length === 0) return null;
+  return Math.round((known.reduce((sum, value) => sum + value, 0) / known.length) * 100) / 100;
 }
 
 // What one run contributes: when it ran, how it ended, how long verify and
@@ -142,14 +153,21 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
 
   // Findings per review round, and how many blocking ones came in rounds
   // after the first: those review only the change since the last reviewed
-  // commit, which is the previous round's fixes.
+  // commit, which is the previous round's fixes. Pre-existing findings are
+  // tracked separately because they do not automatically block.
   const findings = readFindingsAccount(repoRoot, workId).filter((row) => row.kind === "finding");
   const reviewedIds = new Set(rounds.filter((run) => run.reviewed).map((run) => run.id));
   const severity = Object.fromEntries(SEVERITIES.map((level) => [level, 0]));
   const blockingByRun = new Map();
+  const inRoundFindings = [];
   for (const row of findings) {
-    if (severity[row.severity] !== undefined && reviewedIds.has(row.run)) severity[row.severity] += 1;
-    if (BLOCKING.has(row.severity)) blockingByRun.set(row.run, (blockingByRun.get(row.run) ?? 0) + 1);
+    if (reviewedIds.has(row.run)) {
+      inRoundFindings.push(row);
+      if (severity[row.severity] !== undefined) severity[row.severity] += 1;
+    }
+    if (BLOCKING.has(row.severity) && !isPreExisting(row)) {
+      blockingByRun.set(row.run, (blockingByRun.get(row.run) ?? 0) + 1);
+    }
   }
   // Per-round figures cover the same rounds as the count: up to the
   // approved one when there is one.
@@ -159,6 +177,13 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
   const counted = [...blockingByRun.entries()].filter(([run]) => inRounds.has(run));
   const blocking = counted.reduce((a, [, n]) => a + n, 0);
   const blockingLater = counted.filter(([run]) => run !== firstReviewed).reduce((a, [, n]) => a + n, 0);
+  const findingsObservability = {
+    total: inRoundFindings.length,
+    withFile: inRoundFindings.filter((row) => typeof row.file === "string" && row.file.length > 0).length,
+    withAnchor: inRoundFindings.filter((row) => Boolean(row.anchorFingerprint ?? anchorFingerprintFinding(row))).length,
+    preExisting: inRoundFindings.filter(isPreExisting).length,
+    repeatedAnchors: repeatedAnchors(inRoundFindings).length,
+  };
 
   return {
     work: workId,
@@ -182,6 +207,7 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
     severity,
     blocking,
     blockingAfterFirstRound: blockingLater,
+    findingsObservability,
   };
 }
 
@@ -227,13 +253,21 @@ export function repositoryMetrics(repoRoot, { since = null, work = null } = {}) 
   const severity = Object.fromEntries(SEVERITIES.map((level) => [level, works.reduce((sum, work) => sum + work.severity[level], 0)]));
   const blocking = works.reduce((sum, work) => sum + work.blocking, 0);
   const later = works.reduce((sum, work) => sum + work.blockingAfterFirstRound, 0);
+  const roundsList = works.map((work) => work.rounds);
+  const findingsObservability = {
+    total: works.reduce((sum, work) => sum + work.findingsObservability.total, 0),
+    withFile: works.reduce((sum, work) => sum + work.findingsObservability.withFile, 0),
+    withAnchor: works.reduce((sum, work) => sum + work.findingsObservability.withAnchor, 0),
+    preExisting: works.reduce((sum, work) => sum + work.findingsObservability.preExisting, 0),
+    repeatedAnchors: works.reduce((sum, work) => sum + work.findingsObservability.repeatedAnchors, 0),
+  };
   return {
     since,
     works: works.length,
     summary: {
       acceptToFirstReview: summary(works.map((work) => work.segments.acceptToFirstReview)),
       firstReviewToReviewed: summary(works.map((work) => work.segments.firstReviewToReviewed)),
-      roundsPerWork: summary(works.map((work) => work.rounds)),
+      roundsPerWork: { ...summary(roundsList), mean: roundMean(roundsList) },
       verifyPerRound: summary(all((work) => work.verifyMs)),
       reviewPerRound: summary(all((work) => work.reviewMs)),
       waitForDecision: summary(works.map((work) => work.segments.waitForDecision)),
@@ -242,9 +276,11 @@ export function repositoryMetrics(repoRoot, { since = null, work = null } = {}) 
     },
     rounds: works.reduce((sum, work) => sum + work.rounds, 0),
     roundsFailedOrCancelled: works.reduce((sum, work) => sum + work.roundsFailedOrCancelled, 0),
+    worksOverThreeRounds: works.filter((work) => work.rounds > 3).length,
     severity,
     blocking,
     blockingAfterFirstRound: later,
+    findingsObservability,
     perWork: works,
     earlierRunsLeftOut: [...works, ...earlier].reduce((sum, work) => sum + work.earlierRuns, 0),
     earlierWorksLeftOut: earlier.map((work) => work.work),
@@ -271,6 +307,18 @@ export function renderMetrics(metrics) {
     `  findings by severity              ${SEVERITIES.map((level) => `${level} ${metrics.severity[level]}`).join(", ")}`,
     `  blocking findings after round 1   ${metrics.blocking === 0 ? "-" : `${metrics.blockingAfterFirstRound} of ${metrics.blocking} (${Math.round((100 * metrics.blockingAfterFirstRound) / metrics.blocking)}%)`}`,
   ];
+  if (metrics.works > 0) {
+    lines.push(
+      `  rounds mean / >3 rounds           ${s.roundsPerWork.mean} / ${metrics.worksOverThreeRounds} of ${metrics.works} (${Math.round((100 * metrics.worksOverThreeRounds) / metrics.works)}%)`,
+    );
+  }
+  const obs = metrics.findingsObservability;
+  if (obs && obs.total > 0) {
+    const filePct = Math.round((100 * obs.withFile) / obs.total);
+    lines.push(
+      `  structured findings               file ${obs.withFile}/${obs.total} (${filePct}%), anchor ${obs.withAnchor}/${obs.total}, pre-existing ${obs.preExisting}, repeated anchors ${obs.repeatedAnchors}`,
+    );
+  }
   if (metrics.earlierRunsLeftOut > 0 || metrics.earlierWorksLeftOut.length > 0) {
     lines.push(`  left out: ${metrics.earlierRunsLeftOut} run(s) of earlier versions, which held several rounds in one run${metrics.earlierWorksLeftOut.length ? `; ${metrics.earlierWorksLeftOut.length} work(s) have only such runs` : ""}`);
   }

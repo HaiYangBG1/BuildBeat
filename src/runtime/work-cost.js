@@ -9,7 +9,14 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { readFindingsAccount } from "./findings.js";
+import {
+  fingerprintFinding,
+  formatFindingLocation,
+  isPreExisting,
+  latestAdjudications,
+  readFindingsAccount,
+  repeatedAnchors,
+} from "./findings.js";
 import { readRunLedgers } from "./overview-repos.js";
 
 // How each human wait ended. Counting waits alone hid where the time went:
@@ -196,12 +203,52 @@ function attemptNumber(id) {
 
 // Every this many blocking reviews in a row, `review` tells the session to
 // stop and ask the user before fixing again.
-export const BLOCKING_STREAK_STOP = 5;
+export const BLOCKING_STREAK_STOP = 3;
 
 export function blockingStreakStop(streak) {
   return streak > 0 && streak % BLOCKING_STREAK_STOP === 0
     ? `stop: ${streak} reviews in a row found blocking problems; before fixing again, show the user where they keep coming from and ask whether to narrow the work, rule on the findings, or keep fixing`
     : null;
+}
+
+// Changed lines above this threshold trigger a non-blocking split advisory.
+export const LARGE_DIFF_LINES = 1000;
+
+export function largeDiffAdvisory(lines) {
+  return Number.isFinite(lines) && lines > LARGE_DIFF_LINES
+    ? `note: this work changes ${lines} lines (over ${LARGE_DIFF_LINES}); consider splitting it into sequential smaller works so reviews converge faster`
+    : null;
+}
+
+// Escalation packet printed under `stop:` so a person can rule on remaining
+// blocking findings in one pass instead of continuing mechanical fix rounds.
+export function renderBlockingEscalation({ repoRoot, workId, repoLabel, findings = [] }) {
+  const rows = readFindingsAccount(repoRoot, workId);
+  const adjudicated = latestAdjudications(rows);
+  const blocking = findings.filter((finding) => {
+    const verdict = adjudicated.get(fingerprintFinding(finding));
+    if (verdict?.action === "dismiss") return false;
+    if (isPreExisting(finding) && verdict?.action !== "accept") return false;
+    return finding.severity === "P0" || finding.severity === "P1";
+  });
+  const lines = [];
+  for (const finding of blocking) {
+    const loc = formatFindingLocation(finding);
+    lines.push(
+      `  [${finding.severity} ${fingerprintFinding(finding)}]${loc ? ` ${loc}` : ""} ${finding.summary.slice(0, 200)}`,
+    );
+  }
+  for (const anchor of repeatedAnchors(rows).slice(0, 5)) {
+    lines.push(
+      `  repeated anchor: ${anchor.file} (${anchor.category}) — ${anchor.rounds} rounds`,
+    );
+  }
+  if (blocking.length > 0) {
+    lines.push(
+      `  rule on a finding: buildbeat decide --repo ${repoLabel} --work ${workId} --fingerprint <fp> --action accept|dismiss --by <you>`,
+    );
+  }
+  return lines;
 }
 
 export function renderBlockingStreak(streak) {

@@ -1,4 +1,4 @@
-// Reviews that keep finding blocking problems: every fifth one in a row,
+// Reviews that keep finding blocking problems: every third one in a row,
 // `review` tells the session to stop and ask the user (WORK-REVIEW-CIRCLING).
 
 import assert from "node:assert/strict";
@@ -25,16 +25,17 @@ function blockingCommit(root, work) {
 const streakLine = (root, work) =>
   cli(["status", "--repo", root, "--work", work]).out.match(/^ {2}blocking streak: .*$/m)?.[0] ?? null;
 
-test("every fifth blocking review in a row tells the session to stop and ask", () => {
+test("every third blocking review in a row tells the session to stop and ask, with an escalation summary", () => {
   const { root, work } = fixture({ prefix: "bb-circling-" });
   assert.equal(statusRow(root, work).blockingStreak, 0);
   assert.equal(streakLine(root, work), null);
 
-  for (let n = 1; n <= 10; n += 1) {
+  for (let n = 1; n <= 6; n += 1) {
     blockingCommit(root, work);
     const out = review(root, work).all;
-    if (n % 5 === 0) {
+    if (n % 3 === 0) {
       assert.equal(out.match(STOP)?.[1], String(n), out);
+      assert.match(out, /rule on a finding: buildbeat decide/, out);
     } else {
       assert.doesNotMatch(out, /^stop:/m, `round ${n}`);
     }
@@ -49,27 +50,75 @@ test("every fifth blocking review in a row tells the session to stop and ask", (
   for (const entry of readdirSync(runsDir)) {
     if (entry !== latest) rmSync(join(runsDir, entry), { recursive: true, force: true });
   }
-  assert.equal(computeWorkCost(root, work).blockingStreak, 10);
+  assert.equal(computeWorkCost(root, work).blockingStreak, 6);
+});
+
+test("stop escalation highlights repeated structured anchors across rounds", () => {
+  const { root, work } = fixture({ prefix: "bb-circling-anchor-" });
+  for (let n = 1; n <= 3; n += 1) {
+    commit(root, `anchor try ${n}\n\nWork: ${work}`, {
+      "src/feature.txt": `line ${n}\n`,
+      "findings.json": JSON.stringify({
+        findings: [
+          {
+            severity: "P1",
+            file: "src/feature.txt",
+            line: 10 + n,
+            category: "input-validation",
+            scope: "new",
+            summary: `still unvalidated in round ${n}`,
+          },
+        ],
+      }),
+    });
+    const out = review(root, work).all;
+    if (n === 3) {
+      assert.equal(out.match(STOP)?.[1], "3", out);
+      assert.match(out, /src\/feature\.txt:13 \(input-validation\) still unvalidated in round 3/, out);
+      assert.match(out, /repeated anchor: src\/feature\.txt \(input-validation\) — 3 rounds/, out);
+    }
+  }
+});
+
+test("changes over 1000 lines outside the work folder print a non-blocking split advisory", () => {
+  const { root, work } = fixture({ prefix: "bb-large-diff-" });
+  // Work-folder records over 1000 lines do not trigger the code-diff advisory.
+  commit(root, `notes\n\nWork: ${work}`, {
+    [`delivery/work/${work}/notes.md`]: Array.from({ length: 1100 }, (_, i) => `note ${i}`).join("\n") + "\n",
+    "src/feature.txt": "ok\n",
+  });
+  const smallOut = review(root, work);
+  assert.equal(smallOut.status, 0, smallOut.all);
+  assert.doesNotMatch(smallOut.out, /consider splitting it into sequential smaller works/);
+
+  // Over 1000 lines of code triggers the advisory without blocking the review.
+  commit(root, `large change\n\nWork: ${work}`, {
+    "src/big.txt": Array.from({ length: 1050 }, (_, i) => `line ${i}`).join("\n") + "\n",
+  });
+  const bigOut = review(root, work);
+  assert.equal(bigOut.status, 0, bigOut.all);
+  assert.match(bigOut.out, /note: this work changes 1051 lines \(over 1000\); consider splitting it into sequential smaller works/);
+  assert.match(bigOut.out, /status: WAITING_HUMAN/);
 });
 
 test("a round that reviewed nothing is skipped; a clean review ends the streak", () => {
   const { root, work } = fixture({ prefix: "bb-circling-" });
   const p1 = [{ severity: "P1", summary: "wrong" }];
-  for (let n = 0; n < 4; n += 1) {
+  for (let n = 0; n < 2; n += 1) {
     commit(root, `try\n\nWork: ${work}`, { "src/feature.txt": `try ${n}\n` });
     reviewWith(root, work, { findings: p1 });
   }
-  assert.equal(computeWorkCost(root, work).blockingStreak, 4);
+  assert.equal(computeWorkCost(root, work).blockingStreak, 2);
 
   // Verification fails: nothing was reviewed, the streak stands.
   commit(root, `broken\n\nWork: ${work}`, { "src/feature.txt": "broken\n" });
   const failed = reviewWith(root, work, { verifier: worker({ exitCode: 1 }) });
   assert.equal(failed.state.terminal.status, "FAILED");
-  assert.equal(computeWorkCost(root, work).blockingStreak, 4);
+  assert.equal(computeWorkCost(root, work).blockingStreak, 2);
 
-  // The fifth blocking review after it still counts as the fifth.
+  // The third blocking review after it still counts as the third.
   blockingCommit(root, work);
-  assert.equal(review(root, work).all.match(STOP)?.[1], "5");
+  assert.equal(review(root, work).all.match(STOP)?.[1], "3");
 
   // A review with no blocking finding ends it; the next one starts at 1.
   commit(root, `fixed\n\nWork: ${work}`, { "src/feature.txt": "fixed\n", "findings.json": null });

@@ -30,7 +30,7 @@ const isAncestor = (repoRoot, older, newer) =>
 // The branch finished work goes to: the remote's default branch as last
 // fetched (a local copy of it may be behind), or, in a repository without a
 // remote, its main or master. Null when neither can be told.
-function mainlineOf(repoRoot) {
+export function mainlineOf(repoRoot) {
   const remotes = git(repoRoot, ["remote"]).split("\n").filter(Boolean);
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   const prefix = remote ? `refs/remotes/${remote}/` : "refs/heads/";
@@ -111,4 +111,37 @@ export function workStart({ repoRoot, workId, commit, named = null }) {
     landed: merged,
     mainline: mainline.name,
   };
+}
+
+// Total added + deleted lines this work changes outside its own work folder
+// (delivery/work/<workId>/). Binary files contribute 0. Returns null when Git
+// cannot compute the diff (advisory only, never blocks a review).
+export function workDiffLines({ repoRoot, reference, commit, workId, landed = null }) {
+  try {
+    const folder = `${RECORDS}${workId}/`;
+    const landedPaths = landed
+      ? new Set(
+          git(repoRoot, ["diff", "--name-only", "--no-renames", "-z", landed, commit])
+            .split("\0")
+            .filter(Boolean),
+        )
+      : null;
+    const raw = git(repoRoot, ["diff", "--numstat", "--no-renames", "-z", reference, commit]);
+    let total = 0;
+    for (const record of raw.split("\0")) {
+      if (!record) continue;
+      const [added, deleted, ...rest] = record.split("\t");
+      const path = rest.join("\t");
+      if (!path || path.startsWith(folder)) continue;
+      if (landedPaths && !landedPaths.has(path)) continue;
+      const add = Number(added);
+      const del = Number(deleted);
+      if (Number.isFinite(add) && Number.isFinite(del)) {
+        total += add + del;
+      }
+    }
+    return total;
+  } catch {
+    return null;
+  }
 }
