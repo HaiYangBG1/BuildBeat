@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { actorFrom } from "./actor.js";
 
 export const ADJUDICATION_ACTIONS = ["accept", "dismiss"];
+export const FINDING_SCOPES = ["new", "pre_existing"];
 
 export class FindingsError extends Error {
   constructor(message) {
@@ -29,8 +30,75 @@ function accountPath(repoRoot, workId) {
   return join(repoRoot, "delivery", "work", workId, "review-findings.jsonl");
 }
 
-// Same-text findings from different fresh reviewers must collide; severity is
-// part of the identity so an escalation (P2 -> P0) reopens on its own.
+export function isPreExisting(finding) {
+  return finding?.scope === "pre_existing";
+}
+
+function normalizeFilePath(raw) {
+  const normalized = raw.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+  return normalized.length > 0 ? normalized : null;
+}
+
+function normalizeCategory(raw) {
+  const normalized = raw.trim().toLowerCase().replace(/\s+/g, "-");
+  return normalized.length > 0 ? normalized : null;
+}
+
+// Validates and normalizes one finding at the envelope boundary so downstream
+// code receives strict types without re-checking. Structured fields (file,
+// line, category, scope) are additive and optional; omitted scope means "new".
+export function normalizeFinding(raw) {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    Array.isArray(raw) ||
+    !/^P[0-3]$/.test(raw.severity ?? "") ||
+    typeof raw.summary !== "string"
+  ) {
+    return {
+      ok: false,
+      error: "each finding needs severity P0-P3 and a summary",
+    };
+  }
+  const finding = {
+    severity: raw.severity,
+    summary: raw.summary,
+  };
+  if (raw.file !== undefined && raw.file !== null) {
+    if (typeof raw.file !== "string") {
+      return { ok: false, error: "finding file must be a string" };
+    }
+    const file = normalizeFilePath(raw.file);
+    if (file) finding.file = file;
+  }
+  if (raw.line !== undefined && raw.line !== null) {
+    if (typeof raw.line !== "number" || !Number.isSafeInteger(raw.line) || raw.line <= 0) {
+      return { ok: false, error: "finding line must be a positive integer" };
+    }
+    finding.line = raw.line;
+  }
+  if (raw.category !== undefined && raw.category !== null) {
+    if (typeof raw.category !== "string") {
+      return { ok: false, error: "finding category must be a string" };
+    }
+    const category = normalizeCategory(raw.category);
+    if (category) finding.category = category;
+  }
+  if (raw.scope !== undefined && raw.scope !== null) {
+    if (typeof raw.scope !== "string" || !FINDING_SCOPES.includes(raw.scope)) {
+      return {
+        ok: false,
+        error: `finding scope must be one of ${FINDING_SCOPES.join("|")}`,
+      };
+    }
+    finding.scope = raw.scope;
+  }
+  return { ok: true, finding };
+}
+
+// Exact ruling identity: same-text findings collide; severity is part of the
+// identity so an escalation (P2 -> P0) reopens on its own, and reworded
+// findings never silently inherit another finding's dismissal.
 export function fingerprintFinding(finding) {
   const normalized = `${finding.severity}|${finding.summary}`
     .toLowerCase()
@@ -39,10 +107,79 @@ export function fingerprintFinding(finding) {
   return createHash("sha256").update(normalized, "utf8").digest("hex").slice(0, 16);
 }
 
-// File anchors a summary cites ("src/a.js:12", "README.md"), line numbers
-// dropped, sorted and de-duplicated.
-const ANCHOR_PATTERN = /(?:[\w.@-]+\/)*[\w@-][\w.@-]*\.[A-Za-z][A-Za-z0-9]{0,5}(?=[:：\s,，、;；.。)）\]】`'"“”‘’>]|$)/g;
-const SOURCE_EXTENSION = /\.(?:c|cc|cpp|cs|css|go|h|html|java|js|json|jsx|kt|md|mjs|py|rb|rs|scss|sh|sql|swift|toml|ts|tsx|vue|xml|ya?ml)$/i;
+// Cross-round stable anchor from structured file + category (line numbers and
+// summary wording excluded so edits that shift lines or reword prose still map
+// to the same anchor for recurrence tracking and metrics). Null when either
+// structured field is absent.
+export function anchorFingerprintFinding(finding) {
+  if (typeof finding?.file !== "string" || typeof finding?.category !== "string") {
+    return null;
+  }
+  const file = normalizeFilePath(finding.file);
+  const category = normalizeCategory(finding.category);
+  if (!file || !category) {
+    return null;
+  }
+  return createHash("sha256")
+    .update(`${file.toLowerCase()}|${category}`, "utf8")
+    .digest("hex")
+    .slice(0, 16);
+}
+
+// Compact structured prefix for CLI output; empty when no structured fields exist.
+export function formatFindingLocation(finding) {
+  const parts = [];
+  if (typeof finding?.file === "string" && finding.file.length > 0) {
+    parts.push(
+      Number.isSafeInteger(finding.line) && finding.line > 0
+        ? `${finding.file}:${finding.line}`
+        : finding.file,
+    );
+  }
+  if (typeof finding?.category === "string" && finding.category.length > 0) {
+    parts.push(`(${finding.category})`);
+  }
+  return parts.join(" ");
+}
+
+// Structured anchors that appeared across at least two distinct runs of a work.
+export function repeatedAnchors(rows) {
+  const byAnchor = new Map();
+  for (const row of rows) {
+    if (row.kind !== "finding") {
+      continue;
+    }
+    const anchor = row.anchorFingerprint ?? anchorFingerprintFinding(row);
+    if (!anchor) {
+      continue;
+    }
+    let entry = byAnchor.get(anchor);
+    if (!entry) {
+      entry = {
+        anchorFingerprint: anchor,
+        file: row.file ?? null,
+        category: row.category ?? null,
+        runs: new Set(),
+        count: 0,
+      };
+      byAnchor.set(anchor, entry);
+    }
+    if (row.run) {
+      entry.runs.add(row.run);
+    }
+    entry.count += 1;
+  }
+  return [...byAnchor.values()]
+    .filter((entry) => entry.runs.size >= 2)
+    .map((entry) => ({
+      anchorFingerprint: entry.anchorFingerprint,
+      file: entry.file,
+      category: entry.category,
+      rounds: entry.runs.size,
+      count: entry.count,
+    }))
+    .sort((a, b) => b.rounds - a.rounds || b.count - a.count || a.anchorFingerprint.localeCompare(b.anchorFingerprint));
+}
 
 export function readFindingsAccount(repoRoot, workId) {
   return readFindingsFile(accountPath(repoRoot, workId));
@@ -94,6 +231,7 @@ export function recordReviewFindings(repoRoot, workId, { run, step, attempt, fin
   const recorded = [];
   for (const [index, finding] of findings.entries()) {
     const fingerprint = fingerprintFinding(finding);
+    const anchorFingerprint = anchorFingerprintFinding(finding);
     const dismissed = adjudicated.get(fingerprint)?.action === "dismiss";
     if (known.has(fingerprint) && !dismissed) {
       continue;
@@ -108,6 +246,11 @@ export function recordReviewFindings(repoRoot, workId, { run, step, attempt, fin
       severity: finding.severity,
       summary: finding.summary,
       fingerprint,
+      ...(finding.file ? { file: finding.file } : {}),
+      ...(finding.line ? { line: finding.line } : {}),
+      ...(finding.category ? { category: finding.category } : {}),
+      ...(finding.scope ? { scope: finding.scope } : {}),
+      ...(anchorFingerprint ? { anchorFingerprint } : {}),
       ...(dismissed ? { reRaised: true } : {}),
     };
     appendRow(repoRoot, workId, row);
@@ -157,7 +300,12 @@ export function buildAnchor(repoRoot, workId) {
     .filter((row) => row.kind === "finding")
     .map((row) => ({
       fingerprint: row.fingerprint,
+      ...(row.anchorFingerprint ? { anchorFingerprint: row.anchorFingerprint } : {}),
       severity: row.severity,
+      ...(row.file ? { file: row.file } : {}),
+      ...(row.line ? { line: row.line } : {}),
+      ...(row.category ? { category: row.category } : {}),
+      ...(row.scope ? { scope: row.scope } : {}),
       summary:
         row.summary.length > SUMMARY_CAP ? `${row.summary.slice(0, SUMMARY_CAP)}…` : row.summary,
       adjudication: adjudicated.get(row.fingerprint)?.action ?? "open",

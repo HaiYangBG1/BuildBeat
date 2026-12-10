@@ -34,9 +34,15 @@ import { writeResultDraft } from "../runtime/closeout.js";
 import { installCommitHook, trailerWarning } from "../runtime/hooks.js";
 import { reviewCommit } from "../runtime/orchestrator.js";
 import { workReadiness } from "../runtime/ready.js";
-import { workStart } from "../runtime/work-start.js";
+import { workDiffLines, workStart } from "../runtime/work-start.js";
 import { renderMetrics, repositoryMetrics } from "../runtime/metrics.js";
-import { blockingStreakStop, computeWorkCost, reviewerReports } from "../runtime/work-cost.js";
+import {
+  blockingStreakStop,
+  computeWorkCost,
+  largeDiffAdvisory,
+  renderBlockingEscalation,
+  reviewerReports,
+} from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
 import { createShellAdapter } from "../adapters/shell.js";
 import { describeActor, selfMergeApproval } from "../runtime/actor.js";
@@ -605,6 +611,10 @@ function commandReview(flags) {
   };
   const runId = nextAttemptId(repoRoot, workId, options.family);
   console.log(`reviewing ${short} as ${runId} (changes since ${base.slice(0, 7)}${mainline ? `, without those already on ${mainline}` : ""})`);
+  const diffAdvisory = largeDiffAdvisory(workDiffLines({ repoRoot, reference, commit, workId, landed }));
+  if (diffAdvisory) {
+    console.log(diffAdvisory);
+  }
   if (!options.adapters.reviewer) {
     console.log(NO_REVIEWER);
   }
@@ -627,12 +637,22 @@ function commandReview(flags) {
   }
   const ledger = EventLedger.open(result.ledgerPath);
   printState(ledger.state, ledger, { repoLabel });
-  // This round raised blocking findings again: every fifth such round in a
+  // This round raised blocking findings again: every third such round in a
   // row, the session stops and asks the user before fixing again.
   const thisReview = reviewerReports(ledger.state.evidence).at(-1);
   if (thisReview?.status === "failed") {
     const stop = blockingStreakStop(computeWorkCost(repoRoot, workId).blockingStreak);
-    if (stop) console.log(stop);
+    if (stop) {
+      console.log(stop);
+      for (const line of renderBlockingEscalation({
+        repoRoot,
+        workId,
+        repoLabel,
+        findings: thisReview.findings ?? [],
+      })) {
+        console.log(line);
+      }
+    }
   }
   // A run that ended reviewed nothing a person can decide on.
   if (ledger.state.terminal) {

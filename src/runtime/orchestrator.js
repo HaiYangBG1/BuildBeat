@@ -36,11 +36,15 @@ import { materialisePrompt } from "./envelope.js";
 import {
   buildAnchor,
   fingerprintFinding,
+  formatFindingLocation,
+  isPreExisting,
   latestAdjudications,
+  normalizeFinding,
   readFindingsAccount,
   recordReviewFindings,
 } from "./findings.js";
 import { resolveRepoRef, toRepoRef } from "./repo-ref.js";
+import { mainlineOf } from "./work-start.js";
 
 const KERNEL = { kind: "kernel", id: "orchestrator" };
 
@@ -125,21 +129,70 @@ export function parseEnvelope(raw) {
     if (!Array.isArray(doc.findings)) {
       return { envelope: null, error: "envelope findings must be an array" };
     }
+    const normalized = [];
     for (const finding of doc.findings) {
-      if (
-        !finding ||
-        typeof finding !== "object" ||
-        !/^P[0-3]$/.test(finding.severity ?? "") ||
-        typeof finding.summary !== "string"
-      ) {
-        return {
-          envelope: null,
-          error: "each finding needs severity P0-P3 and a summary",
-        };
+      const parsed = normalizeFinding(finding);
+      if (!parsed.ok) {
+        return { envelope: null, error: parsed.error };
       }
+      normalized.push(parsed.finding);
     }
+    return { envelope: { ...doc, findings: normalized }, error: null };
   }
   return { envelope: doc, error: null };
+}
+
+// Reads REVIEW.md from the authoritative mainline (never the candidate under
+// review) and materializes it into the run directory so the reviewer can read
+// it without trusting edits made by the candidate commit itself.
+function materialiseReviewRules({ repoRoot, reference, candidate, runtimeDir, runId }) {
+  const readBlob = (ref) => {
+    try {
+      return execFileSync("git", ["-C", repoRoot, "show", `${ref}:REVIEW.md`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {
+      return null;
+    }
+  };
+  const resolveRef = (ref) => {
+    try {
+      return execFileSync("git", ["-C", repoRoot, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    } catch {
+      return null;
+    }
+  };
+  const mainline = mainlineOf(repoRoot);
+  let ref = null;
+  let sourceLabel = null;
+  if (mainline) {
+    const mainlineSha = resolveRef(mainline.ref);
+    if (mainlineSha && (mainline.remote || mainlineSha !== candidate)) {
+      ref = mainline.ref;
+      sourceLabel = `${mainline.name}:REVIEW.md`;
+    }
+  }
+  if (!ref && reference && reference !== candidate) {
+    ref = reference;
+    sourceLabel = `${reference.slice(0, 7)}:REVIEW.md`;
+  }
+  if (!ref) return null;
+  const text = readBlob(ref);
+  if (text === null || text.trim() === "") return null;
+  const dir = join(runtimeDir, "runs", runId, "prompts");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "review-rules.md");
+  writeFileSync(path, text, "utf8");
+  return {
+    path,
+    ref: toRepoRef(repoRoot, path),
+    source: sourceLabel,
+    digest: sha256(text),
+  };
 }
 
 // The most recent review of this work whose commit is an ancestor of (and
@@ -266,6 +319,17 @@ function beginStep(context, stepDef) {
     // absence from the verify log is the project's choice, not a gap.
     if (context.deferred?.length > 0) {
       input.deferred = context.deferred;
+    }
+    // Repository review rules from mainline (never from the candidate commit).
+    const reviewRules = materialiseReviewRules({
+      repoRoot: context.repoRoot,
+      reference: context.reference,
+      candidate: before.head,
+      runtimeDir: context.runtimeDir,
+      runId: ledger.state.run.id,
+    });
+    if (reviewRules) {
+      input.reviewRules = reviewRules;
     }
     // The reviewer judges the real render it is shown, not a description.
     const screenshots = currentScreenshots(ledger.state.evidence, before.head);
@@ -530,6 +594,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   }
 
   let blockingFindings = [];
+  const preExistingFindings = [];
   // Only a reviewer's report is review evidence, never a verifier's.
   if (stepDef.readonly && envelope?.findings) {
     recordReviewFindings(context.repoRoot, ledger.state.run.work, {
@@ -541,13 +606,21 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     });
     // A fingerprint a person dismissed stays visible in the evidence but no
     // longer blocks: settled verdicts do not reopen without a person.
+    // Pre-existing findings are listed separately and do not block unless a
+    // person explicitly accepts them for this work.
     const adjudicated = latestAdjudications(
       readFindingsAccount(context.repoRoot, ledger.state.run.work),
     );
     const suppressed = [];
     blockingFindings = envelope.findings.filter((finding) => {
-      if (adjudicated.get(fingerprintFinding(finding))?.action === "dismiss") {
-        suppressed.push(fingerprintFinding(finding));
+      const fp = fingerprintFinding(finding);
+      const verdict = adjudicated.get(fp);
+      if (verdict?.action === "dismiss") {
+        suppressed.push(fp);
+        return false;
+      }
+      if (isPreExisting(finding) && verdict?.action !== "accept") {
+        preExistingFindings.push(finding);
         return false;
       }
       return finding.severity === "P0" || finding.severity === "P1";
@@ -571,7 +644,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     });
   }
   if (stepDef.readonly) {
-    return blockingFindings;
+    return { blocking: blockingFindings, preExisting: preExistingFindings };
   }
 
   // What the runner checks on the commit itself, once verify passed.
@@ -618,7 +691,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
       `step ${step} moved the checkout from ${candidate.slice(0, 7)} to ${tree.head.slice(0, 7)}; a review judges the commit it was given`,
     );
   }
-  return blockingFindings;
+  return { blocking: blockingFindings, preExisting: preExistingFindings };
 }
 
 // Verify, then review, each once (verify alone when no reviewer is
@@ -627,6 +700,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
 function runSteps(context) {
   const { ledger, workspace, now, steps } = context;
   let blocking = [];
+  let preExisting = [];
   for (const [index, stepDef] of steps.entries()) {
     const started = beginStep(context, stepDef);
     const ran = executeStep(context, stepDef, started);
@@ -634,7 +708,8 @@ function runSteps(context) {
     if (result === null) {
       return;
     }
-    blocking = result;
+    blocking = result.blocking;
+    preExisting = result.preExisting;
     ledger.append({
       type: "TRANSITION",
       actor: KERNEL,
@@ -647,6 +722,27 @@ function runSteps(context) {
     });
   }
   const lastEvidence = ledger.state.evidence[ledger.state.evidence.length - 1];
+  const formatLine = (finding, tag = "") => {
+    const loc = formatFindingLocation(finding);
+    return `[${finding.severity} ${fingerprintFinding(finding)}${tag}]${loc ? ` ${loc}` : ""} ${finding.summary.slice(0, 200)}`;
+  };
+  const reasons =
+    blocking.length > 0
+      ? [
+          `review found ${blocking.length} blocking finding(s); approval is refused until each is dismissed, or a fixed commit is reviewed`,
+          ...blocking.slice(0, 5).map((finding) => formatLine(finding)),
+        ]
+      : [
+          steps.some((stepDef) => stepDef.readonly)
+            ? "verified and reviewed with no blocking finding; the decision on this commit is the person's"
+            : "verified; not reviewed: no workers.reviewer in the run config; the decision on this commit is the person's",
+        ];
+  if (preExisting.length > 0) {
+    reasons.push(
+      `pre-existing (non-blocking): ${preExisting.length} finding(s) outside this change; listed separately and do not block approval unless accepted`,
+      ...preExisting.slice(0, 5).map((finding) => formatLine(finding, " pre_existing")),
+    );
+  }
   ledger.append({
     type: "HUMAN_REQUESTED",
     actor: KERNEL,
@@ -658,22 +754,7 @@ function runSteps(context) {
         planDigest: ledger.state.run.planDigest,
         evidenceDigest: lastEvidence?.digest ?? "UNVERIFIED",
       },
-      reasons:
-        blocking.length > 0
-          ? [
-              `review found ${blocking.length} blocking finding(s); approval is refused until each is dismissed, or a fixed commit is reviewed`,
-              ...blocking
-                .slice(0, 5)
-                .map(
-                  (finding) =>
-                    `[${finding.severity} ${fingerprintFinding(finding)}] ${finding.summary.slice(0, 200)}`,
-                ),
-            ]
-          : [
-              steps.some((stepDef) => stepDef.readonly)
-                ? "verified and reviewed with no blocking finding; the decision on this commit is the person's"
-                : "verified; not reviewed: no workers.reviewer in the run config; the decision on this commit is the person's",
-            ],
+      reasons,
       kind: "final-decision",
     },
   });

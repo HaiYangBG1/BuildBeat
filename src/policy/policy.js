@@ -9,6 +9,7 @@ import { checkScreenshotFile } from "../evidence/image.js";
 import { resolveRepoRef } from "../runtime/repo-ref.js";
 import {
   fingerprintFinding,
+  isPreExisting,
   latestAdjudications,
   readFindingsFile,
 } from "../runtime/findings.js";
@@ -141,9 +142,13 @@ export function reviewClear(atMost, ctx) {
       (e.findings ?? []).filter((f) => {
         const fingerprint = fingerprintFinding(f);
         const verdict = adjudications.get(fingerprint);
-        return verdict
-          ? verdict.action !== "dismiss"
-          : !(e.suppressedFingerprints ?? []).includes(fingerprint);
+        if (verdict) {
+          return verdict.action !== "dismiss";
+        }
+        if (isPreExisting(f)) {
+          return false;
+        }
+        return !(e.suppressedFingerprints ?? []).includes(fingerprint);
       }),
     )
     .filter((f) => (SEVERITY[f.severity] ?? 0) < SEVERITY[atMost]);
@@ -160,7 +165,16 @@ function earlierFindings(atMost, ctx) {
   const rows = ctx.workDir ? readFindingsFile(join(ctx.workDir, "review-findings.jsonl")) : [];
   const ruled = latestAdjudications(rows);
   const above = (row) => row.kind === "finding" && (SEVERITY[row.severity] ?? 0) < SEVERITY[atMost];
-  const open = new Set(rows.filter((row) => above(row) && ruled.get(row.fingerprint)?.action !== "dismiss").map((row) => row.fingerprint));
+  const open = new Set(
+    rows
+      .filter((row) => {
+        if (!above(row)) return false;
+        const verdict = ruled.get(row.fingerprint);
+        if (verdict) return verdict.action !== "dismiss";
+        return !isPreExisting(row);
+      })
+      .map((row) => row.fingerprint),
+  );
   return open.size
     ? { ok: false, why: `${open.size} finding(s) of this work more severe than ${atMost} not dismissed, and nobody reviewed this commit; dismiss each once checked` }
     : { ok: true, why: "verified, not reviewed: no reviewer was configured" };
