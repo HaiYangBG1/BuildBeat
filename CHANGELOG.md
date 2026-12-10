@@ -2,6 +2,14 @@
 
 Earlier history: see tag v5.5.0.
 
+## v6.6.0 — 2026-12-10（审查输出结构化、连续 3 轮止损、既有问题单列、超千行提示与主线 REVIEW.md）
+
+- Reviewer findings accept optional additive structured fields (`file`, `line`, `category`, `scope: "new" | "pre_existing"`), validated fail-closed in `parseEnvelope` (`#168`). Exact `fingerprint` (`severity|summary`) stays unchanged so rulings bind to the exact finding; when both `file` and `category` are supplied, the runtime derives a cross-round stable `anchorFingerprint` (`file|category`) for recurrence tracking and metrics, and passes structured fields in `BUILDBEAT_INPUT.anchor`.
+- Findings marked `scope: "pre_existing"` are listed separately under `pre-existing (non-blocking):` in `HUMAN_REQUESTED` reasons and `status`, excluded from `openFindings`, `blockingStreak`, and blocking metrics, and do not automatically block approval unless explicitly accepted via `decide --action accept`.
+- `BLOCKING_STREAK_STOP` is lowered from 5 to **3**: every third consecutive blocking review prints `stop:` together with the remaining blocking findings, any repeated structured anchors across rounds, and the `decide` command for one-shot owner adjudication.
+- `review` prints a non-blocking split advisory when a work changes more than 1,000 lines outside its work folder, and materializes mainline `REVIEW.md` (when present) read-only into `BUILDBEAT_INPUT.reviewRules` so candidate edits to `REVIEW.md` cannot weaken the review.
+- `status --metrics` adds `roundsPerWork.mean`, `worksOverThreeRounds`, and `findingsObservability` (`total`, `withFile`, `withAnchor`, `preExisting`, `repeatedAnchors`). Bundled reviewer prompts, `SKILL.md`, capability matrix, and guides are updated accordingly.
+
 ## v6.5.0 — 2026-12-09（审查从哪算起，会话挪不动）
 
 - Where a review counts a work's changes from can no longer be moved past them (WORK-REVIEW-BASE). The start was the commit that last changed work.md, or any commit `base:` named, so editing work.md or one line of config took changes already made out of the scope check and out of the reviewer's sight. It is now the commit that first added work.md, and code committed along with work.md counts too (such a commit can be reviewed as it is). `base:` can name a commit before that, or one already on the mainline; any other is refused (`base: <sha> in delivery/work/<ID>/run-config.yaml would leave out changes of this work, …`). Works that set `base:` to the mainline commit before their work.md are unaffected.
