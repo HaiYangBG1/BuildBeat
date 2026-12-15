@@ -338,13 +338,14 @@ export function computeOverview(
     // local approval), merged means contained in the mainline branch rather
     // than the feature branch currently checked out, so a PR branch before
     // merge stays MERGE_READY instead of looking MERGED.
-    // When the latest run is a passing pull-request review whose candidate is
-    // still unmerged on the mainline (e.g. second stage of a work whose first
-    // stage already landed), do not fall back to an earlier merged run.
+    // When the latest run is an unmerged pull-request review (passed and
+    // awaiting merge, or failed verify/scope on a newer branch commit, e.g.
+    // second stage of a work whose first stage already landed), do not fall
+    // back to an earlier merged run.
     const latestPendingPr =
       latest &&
       latest.pass &&
-      latest.status === "SUCCEEDED" &&
+      (latest.status === "SUCCEEDED" || latest.status === "FAILED") &&
       latest.approval === "pr" &&
       !latest.approved &&
       latest.candidate &&

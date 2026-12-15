@@ -208,12 +208,24 @@ test("check --ready in PR mode verifies screenshots, acceptance, evidence schema
   let ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
   assert.equal(ready.status, 0, ready.all);
 
-  // Tamper: strip screenshot evidence from run-record.json -> refused.
+  // Tamper: strip screenshot evidence or masquerade verify log as screenshot -> refused.
   const recPath = join(root, "delivery", "work", WORK, "runs", "RUN-A-01", "run-record.json");
   const originalRec = JSON.parse(readFileSync(recPath, "utf8"));
   const noShots = { ...originalRec, evidence: originalRec.evidence.filter((e) => e.kind !== "screenshot") };
   writeFileSync(recPath, `${JSON.stringify(noShots, null, 2)}\n`);
   commit(root, "strip screenshot evidence");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /has no screenshot evidence/);
+
+  const fakeShotRef = {
+    ...originalRec,
+    evidence: originalRec.evidence.map((e) =>
+      e.kind === "screenshot" ? { ...e, ref: ".buildbeat/runtime/runs/RUN-A-01/logs/verify-1.log" } : e,
+    ),
+  };
+  writeFileSync(recPath, `${JSON.stringify(fakeShotRef, null, 2)}\n`);
+  commit(root, "masquerade verify log as screenshot");
   ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
   assert.equal(ready.status, 1);
   assert.match(ready.out, /has no screenshot evidence/);
@@ -248,29 +260,42 @@ test("check --ready in PR mode verifies screenshots, acceptance, evidence schema
   assert.equal(ready.status, 1);
   assert.match(ready.out, /has no valid review evidence/);
 
-  const masqueradeReview = {
+  // Independent checks: bad ref with valid digest, valid ref with bad digest, and failed review without P0/P1.
+  const badReviewRef = {
     ...originalRec,
     evidence: originalRec.evidence.map((e) =>
-      e.kind === "review" ? { ...e, ref: ".buildbeat/runtime/runs/RUN-A-01/logs/verify-1.log", digest: "sha256:" } : e,
+      e.kind === "review" ? { ...e, ref: ".buildbeat/runtime/runs/RUN-A-01/logs/verify-1.log" } : e,
     ),
   };
-  writeFileSync(recPath, `${JSON.stringify(masqueradeReview, null, 2)}\n`);
-  commit(root, "masquerade review ref");
+  writeFileSync(recPath, `${JSON.stringify(badReviewRef, null, 2)}\n`);
+  commit(root, "masquerade review ref only");
   ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
   assert.equal(ready.status, 1);
   assert.match(ready.out, /has no valid review evidence/);
 
-  const emptyFailedReview = {
+  const badReviewDigest = {
     ...originalRec,
     evidence: originalRec.evidence.map((e) =>
-      e.kind === "review" ? { ...e, status: "failed", findings: [] } : e,
+      e.kind === "review" ? { ...e, digest: "sha256:" } : e,
     ),
   };
-  writeFileSync(recPath, `${JSON.stringify(emptyFailedReview, null, 2)}\n`);
-  commit(root, "failed review with empty findings");
+  writeFileSync(recPath, `${JSON.stringify(badReviewDigest, null, 2)}\n`);
+  commit(root, "empty review digest only");
   ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
   assert.equal(ready.status, 1);
-  assert.match(ready.out, /marks review failed with no findings/);
+  assert.match(ready.out, /has no valid review evidence/);
+
+  const p2OnlyFailedReview = {
+    ...originalRec,
+    evidence: originalRec.evidence.map((e) =>
+      e.kind === "review" ? { ...e, status: "failed", findings: [{ severity: "P2", summary: "nit" }] } : e,
+    ),
+  };
+  writeFileSync(recPath, `${JSON.stringify(p2OnlyFailedReview, null, 2)}\n`);
+  commit(root, "failed review with only P2 finding");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /marks review failed without any P0\/P1 finding/);
 
   // Tamper: wrong work/run binding in run-record.json -> refused.
   const wrongWork = { ...originalRec, work: "WORK-OTHER" };
@@ -307,9 +332,31 @@ test("check --ready in PR mode verifies screenshots, acceptance, evidence schema
   ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
   assert.equal(ready.status, 1);
   assert.match(ready.out, /newer review RUN-A-02 recorded findings/);
-  // PR body on the same commit also flags the newer uncompacted review!
+  // PR body on the same commit also flags PENDING_REVIEW (not MERGE_READY) and the newer uncompacted review!
   const stalePrBody = cli(["status", "--repo", root, "--work", WORK, "--pr-body"]).out;
+  assert.match(stalePrBody, /PENDING_REVIEW \(uncommitted RUN-A-02\)/);
+  assert.doesNotMatch(stalePrBody, /\(`MERGE_READY`\)/);
   assert.match(stalePrBody, /newer review `RUN-A-02`/);
+
+  // Tightening work-level maxReviewSeverity from P2 to P3 blocks an existing open P2 from RUN-A-01!
+  const p2 = { severity: "P2", summary: "tightened threshold blocker" };
+  const p2Rec = {
+    ...originalRec,
+    evidence: originalRec.evidence.map((e) => (e.kind === "review" ? { ...e, findings: [p2] } : e)),
+  };
+  writeFileSync(recPath, `${JSON.stringify(p2Rec, null, 2)}\n`);
+  write(
+    root,
+    `delivery/work/${WORK}/review-findings.jsonl`,
+    `${JSON.stringify({ ts: "2026-12-15T00:00:00Z", kind: "finding", run: "RUN-A-01", severity: "P2", summary: p2.summary, fingerprint: fingerprintFinding(p2) })}\n`,
+  );
+  write(root, `delivery/work/${WORK}/run-config.yaml`, "maxReviewSeverity: P3\n");
+  commit(root, "tighten work maxReviewSeverity to P3");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /RUN-A-01 has 1 undismissed finding\(s\) more severe than P3/);
+  rmSync(join(root, "delivery", "work", WORK, "run-config.yaml"));
+  writeFileSync(recPath, `${JSON.stringify(originalRec, null, 2)}\n`);
 
   // Restore findings; accept-work digest mismatch -> refused!
   write(root, `delivery/work/${WORK}/review-findings.jsonl`, "");
@@ -504,7 +551,12 @@ test("status --work --pr-body renders evidence, maxReviewSeverity P3, Chinese hu
   commit(root, "describe WORK-A with refs and acceptance");
   assert.equal(cli(["accept", "--repo", root, "--work", WORK, "--by", "owner", "--as", "human"]).status, 0);
 
-  const p1 = { severity: "P1", summary: `quote newlines in C:/Users/alice/source/index.ts`, file: `C:\\Users\\alice\\source\\index.ts`, line: 1 };
+  const p1 = {
+    severity: "P1",
+    summary: "quote newlines in file:///Users/alice/project/src/index.js and /var/lib/jenkins/workspace/project/src/index.js and C:/Users/alice/source/index.ts",
+    file: "C:\\Users\\alice\\source\\index.ts",
+    line: 1,
+  };
   const p2 = { severity: "P2", summary: "clarify variable name" };
   const sha = commit(root, "add export\n\nWork: WORK-A", {
     "src/feature.txt": "hello\n",
@@ -541,9 +593,11 @@ test("status --work --pr-body renders evidence, maxReviewSeverity P3, Chinese hu
   assert.match(out.out, /Non-blocking notes \(1\)/);
   assert.match(out.out, /## Close-out\n\nExport quotes commas cleanly\./);
   assert.match(out.out, /## Human Confirmation\n\n- \[ \] 用 Excel 打开导出文件核对列对齐。/);
-  // Never leaks machine-local paths (Unix or Windows forward/backslash), and preserves trailing CJK text.
+  // Never leaks machine-local paths (Unix, file:///, CI /var/lib/, Windows), and preserves URLs & trailing CJK text.
   assert.equal(out.out.includes(root), false);
   assert.equal(out.out.includes("/Users/alice"), false);
+  assert.equal(out.out.includes("file:///"), false);
+  assert.equal(out.out.includes("/var/lib/jenkins"), false);
   assert.equal(out.out.includes("C:/Users/alice"), false);
   assert.equal(out.out.includes("/tmp/out.csv"), false);
   assert.match(out.out, /检查 <local-path>，确认金额无误。/);
@@ -570,6 +624,14 @@ test("status --work --pr-body renders evidence, maxReviewSeverity P3, Chinese hu
   const p3AcceptedBody = cli(["status", "--repo", p3Root, "--work", WORK, "--pr-body"]).out;
   assert.match(p3AcceptedBody, /blocked by 1 finding\(s\) above `P3`/);
   assert.match(p3AcceptedBody, /Open blocking \(1\)/);
+
+  // Once fixed in round 2 (clean review), a later round 3 that fails verify before review must NOT revive the fixed P2!
+  commit(p3Root, "fix validation\n\nWork: WORK-A", { "findings.json": JSON.stringify({ findings: [] }) });
+  assert.equal(review(p3Root).status, 0);
+  commit(p3Root, "break verify\n\nWork: WORK-A", { "src/feature.txt": null });
+  assert.equal(review(p3Root).status, 1);
+  const afterFailBody = cli(["status", "--repo", p3Root, "--work", WORK, "--pr-body"]).out;
+  assert.doesNotMatch(afterFailBody, /Open blocking/);
 
   // Failed verify in PR mode does not claim waiting for findings or verified!
   const { root: failRoot } = fixture({ prefix: "bb-pr-fail-", projectConfig: VERIFY_ONLY_PR_CONFIG });
@@ -675,4 +737,11 @@ test("status on mainline shows approval on PR cleanly for unmerged PR-mode work 
   const part2 = statusRow(root, WORK, ["--work", WORK]);
   assert.equal(part2.stage, "MERGE_READY");
   assert.equal(part2.merged, false);
+
+  // If part 2 later fails verification on the feature branch, status reports STOPPED_FAILED (not part 1's MERGED)!
+  commit(root, "part 2 breaks verify\n\nWork: WORK-A", { "src/feature.txt": null });
+  assert.equal(review(root).status, 1);
+  const part2Failed = statusRow(root, WORK, ["--work", WORK]);
+  assert.equal(part2Failed.stage, "STOPPED_FAILED");
+  assert.equal(part2Failed.merged, false);
 });

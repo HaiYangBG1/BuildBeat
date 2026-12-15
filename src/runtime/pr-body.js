@@ -32,10 +32,15 @@ const MACHINE_ACCEPTANCE_LEAD =
 const MAX_NONBLOCKING = 10;
 
 // Strips repository root prefixes to relative paths and redacts machine-local
-// absolute filesystem paths (both Unix and Windows `/` or `\`) without
-// corrupting URLs, API routes, or trailing CJK punctuation.
-const HOST_ABS_PATH =
-  /(?<![A-Za-z0-9:/._-])(?:\/(?:Users|home|private\/var|private\/tmp|var\/folders|tmp|Volumes|root|mnt\/[a-z])\/[^\s`"')\]>,;，。、；：！？（）【】《》“”‘’]+|[A-Za-z]:[\\/][^\s`"')\]>,;，。、；：！？（）【】《》“”‘’]+)/g;
+// absolute filesystem paths (file:/// URIs, common Unix roots, and Windows
+// drive paths with `/` or `\`) without corrupting HTTP(S) URLs, API routes,
+// or trailing CJK punctuation.
+const PATH_STOP = "[^\\s`\"')\\]>,;，。、；：！？（）【】《》“”‘’]+";
+const HOST_ABS_PATH = new RegExp(
+  `file:\\/\\/\\/${PATH_STOP}` +
+    `|(?<![A-Za-z0-9:/._-])(?:\\/(?:Users|home|private|var|tmp|Volumes|root|mnt|opt|srv|etc|usr|workspace|runner|github\\/workspace|cygdrive)\\/${PATH_STOP}|[A-Za-z]:[\\\\/]${PATH_STOP})`,
+  "g",
+);
 
 function sanitizePaths(text, roots) {
   let out = String(text ?? "");
@@ -44,6 +49,8 @@ function sanitizePaths(text, roots) {
     for (const variant of new Set([root, root.replaceAll("\\", "/")])) {
       const normalized = variant.replace(/[\\/]+$/, "");
       if (!normalized) continue;
+      out = out.split(`file://${normalized}/`).join("");
+      out = out.split(`file://${normalized}`).join(".");
       out = out.split(`${normalized}/`).join("");
       out = out.split(`${normalized}\\`).join("");
       out = out.split(normalized).join(".");
@@ -250,9 +257,15 @@ export function renderPrBody(repoRoot, workId) {
             (!latest.candidate || item.subject === latest.candidate),
         )
     : null;
+  // Use the latest run that actually reached review (even if a newer run
+  // failed verify before review) so findings already cleared in an earlier
+  // passing review are not revived as open blockers.
+  const latestReviewedRun = runs.filter((run) => run.reviewed).at(-1) ?? null;
   const latestReviewFingerprints = Array.isArray(latestReviewEvidence?.findings)
     ? new Set(latestReviewEvidence.findings.map(fingerprintFinding))
-    : null;
+    : latestReviewedRun
+      ? new Set(latestReviewedRun.reviewed)
+      : null;
   const newerFindings = findingRows.filter(
     (item) => item.kind === "finding" && isNewerRun(item.run),
   );
@@ -276,8 +289,8 @@ export function renderPrBody(repoRoot, workId) {
   const raisedInCurrent = (item) => {
     if (newerFingerprints.has(item.fingerprint)) return true;
     if (item.adjudication === "open") return true;
-    if (latestReviewFingerprints && latestReviewFingerprints.has(item.fingerprint)) return true;
-    return !latestReviewEvidence;
+    if (latestReviewFingerprints) return latestReviewFingerprints.has(item.fingerprint);
+    return true;
   };
   const openBlocking = uniqueFindings.filter((item) => {
     if (!isBlockingSeverity(item.severity)) return false;
@@ -324,7 +337,10 @@ export function renderPrBody(repoRoot, workId) {
   lines.push("");
   lines.push("## BuildBeat Evidence");
   lines.push("");
-  lines.push(`- **Work**: \`${workId}\` (\`${row?.stage ?? "UNKNOWN"}\`)`);
+  const displayStage = newerRunId
+    ? `PENDING_REVIEW (uncommitted ${newerRunId})`
+    : (row?.stage ?? "UNKNOWN");
+  lines.push(`- **Work**: \`${workId}\` (\`${displayStage}\`)`);
   let latestVerify = null;
   if (latest) {
     const range =
@@ -332,7 +348,8 @@ export function renderPrBody(repoRoot, workId) {
         ? ` (\`${latest.base.slice(0, 7)}..${latest.candidate.slice(0, 7)}\`)`
         : "";
     const candidate = latest.candidate ? `\`${latest.candidate}\`${range}` : "(none)";
-    lines.push(`- **Latest run**: \`${latest.id}\` — \`${latest.status}\` on ${candidate}`);
+    const supersededNote = newerRunId ? ` (superseded by uncommitted \`${newerRunId}\`)` : "";
+    lines.push(`- **Latest run**: \`${latest.id}\` — \`${latest.status}\` on ${candidate}${supersededNote}`);
     latestVerify = [...latest.evidence]
       .reverse()
       .find(

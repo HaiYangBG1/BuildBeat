@@ -33,6 +33,7 @@ const SEVERITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const FULL_SHA = /^[0-9a-f]{40,64}$/;
 const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const REVIEW_REPORT_REF = /(?:^|\/)review-[0-9]+\.json$/;
+const SCREENSHOT_REF = /(?:^|\/)screenshots\/verify-[0-9]+\/[^/]+\.png$/i;
 
 function git(repoRoot, args) {
   return execFileSync("git", ["-C", repoRoot, ...args], {
@@ -112,11 +113,12 @@ function resolveCommit(repoRoot, ref) {
   return resolved;
 }
 
-// Reads the effective `approval` setting ("local" | "pr") from committed run
-// configs at `ref`. Fails closed if a committed config file cannot be parsed
-// or holds an invalid approval value.
-function approvalModeAt(repoRoot, ref, workId) {
+// Reads the effective `approval` ("local" | "pr") and `maxReviewSeverity`
+// ("P2" | "P3") settings from committed run configs at `ref`. Fails closed if
+// a committed config file cannot be parsed or holds an invalid value.
+function configPolicyAt(repoRoot, ref, workId) {
   let mode = "local";
+  let maxSeverity = "P2";
   for (const path of ["delivery/run-config.yaml", `delivery/work/${workId}/run-config.yaml`]) {
     const raw = tryGit(repoRoot, ["show", `${ref}:${path}`]);
     if (raw === null) continue;
@@ -126,14 +128,26 @@ function approvalModeAt(repoRoot, ref, workId) {
     } catch (error) {
       return { ok: false, problem: `${path} at ${short(ref)} could not be parsed (${error.message})` };
     }
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.approval !== undefined) {
-      if (!["local", "pr"].includes(parsed.approval)) {
-        return { ok: false, problem: `${path} at ${short(ref)} has invalid approval: ${JSON.stringify(parsed.approval)}` };
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (parsed.approval !== undefined) {
+        if (!["local", "pr"].includes(parsed.approval)) {
+          return { ok: false, problem: `${path} at ${short(ref)} has invalid approval: ${JSON.stringify(parsed.approval)}` };
+        }
+        mode = parsed.approval;
       }
-      mode = parsed.approval;
+      if (parsed.maxReviewSeverity !== undefined) {
+        if (!["P2", "P3"].includes(parsed.maxReviewSeverity)) {
+          return { ok: false, problem: `${path} at ${short(ref)} has invalid maxReviewSeverity: ${JSON.stringify(parsed.maxReviewSeverity)}` };
+        }
+        maxSeverity = parsed.maxReviewSeverity;
+      }
     }
   }
-  return { ok: true, mode };
+  return { ok: true, mode, maxSeverity };
+}
+
+function stricterSeverity(a, b) {
+  return (SEVERITY[a] ?? SEVERITY.P2) >= (SEVERITY[b] ?? SEVERITY.P2) ? a : b;
 }
 
 function attemptNumber(runId) {
@@ -215,6 +229,7 @@ function verifyRunEvidence({
   runId,
   record,
   planDigestFallback = null,
+  configMaxSeverity = "P2",
   notReady,
 }) {
   if (record.terminal?.status !== "SUCCEEDED") {
@@ -280,7 +295,7 @@ function verifyRunEvidence({
         item.source === verify.ref &&
         item.subject === candidate &&
         typeof item.ref === "string" &&
-        item.ref.trim().length > 0 &&
+        SCREENSHOT_REF.test(item.ref.trim()) &&
         typeof item.digest === "string" &&
         SHA256_DIGEST.test(item.digest),
     );
@@ -288,10 +303,11 @@ function verifyRunEvidence({
       return notReady(`run record ${runId} of ${workId} at ${short(source)} has no screenshot evidence for ${short(candidate)}; ${review}`);
     }
   }
-  const maxSeverity = checks.maxSeverity ?? "P2";
-  if (SEVERITY[maxSeverity] === undefined) {
-    return notReady(`run record ${runId} of ${workId} at ${short(source)} has unknown maxSeverity ${JSON.stringify(maxSeverity)}`);
+  const recordMaxSeverity = checks.maxSeverity ?? "P2";
+  if (SEVERITY[recordMaxSeverity] === undefined) {
+    return notReady(`run record ${runId} of ${workId} at ${short(source)} has unknown maxSeverity ${JSON.stringify(recordMaxSeverity)}`);
   }
+  const maxSeverity = stricterSeverity(recordMaxSeverity, configMaxSeverity);
   const findingsText = tryGit(repoRoot, ["show", `${source}:${folder}/review-findings.jsonl`]);
   const { rows: findingRows, badLine: badFindingLine } = parseJsonlRows(findingsText);
   if (badFindingLine !== null) {
@@ -339,9 +355,13 @@ function verifyRunEvidence({
     if (reviews.length === 0) {
       return notReady(`run record ${runId} of ${workId} at ${short(source)} has no valid review evidence for ${short(candidate)}; ${review}`);
     }
-    const emptyFailure = reviews.find((item) => item.status === "failed" && item.findings.length === 0);
-    if (emptyFailure) {
-      return notReady(`run record ${runId} of ${workId} at ${short(source)} marks review failed with no findings; ${review}`);
+    const invalidFailure = reviews.find(
+      (item) =>
+        item.status === "failed" &&
+        !item.findings.some((finding) => finding && (finding.severity === "P0" || finding.severity === "P1")),
+    );
+    if (invalidFailure) {
+      return notReady(`run record ${runId} of ${workId} at ${short(source)} marks review failed without any P0/P1 finding; ${review}`);
     }
     // Require committed dismiss adjudications in review-findings.jsonl rather
     // than trusting suppressedFingerprints alone, so forgetting to commit
@@ -386,6 +406,7 @@ function verifyReviewedRun({
   decisions,
   review,
   records,
+  configMaxSeverity = "P2",
   notReady,
 }) {
   const active = records.filter((item) => item.record.pass === true && item.record.terminal?.status !== "SUPERSEDED");
@@ -412,6 +433,7 @@ function verifyReviewedRun({
     review,
     runId,
     record,
+    configMaxSeverity,
     notReady,
   });
   if (!verified.ok) return verified;
@@ -516,25 +538,28 @@ export function workReadiness(
   const resolvedDescription = tryGit(repoRoot, ["show", `${resolved}:${folder}/work.md`]);
 
   // Determine whether PR-mode review records (without a local merge approval)
-  // are accepted for this check. When `configRef` (e.g. a PR's `--base`) is
-  // given, BOTH the base ref and the candidate tree must allow `pr`, so a PR
-  // branch cannot weaken `local` to `pr`, while an individual work on the PR
-  // branch can still tighten `pr` back to `local`.
+  // are accepted for this check, and read any committed severity floor. When
+  // `configRef` (e.g. a PR's `--base`) is given, BOTH the base ref and the
+  // candidate tree must allow `pr`, so a PR branch cannot weaken `local` to
+  // `pr`, while an individual work on the PR branch can still tighten `pr`
+  // back to `local` or tighten `maxReviewSeverity` to `P3`.
+  const headPolicy = configPolicyAt(repoRoot, source, workId);
+  if (!headPolicy.ok) {
+    return notReady(headPolicy.problem);
+  }
+  let configMaxSeverity = headPolicy.maxSeverity;
   let allowReviewed = reviewed === true;
-  if (!allowReviewed) {
-    const headMode = approvalModeAt(repoRoot, source, workId);
-    if (!headMode.ok) {
-      return notReady(headMode.problem);
+  if (configRef) {
+    const basePolicy = configPolicyAt(repoRoot, resolveCommit(repoRoot, configRef), workId);
+    if (!basePolicy.ok) {
+      return notReady(basePolicy.problem);
     }
-    if (configRef) {
-      const baseMode = approvalModeAt(repoRoot, resolveCommit(repoRoot, configRef), workId);
-      if (!baseMode.ok) {
-        return notReady(baseMode.problem);
-      }
-      allowReviewed = baseMode.mode === "pr" && headMode.mode === "pr";
-    } else {
-      allowReviewed = headMode.mode === "pr";
+    configMaxSeverity = stricterSeverity(configMaxSeverity, basePolicy.maxSeverity);
+    if (!allowReviewed) {
+      allowReviewed = basePolicy.mode === "pr" && headPolicy.mode === "pr";
     }
+  } else if (!allowReviewed) {
+    allowReviewed = headPolicy.mode === "pr";
   }
 
   if (allowReviewed) {
@@ -566,6 +591,7 @@ export function workReadiness(
         runId: latestRun.run,
         record: latestRun.record,
         planDigestFallback: latest.subject?.planDigest ?? null,
+        configMaxSeverity,
         notReady,
       });
       if (!verified.ok) return verified;
@@ -586,6 +612,7 @@ export function workReadiness(
         decisions: rows,
         review,
         records,
+        configMaxSeverity,
         notReady,
       });
     }

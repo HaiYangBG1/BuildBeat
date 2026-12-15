@@ -1,0 +1,192 @@
+{
+  "run": "RUN-PR-WORKFLOW-04",
+  "work": "WORK-PR-WORKFLOW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-PR-WORKFLOW-05 (same work WORK-PR-WORKFLOW)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:02db7b5848ad8381b792c0e9437ba1106a3d8d83eebd73e6ad09eac2f6b14ab1"
+  },
+  "startedAt": "2026-12-15T16:19:30.463Z",
+  "finishedAt": "2026-12-15T16:33:05.952Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 284353
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 531132,
+    "stepMs": {
+      "verify": 171532,
+      "review": 359600
+    }
+  },
+  "workspaces": {
+    "RUN-PR-WORKFLOW-04": {
+      "repo": ".",
+      "branch": "run/RUN-PR-WORKFLOW-04",
+      "worktreePath": ".buildbeat/worktrees/RUN-PR-WORKFLOW-04",
+      "base": "ad09a7240f96bfa9e51ad0ffdd2ea9c098e12026",
+      "candidate": "e8d2a35a535807c70c6367210f0a03431e85bad6"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-04/logs/verify-1.log",
+      "kind": "command",
+      "subject": "e8d2a35a535807c70c6367210f0a03431e85bad6",
+      "digest": "sha256:43982c3a55279afa0f69c57f0498ed2b3696a1bdb39bbf515a666e8d6cb2f615",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-04/logs/review-1.log",
+      "kind": "command",
+      "subject": "e8d2a35a535807c70c6367210f0a03431e85bad6",
+      "digest": "sha256:c99a4541a222f30a5330aad3d3326909d42cccc5ae6c1ead82efc153489e92b8",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-04/outputs/review-1.json",
+      "kind": "review",
+      "subject": "e8d2a35a535807c70c6367210f0a03431e85bad6",
+      "digest": "sha256:a14242a3e4c8e9cc317fb190479f4b9331da566a1ce3c74f4951c50aa559b8a7",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "首轮提出 P1、次轮通过并提交记录后，再次送审若重提同一条未裁决的 P1 并新增 P2，问题台账会去重旧指纹而只追加 P2，干净 CI 仍会选中次轮成功记录放行，尽管最新一轮停在 WAITING_HUMAN。",
+          "file": "src/runtime/ready.js",
+          "line": 307,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "按工作流指南将同一项工作分段合并时，第一段进入主线后，第二段在功能分支审查通过但尚未合并，状态计算仍会命中第一段的候选提交，将整项工作及 PR 正文标成 MERGED，并从无上线声明的跨仓待处理列表中隐藏。",
+          "file": "src/runtime/overview.js",
+          "line": 344,
+          "category": "merge-state",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查者返回 Windows 绝对文件路径时，normalizeFinding 会将反斜杠转成正斜杠，脱敏正则却只识别反斜杠形式，导致 C:/Users/alice/source/index.ts 等本机路径原样进入可发布的 PR 正文。",
+          "file": "src/runtime/pr-body.js",
+          "line": 36,
+          "category": "path-redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "配置 maxReviewSeverity 为 P3 后，用户对本轮阻断的 P2 执行 accept，合并检查仍会拒绝放行，但正文只将 open 状态计入阻断项，导致 Independent review 显示 passed，同时又显示等待解决阻断问题。",
+          "file": "src/runtime/pr-body.js",
+          "line": 226,
+          "category": "severity",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "在只有 Git 记录的检出中，较新一轮停在 WAITING_HUMAN 并提交新 P1 后，正文仍依据旧成功运行的审查指纹将新问题判为未再提出，显示审查通过并漏列阻断项，与同一提交的 check --ready 结果不一致。",
+          "file": "src/runtime/pr-body.js",
+          "line": 216,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "工作级配置从 maxReviewSeverity P2 收紧到 P3 后重新送审，新一轮因 P2 停止并提交问题记录，CI 仍按旧成功运行冻结的 P2 阈值过滤新问题，可能错误放行。",
+          "file": "src/runtime/ready.js",
+          "line": 300,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "审查证据仍允许仅含空格的 ref、只有 sha256: 前缀的空摘要以及 status 为 failed 且 findings 为空的组合通过，甚至可用 verify 日志引用替代独立审查报告，残缺记录仍未按缺失证据拒绝。",
+          "file": "src/runtime/ready.js",
+          "line": 329,
+          "category": "evidence-schema",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "RUN_TERMINAL 无条件清空 pendingHuman，连默认 local 模式下被新审查取代的 SUPERSEDED 运行及其历史回放 JSON 也改变了，超出工作说明限定的 PR 模式自动收口范围和保持本地行为不变的约束。",
+          "file": "src/engine/reducer.js",
+          "line": 278,
+          "category": "scope",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "使用常见的 Markdown 加粗标题“**由人确认：**”并空一行再列验收项时，解析器把结尾的 ** 当成人工验收内容，随后遇空行停止采集，实际验收项全部遗漏。",
+          "file": "src/runtime/pr-body.js",
+          "line": 104,
+          "category": "human-checks",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "路径匹配没有在中文标点处停止，目标或裁决备注写成“检查 /tmp/out.csv，确认金额无误。”时，脱敏会连同逗号后的业务结论一起删除。",
+          "file": "src/runtime/pr-body.js",
+          "line": 36,
+          "category": "content-loss",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "新增就绪测试覆盖了删除验证证据和删除接受记录，但仍未覆盖验证等级降为 L1、已提交 work.md 与审查摘要不匹配或接受摘要不匹配时拒绝放行，现有修改 work.md 的测试只检查 dismiss 自动收口。",
+          "file": "tests/pr-workflow.test.js",
+          "line": 221,
+          "category": "test-gap",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文工作流指南新增了 PR 审查成功直接结束的说明，但同节固定第三步仍要求停下等人决定，且仍宣称只有三种收场，与新增的 SUCCEEDED 路径矛盾。",
+          "file": "docs/guide/02-workflow-guide.md",
+          "line": 17,
+          "category": "docs-workflow",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
