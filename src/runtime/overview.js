@@ -338,18 +338,30 @@ export function computeOverview(
     // local approval), merged means contained in the mainline branch rather
     // than the feature branch currently checked out, so a PR branch before
     // merge stays MERGE_READY instead of looking MERGED.
-    const mergedRun =
-      [...runs]
-        .reverse()
-        .find((run) => {
-          if (!run.candidate) return false;
-          if (run.pass && run.status !== "SUCCEEDED") return false;
-          if (run.approval === "pr" && !run.approved) {
-            const mainline = mainlineRefFor(repoRoot, context);
-            return mainline ? isAncestor(repoRoot, run.candidate, mainline.ref, context) : false;
-          }
-          return isAncestor(repoRoot, run.candidate, mainRef, context);
-        }) ?? null;
+    // When the latest run is a passing pull-request review whose candidate is
+    // still unmerged on the mainline (e.g. second stage of a work whose first
+    // stage already landed), do not fall back to an earlier merged run.
+    const latestPendingPr =
+      latest &&
+      latest.pass &&
+      latest.status === "SUCCEEDED" &&
+      latest.approval === "pr" &&
+      !latest.approved &&
+      latest.candidate &&
+      !(mainlineRefFor(repoRoot, context) && isAncestor(repoRoot, latest.candidate, mainlineRefFor(repoRoot, context).ref, context));
+    const mergedRun = latestPendingPr
+      ? null
+      : [...runs]
+          .reverse()
+          .find((run) => {
+            if (!run.candidate) return false;
+            if (run.pass && run.status !== "SUCCEEDED") return false;
+            if (run.approval === "pr" && !run.approved) {
+              const mainline = mainlineRefFor(repoRoot, context);
+              return mainline ? isAncestor(repoRoot, run.candidate, mainline.ref, context) : false;
+            }
+            return isAncestor(repoRoot, run.candidate, mainRef, context);
+          }) ?? null;
     const merged = Boolean(mergedRun);
 
     // A work is closed by an explicit row in decisions.jsonl:

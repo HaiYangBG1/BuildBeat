@@ -12,6 +12,7 @@ import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { describeActor } from "./actor.js";
 import { checkPromotions, readResult, textLines } from "./closeout.js";
 import {
+  fingerprintFinding,
   formatFindingLocation,
   isPreExisting,
   latestAdjudications,
@@ -25,24 +26,28 @@ const SEVERITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const GOAL_HEADINGS = /^(?:goal|目标|目的)$/i;
 const ACCEPTANCE_HEADINGS = /^(?:acceptance|验收|验收标准)$/i;
 const HUMAN_ACCEPTANCE_LEAD =
-  /^(?:###\s+|[-*+]\s+)?(?:\*\*)?(?:confirmed by a person|human(?:-confirmed| confirmation| checks?)?|只有人或线上能确认|只有人能确认|由人或线上确认|由人确认|要人确认|人工确认|人或线上确认)(?:\*\*)?(?:\s*[:：]\s*(.*))?$/i;
+  /^(?:confirmed by a person|human(?:-confirmed| confirmation| checks?)?|只有人或线上能确认|只有人能确认|由人或线上确认|由人确认|要人确认|人工确认|人或线上确认)(?:\s*[:：]\s*(.*))?$/i;
 const MACHINE_ACCEPTANCE_LEAD =
-  /^(?:###\s+|[-*+]\s+)?(?:\*\*)?(?:checked by machine|machine(?:-checked)?|机器检查|机器可查|机器验收)(?:\*\*)?(?:\s*[:：]|$)/i;
+  /^(?:checked by machine|machine(?:-checked)?|机器检查|机器可查|机器验收)(?:\s*[:：]|$)/i;
 const MAX_NONBLOCKING = 10;
 
 // Strips repository root prefixes to relative paths and redacts machine-local
-// absolute filesystem paths without corrupting URLs or API routes.
+// absolute filesystem paths (both Unix and Windows `/` or `\`) without
+// corrupting URLs, API routes, or trailing CJK punctuation.
 const HOST_ABS_PATH =
-  /(?<![A-Za-z0-9:/._-])(?:\/(?:Users|home|private\/var|private\/tmp|var\/folders|tmp|Volumes|root|mnt\/[a-z])\/[^\s`"')\]>,;]+|[A-Za-z]:\\[^\s`"')\]>,;]+)/g;
+  /(?<![A-Za-z0-9:/._-])(?:\/(?:Users|home|private\/var|private\/tmp|var\/folders|tmp|Volumes|root|mnt\/[a-z])\/[^\s`"')\]>,;，。、；：！？（）【】《》“”‘’]+|[A-Za-z]:[\\/][^\s`"')\]>,;，。、；：！？（）【】《》“”‘’]+)/g;
 
 function sanitizePaths(text, roots) {
   let out = String(text ?? "");
   for (const root of roots) {
     if (!root) continue;
-    const normalized = root.replace(/\/+$/, "");
-    if (!normalized) continue;
-    out = out.split(`${normalized}/`).join("");
-    out = out.split(normalized).join(".");
+    for (const variant of new Set([root, root.replaceAll("\\", "/")])) {
+      const normalized = variant.replace(/[\\/]+$/, "");
+      if (!normalized) continue;
+      out = out.split(`${normalized}/`).join("");
+      out = out.split(`${normalized}\\`).join("");
+      out = out.split(normalized).join(".");
+    }
   }
   return out.replace(HOST_ABS_PATH, "<local-path>");
 }
@@ -82,6 +87,14 @@ function sectionBody(sections, pattern) {
   return lines;
 }
 
+function unwrapHeadingLabel(line) {
+  return line
+    .replace(/^###\s+|^[-*+]\s+/, "")
+    .replace(/^\*\*([^*]+)\*\*/, "$1")
+    .replace(/^__([^_]+)__/, "$1")
+    .trim();
+}
+
 // Lines in Acceptance that name human- or production-only confirmation.
 function humanChecksFrom(sections) {
   const lines = sectionBody(sections, ACCEPTANCE_HEADINGS);
@@ -94,11 +107,12 @@ function humanChecksFrom(sections) {
       if (capturing && out.length > 0) capturing = false;
       continue;
     }
-    if (MACHINE_ACCEPTANCE_LEAD.test(trimmed)) {
+    const unwrapped = unwrapHeadingLabel(trimmed);
+    if (MACHINE_ACCEPTANCE_LEAD.test(unwrapped)) {
       capturing = false;
       continue;
     }
-    const human = HUMAN_ACCEPTANCE_LEAD.exec(trimmed);
+    const human = HUMAN_ACCEPTANCE_LEAD.exec(unwrapped);
     if (human) {
       capturing = true;
       const tail = (human[1] ?? "").trim();
@@ -116,6 +130,10 @@ function humanChecksFrom(sections) {
   return out;
 }
 
+function attemptNumber(runId) {
+  return Number(/-(\d+)$/.exec(String(runId))?.[1] ?? 0);
+}
+
 function latestRunDetails(repoRoot, workId, runs) {
   const live = runs.filter((run) => run.status !== "SUPERSEDED");
   const latest = live.at(-1) ?? null;
@@ -131,6 +149,7 @@ function latestRunDetails(repoRoot, workId, runs) {
       deliveryChecks: latest.state.run?.deliveryChecks ?? {},
       base: space.base ?? latest.state.run?.base ?? null,
       candidate: latest.candidate ?? space.candidate ?? null,
+      finishedAt: latest.lastAt ?? null,
       evidence: latest.state.evidence ?? [],
       terminalReason: latest.terminal?.reason ?? null,
     };
@@ -146,6 +165,7 @@ function latestRunDetails(repoRoot, workId, runs) {
       deliveryChecks: {},
       base: null,
       candidate: latest.candidate ?? null,
+      finishedAt: latest.lastAt ?? null,
       evidence: [],
       terminalReason: latest.terminal?.reason ?? null,
     };
@@ -166,6 +186,7 @@ function latestRunDetails(repoRoot, workId, runs) {
     deliveryChecks: record.deliveryChecks ?? {},
     base: space.base ?? null,
     candidate: latest.candidate ?? space.candidate ?? null,
+    finishedAt: record.finishedAt ?? latest.lastAt ?? null,
     evidence: Array.isArray(record.evidence) ? record.evidence : [],
     terminalReason: latest.terminal?.reason ?? null,
   };
@@ -209,6 +230,35 @@ export function renderPrBody(repoRoot, workId) {
   const severityLimit = SEVERITY[maxSeverity] ?? SEVERITY.P2;
   const isBlockingSeverity = (severity) => (SEVERITY[severity] ?? 0) < severityLimit;
 
+  // Detect findings recorded by a newer review whose run-record is not in Git
+  // (e.g. waiting on another machine) so PR body stays consistent with check --ready.
+  const isNewerRun = (run) => {
+    if (!latest || !run || run === latest.id) return false;
+    const rowAttempt = attemptNumber(run);
+    const latestAttempt = attemptNumber(latest.id);
+    if (rowAttempt > 0 && latestAttempt > 0 && rowAttempt !== latestAttempt) {
+      return rowAttempt > latestAttempt;
+    }
+    return false;
+  };
+  const latestReviewEvidence = latest
+    ? [...latest.evidence]
+        .reverse()
+        .find(
+          (item) =>
+            item.kind === "review" &&
+            (!latest.candidate || item.subject === latest.candidate),
+        )
+    : null;
+  const latestReviewFingerprints = Array.isArray(latestReviewEvidence?.findings)
+    ? new Set(latestReviewEvidence.findings.map(fingerprintFinding))
+    : null;
+  const newerFindings = findingRows.filter(
+    (item) => item.kind === "finding" && isNewerRun(item.run),
+  );
+  const newerRunId = newerFindings.at(-1)?.run ?? null;
+  const newerFingerprints = new Set(newerFindings.map((item) => item.fingerprint));
+
   // Deduplicate finding rows by fingerprint so reRaised entries do not
   // duplicate adjudicated rulings in the summary.
   const uniqueFindings = [];
@@ -220,17 +270,28 @@ export function renderPrBody(repoRoot, workId) {
   }
   uniqueFindings.reverse();
 
-  const openBlocking = uniqueFindings.filter(
-    (item) =>
-      isBlockingSeverity(item.severity) &&
-      item.adjudication === "open" &&
-      !isPreExisting(item),
-  );
+  // Matches policy.js: a finding above maxSeverity blocks if it is open (and
+  // not pre_existing) OR explicitly accepted while present in the latest/newer
+  // review (even if pre_existing).
+  const raisedInCurrent = (item) => {
+    if (newerFingerprints.has(item.fingerprint)) return true;
+    if (item.adjudication === "open") return true;
+    if (latestReviewFingerprints && latestReviewFingerprints.has(item.fingerprint)) return true;
+    return !latestReviewEvidence;
+  };
+  const openBlocking = uniqueFindings.filter((item) => {
+    if (!isBlockingSeverity(item.severity)) return false;
+    const verdict = adjudications.get(item.fingerprint);
+    if (verdict?.action === "dismiss") return false;
+    if (verdict?.action === "accept") return raisedInCurrent(item);
+    if (isPreExisting(item)) return false;
+    return item.adjudication === "open" || newerFingerprints.has(item.fingerprint);
+  });
   const ruled = uniqueFindings.filter((item) => adjudications.has(item.fingerprint));
   const nonBlocking = uniqueFindings.filter(
     (item) =>
       !adjudications.has(item.fingerprint) &&
-      item.adjudication === "open" &&
+      (item.adjudication === "open" || newerFingerprints.has(item.fingerprint)) &&
       (isPreExisting(item) || !isBlockingSeverity(item.severity)),
   );
 
@@ -302,22 +363,19 @@ export function renderPrBody(repoRoot, workId) {
           : "- **Independent review**: not reviewed (`verify-only`; verification did not pass)",
       );
     } else {
-      const reviewEvidence = [...latest.evidence]
-        .reverse()
-        .find(
-          (item) =>
-            item.kind === "review" &&
-            (!latest.candidate || item.subject === latest.candidate),
-        );
       const rounds = cost ? ` (${cost.reviewRounds} round${cost.reviewRounds === 1 ? "" : "s"})` : "";
-      if (!reviewEvidence) {
+      if (!latestReviewEvidence) {
         lines.push("- **Independent review**: not recorded");
-      } else if (openBlocking.length > 0 && reviewEvidence.status === "passed") {
+      } else if (newerRunId) {
+        lines.push(
+          `- **Independent review**: pending — newer review \`${newerRunId}\` recorded findings without a committed run record`,
+        );
+      } else if (openBlocking.length > 0 && latestReviewEvidence.status === "passed") {
         lines.push(
           `- **Independent review**: blocked by ${openBlocking.length} finding(s) above \`${maxSeverity}\`${rounds}`,
         );
       } else {
-        lines.push(`- **Independent review**: ${reviewEvidence.status}${rounds}`);
+        lines.push(`- **Independent review**: ${latestReviewEvidence.status}${rounds}`);
       }
     }
   } else {
@@ -339,6 +397,10 @@ export function renderPrBody(repoRoot, workId) {
     const why = mergeDecision.reason ? `: ${clean(mergeDecision.reason)}` : "";
     lines.push(
       `- **Approval**: rejected by ${describeActor(mergeDecision)}${why}`,
+    );
+  } else if (newerRunId) {
+    lines.push(
+      `- **Approval**: not ready — newer review \`${newerRunId}\` recorded findings without a committed run record`,
     );
   } else if (latest?.approval === "pr") {
     if (latest.status === "SUCCEEDED") {

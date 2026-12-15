@@ -8,9 +8,9 @@ A round is three fixed steps and cannot be configured:
 
 1. Run the project's verification command in a temporary checkout of this commit.
 2. When the verification passes, have the read-only reviewer look at this work's changes from its starting point to this commit. Without a configured reviewer this step is skipped: the round records the verify-only flow (`verify-only`) and everything shows "verified, not reviewed".
-3. Delete the checkout and stop for the human decision.
+3. Delete the checkout and stop for the human decision (under `approval: pr`, a commit that passes every check compacts its record and ends `SUCCEEDED` for the pull request).
 
-The runtime does not write code, retry or repair. A round ends in one of three ways:
+The runtime does not write code, retry or repair. A round ends in one of three ways (with clean PR-mode runs finishing `SUCCEEDED` directly):
 
 - `FAILED`: the verification failed, the commit changed a directory outside `allowedPaths`, or after the verification the checkout was not clean or HEAD had moved. This is a problem with the commit; fix it and send again.
 - `CANCELLED`: a timeout, a crash, exit 75, a reviewer that handed in no report or an unreadable one, or a reviewer that changed files. This is a problem with a tool, not a verdict on the commit; send again when the environment is back.

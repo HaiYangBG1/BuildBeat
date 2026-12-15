@@ -275,7 +275,9 @@ export function applyEvent(state, event) {
     case "RUN_TERMINAL": {
       next.terminal = { status: data.status, reason: data.reason };
       next.run.status = data.status;
-      next.pendingHuman = null;
+      if (data.status === "SUCCEEDED") {
+        next.pendingHuman = null;
+      }
       break;
     }
     case "RUN_COMPACTED": {

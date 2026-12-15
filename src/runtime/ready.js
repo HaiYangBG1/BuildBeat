@@ -31,6 +31,8 @@ import { fingerprintFinding, isPreExisting, latestAdjudications } from "./findin
 const GRADES = { L0: 0, L1: 1, L2: 2, L3: 3, L4: 4 };
 const SEVERITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const FULL_SHA = /^[0-9a-f]{40,64}$/;
+const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
+const REVIEW_REPORT_REF = /(?:^|\/)review-[0-9]+\.json$/;
 
 function git(repoRoot, args) {
   return execFileSync("git", ["-C", repoRoot, ...args], {
@@ -262,7 +264,7 @@ function verifyRunEvidence({
         (GRADES[item.grade] ?? -1) >= GRADES.L2 &&
         item.subject === candidate &&
         typeof item.digest === "string" &&
-        item.digest.startsWith("sha256:") &&
+        SHA256_DIGEST.test(item.digest) &&
         /(?:^|\/)verify-[0-9]+\.log$/.test(item.ref ?? ""),
     );
   if (!verify) {
@@ -278,9 +280,9 @@ function verifyRunEvidence({
         item.source === verify.ref &&
         item.subject === candidate &&
         typeof item.ref === "string" &&
-        item.ref.length > 0 &&
+        item.ref.trim().length > 0 &&
         typeof item.digest === "string" &&
-        item.digest.startsWith("sha256:"),
+        SHA256_DIGEST.test(item.digest),
     );
     if (shots.length === 0) {
       return notReady(`run record ${runId} of ${workId} at ${short(source)} has no screenshot evidence for ${short(candidate)}; ${review}`);
@@ -302,13 +304,14 @@ function verifyRunEvidence({
     if (verdict) return verdict.action !== "dismiss";
     return !isPreExisting(row);
   };
-  // A newer review that stopped in WAITING_HUMAN has no run-record yet, but its
-  // committed findings in review-findings.jsonl must still block readiness.
-  const newerBlocking = findingRows.filter(
-    (row) => row.kind === "finding" && isNewerFindingRow(row, runId, record.finishedAt) && blocksRow(row),
+  // Any finding row belonging to a newer run means a newer review ran after
+  // `runId` without a passing committed run-record (for example it stopped in
+  // WAITING_HUMAN on a re-raised blocking finding or tightened severity floor).
+  const newerRunRow = findingRows.find(
+    (row) => row.kind === "finding" && isNewerFindingRow(row, runId, record.finishedAt),
   );
-  if (newerBlocking.length > 0) {
-    return notReady(`newer review ${newerBlocking[0].run} recorded ${newerBlocking.length} undismissed finding(s) more severe than ${maxSeverity}; fix in a new commit and ${review}, or dismiss and commit ${folder}/review-findings.jsonl`);
+  if (newerRunRow) {
+    return notReady(`newer review ${newerRunRow.run} recorded findings in ${folder}/review-findings.jsonl without a passing committed run record; finish that review and commit its records, or ${review}`);
   }
   if (record.workflow === VERIFY_ONLY_NAME) {
     const open = new Set(
@@ -327,14 +330,18 @@ function verifyRunEvidence({
         item.kind === "review" &&
         item.subject === candidate &&
         typeof item.ref === "string" &&
-        item.ref.length > 0 &&
+        REVIEW_REPORT_REF.test(item.ref.trim()) &&
         typeof item.digest === "string" &&
-        item.digest.startsWith("sha256:") &&
+        SHA256_DIGEST.test(item.digest) &&
         (item.status === "passed" || item.status === "failed") &&
         Array.isArray(item.findings),
     );
     if (reviews.length === 0) {
       return notReady(`run record ${runId} of ${workId} at ${short(source)} has no valid review evidence for ${short(candidate)}; ${review}`);
+    }
+    const emptyFailure = reviews.find((item) => item.status === "failed" && item.findings.length === 0);
+    if (emptyFailure) {
+      return notReady(`run record ${runId} of ${workId} at ${short(source)} marks review failed with no findings; ${review}`);
     }
     // Require committed dismiss adjudications in review-findings.jsonl rather
     // than trusting suppressedFingerprints alone, so forgetting to commit
