@@ -24,7 +24,8 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 | 送审 | `buildbeat review --repo . --work <ID> [--commit <sha>]`，不写就是 HEAD。配置改了要先提交，送审用的是提交里的那份。可能跑很久，脱离宿主的短超时启动 |
 | 审查有问题 | 修在新提交里再送审，旧的那轮自动作废。不同意的问题请用户裁决：`buildbeat decide --repo . --work <ID> --action accept\|dismiss --fingerprint <fp> --as human --by <owner> --note <理由>` |
 | 批准、拒绝 | 转达用户的决定：`buildbeat decide --repo . --work <ID> --action approve --candidate <完整 SHA> --as human --by <owner>`；拒绝用 `--action reject --reason <原因>` |
-| 推送、开 PR 前 | 先提交送审记录，再 `buildbeat check --repo . --work <ID> --ready`；`not ready` 就按它写的下一步做，不要先推 |
+| 推送、开 PR 前 | 先提交送审记录，再 `buildbeat check --repo . --work <ID> --ready`（CI 里可用 `--base <ref>` 自动发现改动的 Work）；`not ready` 就按它写的下一步做，不要先推 |
+| 生成 PR 正文摘要 | `buildbeat status --repo . --work <ID> --pr-body`（纯本地输出 Markdown；配合 GitHub PR 使用时见[配合 GitHub Issue 与 Pull Request](docs/guide/13-github-pr.md)，获用户授权后再由会话调 `gh pr create --body-file -`） |
 | 配置或环境有问题 | `buildbeat check --repo . [--work <ID>]` |
 | 上线回读 | 人完成上线后 `buildbeat release --repo . --work <ID> [--env <环境>] [--note <第几步>]`。问"线上是哪个版本"用 `status --repo . --releases`，不要把版本抄进项目文件 |
 | 收口、关窗 | 见下面"写工作说明与收口"。没送审就做完的工作显示 `COMMITTED`：先 `buildbeat decide --repo . --work <ID> --action close --draft` 起草 `result.md`，对照 Git 改好再关 |
@@ -33,7 +34,7 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 
 - `FAILED`：验证没过，或提交改了 `allowedPaths` 之外的目录，或验证后检出不干净。修好再送。
 - `CANCELLED`：工具出了问题（超时、崩溃、exit 75、审查者没交报告或动了文件）。这不是对提交的判定，环境好了再送。
-- 等用户决定：验证过了、审完了。还有没裁决的 P0、P1 时批准会被拒，先修或先裁决。
+- 等用户决定：验证过了、审完了（默认 `approval: local` 停在本地等批准；配置了 `approval: pr` 且没有阻断问题时会直接压实 `run-record.json` 结束为 `SUCCEEDED` 供 PR 携带，不再要求本地再批一次）。还有没裁决的 P0、P1 时批准会被拒，PR 模式也会停在 `WAITING_HUMAN`，先修或先裁决（PR 模式下全部 `dismiss` 后自动收口）。
 - 审查记成 P2、P3 的不拦批准，但里面可能有真问题。修 P0、P1 时，把平常会碰到的一起修掉；这一轮没有 P0、P1，就在请用户拍板时把平常会碰到的列出来，用户要修再修。
 - 输出里有 `stop:`：已经连续 3 轮（或 6、9……轮）审出阻断问题，下方会汇总当前未裁决的阻断项与跨轮重复锚点。先别接着修，停下找用户：说清连续几轮、问题集中在哪、是不是在反复改同一处，请用户在缩小范围、一次性裁决这些问题、继续修三者里选。用户说继续，就修到下一个 `stop:` 再问。
 - 审查标为 `scope: "pre_existing"` 的既有问题单列展示，不自动阻断批准（除非用户显式 `accept` 要求本次一并修）。改动超过 1000 行时 `review` 会提示建议拆成两段连续收口。
@@ -59,7 +60,7 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 - "已核实的现状"的标题写日期和核实时的提交号。已确认的每条带出处（文件、提交、命令输出），待核的写明由谁、什么时候确认，不把推断写成事实。引用代码写成反引号里的 `路径`、`路径:行` 或 `路径:起-止`，运行时据此比对这些代码后来变了没有。从别的工作抄来的现状只当线索，重查后写自己的提交号。
 - "开工前待拍板"每项给推荐和另一种做法的后果，用户接受即按推荐；对外可见的名字（命令、参数、文件、提示文字）写原文。"验收"把机器能查的和只有人或线上能确认的分开写。"停止条件"写必须停下问人的情况。
 - 收口前逐项看哪些结论该写回项目：对外约定变了；以后的工作要遵守的决定；还会再踩的环境事实（能机器检查的写进配置的 `requires:`）；项目文档说错或过时了；审查提示词该改。写进项目已有的文档，没有合适的就写进 AGENTS.md，保持短。会变的事实（版本、进度、谁在做、上没上线）不写进项目文档，只写去哪查。
-- 关窗：合并后写 `delivery/work/<ID>/result.md`（模板 `templates/result.example.md`），开头一段写做成了什么、在哪，然后是定了什么、剩下什么（写明转去哪）、写进了项目哪些文档。写回的改动和 `result.md` 摘要放在一屏给用户看；用户同意后提交写回改动，在 `result.md` 里记成 `- <路径> @ <提交> — <写了什么>`，都没有就写"无"和原因。`status --repo . --work <ID>` 核对通过后 `buildbeat decide --repo . --work <ID> --action close --as human --by <owner> [--note <原话>]`，再把 `result.md` 和 `decisions.jsonl` 一起提交。声明了上线的工作，最近一次回读通过才能关。
+- 关窗：合并后写 `delivery/work/<ID>/result.md`（使用 `approval: pr` 且不涉及上线回读时，也可以在开 PR 前就在当前分支写好 `result.md` 并关窗，避免受保护主干再开第二个关窗 PR；模板 `templates/result.example.md`），开头一段写做成了什么、在哪，然后是定了什么、剩下什么（写明转去哪）、写进了项目哪些文档。写回的改动和 `result.md` 摘要放在一屏给用户看；用户同意后提交写回改动，在 `result.md` 里记成 `- <路径> @ <提交> — <写了什么>`，都没有就写"无"和原因。`status --repo . --work <ID>` 核对通过后 `buildbeat decide --repo . --work <ID> --action close --as human --by <owner> [--note <原话>]`，再把 `result.md` 和 `decisions.jsonl` 一起提交。声明了上线的工作，最近一次回读通过才能关。
 - 关窗只表示这项工作的上下文收尾，不代表已经上线。
 
 ## 配置
@@ -76,3 +77,4 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 - [接续](docs/guide/11-session-handoff.md)
 - [安全边界](docs/guide/09-security-boundaries.md)
 - [只用 Skill 和项目文件](docs/guide/12-without-runtime.md)
+- [配合 GitHub Issue 与 Pull Request（可选）](docs/guide/13-github-pr.md)

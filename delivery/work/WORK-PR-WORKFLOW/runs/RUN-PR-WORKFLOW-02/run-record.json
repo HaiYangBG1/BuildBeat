@@ -1,0 +1,256 @@
+{
+  "run": "RUN-PR-WORKFLOW-02",
+  "work": "WORK-PR-WORKFLOW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-PR-WORKFLOW-03 (same work WORK-PR-WORKFLOW)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:ffaa5dd7edef3e31e2960d1c8d4b09152006f87e559ab30cf1f574d8a2975e67"
+  },
+  "startedAt": "2026-12-15T16:00:03.600Z",
+  "finishedAt": "2026-12-15T16:15:43.351Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 438504
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 501243,
+    "stepMs": {
+      "verify": 126479,
+      "review": 374764
+    }
+  },
+  "workspaces": {
+    "RUN-PR-WORKFLOW-02": {
+      "repo": ".",
+      "branch": "run/RUN-PR-WORKFLOW-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-PR-WORKFLOW-02",
+      "base": "ad09a7240f96bfa9e51ad0ffdd2ea9c098e12026",
+      "candidate": "c23918a1d12361aac42adacbadffbd9887ced54f"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "c23918a1d12361aac42adacbadffbd9887ced54f",
+      "digest": "sha256:85152a68004b157f959d31a203a3f4ea7d7fb354f8d5deb84dd22ef8e9141b8d",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-02/logs/review-1.log",
+      "kind": "command",
+      "subject": "c23918a1d12361aac42adacbadffbd9887ced54f",
+      "digest": "sha256:0403161bbd4b86e9f822ca44837d95760b56939e436184411ea864da59e7025f",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-02/outputs/review-1.json",
+      "kind": "review",
+      "subject": "c23918a1d12361aac42adacbadffbd9887ced54f",
+      "digest": "sha256:a349e62930862dab367d0a53ddae1e4acd35d648c0199a40fbd63edce44d4b24",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "本地批准后重新 accept 一条已 dismiss 的 P1 并提交裁决，check --ready --reviewed 仍走本地批准分支直接放行，跳过工作说明要求的证据和最新裁决复核。",
+          "file": "src/runtime/ready.js",
+          "line": 441,
+          "category": "readiness",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查者再次提出此前已 dismiss 的 P1 时，若提交了新 run-record 却漏交 review-findings.jsonl，干净 CI 检出仍凭 suppressedFingerprints 放行，无法证明对应裁决已提交。",
+          "file": "src/runtime/ready.js",
+          "line": 299,
+          "category": "adjudication",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "一次 PR 审查通过并提交记录后再次送审，若新一轮发现 P1 停在 WAITING_HUMAN 并提交了问题记录，CI 会选中旧的成功运行并忽略新一轮未裁决的问题，错误返回 ready。",
+          "file": "src/runtime/ready.js",
+          "line": 288,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "PR 删除已有工作的 work.md 或只提交工作记录而漏交 work.md 时，自动发现会直接跳过该工作，使用 --allow-no-work 的 CI 会把它当成没有工作而放行。",
+          "file": "src/runtime/ready.js",
+          "line": 335,
+          "category": "work-discovery",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "按指南在功能分支完成 PR 模式审查后，当前分支本身就包含候选提交，status 和 PR 正文会在尚未开 PR 时显示 MERGED，无上线声明的工作还会从 --all-repos 待处理列表消失，有上线声明的工作则会被提示直接上线。",
+          "file": "src/runtime/overview.js",
+          "line": 330,
+          "category": "merge-state",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "正文生成器不识别仓库已有工作说明普遍使用的“由人确认”和“要人确认”，对 WORK-READER-TEST、WORK-THREADS 的实际 work.md 提取结果均为空，PR 正文漏掉人工验收项。",
+          "file": "src/runtime/pr-body.js",
+          "line": 26,
+          "category": "human-checks",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "项目设置 maxReviewSeverity 为 P3 时，真实的 P2 问题会让审查停在 WAITING_HUMAN，PR 正文却将其列为 Non-blocking notes 并显示独立审查通过，给出相反的合并判断。",
+          "file": "src/runtime/pr-body.js",
+          "line": 266,
+          "category": "severity",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查者返回本机绝对文件路径，或工作目标、裁决备注、结果摘要中包含本机路径时，生成器会原样写入可直接发布的 PR 正文，违反正文不得包含本地绝对路径的验收要求。",
+          "file": "src/runtime/pr-body.js",
+          "line": 346,
+          "category": "path-redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "同时接入 GitHub 和自建 GitLab 的团队按完整 URL 查询时，解析器丢弃主机名，导致两个平台上同名 owner/repo 的同号 Issue 被判为同一条，产生跨仓误匹配。",
+          "file": "src/runtime/threads.js",
+          "line": 148,
+          "category": "ref-matching",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "工作说明要求覆盖 PR 就绪检查对接受摘要、L2 以上验证、必需截图和独立审查证据的复核，新增测试没有覆盖 UI 项目开启 requireScreenshot 后的就绪检查，也没有验证提交记录缺少上述证据或工作说明摘要不匹配时会拒绝放行。",
+          "file": "tests/pr-workflow.test.js",
+          "line": 43,
+          "category": "test-gap",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "工作说明要求测试 GitLab MR 的 owner/repo!N 和 !N 查询，现有测试只解析了一条 MR URL，团队实际使用这两种编号通过 status --ref 查找工作时的匹配和跨仓隔离均未覆盖。",
+          "file": "tests/pr-workflow.test.js",
+          "line": 318,
+          "category": "test-gap",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "读取运行记录时没有核对 record.work 与当前工作编号、record.run 与所在目录编号是否一致，误放到其他工作目录的记录在工作说明摘要相同时也可能通过核验。",
+          "file": "src/runtime/ready.js",
+          "line": 164,
+          "category": "record-binding",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "审查证据只检查 kind 和 subject，缺失 findings、来源、摘要或有效状态的残缺记录也能按零问题通过，截图证据同样允许缺失文件引用和摘要，未做到证据缺失时拒绝。",
+          "file": "src/runtime/ready.js",
+          "line": 288,
+          "category": "evidence-schema",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "最后一条阻断问题被 dismiss 后直接写 RUN_TERMINAL，现有 reducer 不会清除 pendingHuman，导致 status --run --json 同时返回 SUCCEEDED 和仍待决定的请求，文本视图仅隐藏了这一矛盾。",
+          "file": "src/runtime/decisions.js",
+          "line": 411,
+          "category": "state",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "正文只从 work.md 提取引用，按现有指南在收口时写进 result.md 的 ref 和 related 等关系能被 status --ref 找到，却不会出现在同一工作的 PR 正文中。",
+          "file": "src/runtime/pr-body.js",
+          "line": 154,
+          "category": "references",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "PR 模式下所有非 SUCCEEDED 状态都被描述为等待解决阻断问题，验证失败、工具取消和人工拒绝也会得到这一错误说明，verify-only 验证失败时还会被标为已验证。",
+          "file": "src/runtime/pr-body.js",
+          "line": 254,
+          "category": "approval-state",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "同一已裁决问题被后续审查再次提出时，问题台账会追加 reRaised 行，正文按行统计和展示裁决，导致同一指纹的同一次裁决被重复计数、重复列出。",
+          "file": "src/runtime/pr-body.js",
+          "line": 272,
+          "category": "finding-count",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "同时传入 --metrics 和 --pr-body 时，命令在检查正文参数冲突之前就返回指标输出，调用方会收到成功退出码和错误格式的 PR 正文。",
+          "file": "src/cli/run.js",
+          "line": 463,
+          "category": "flag-validation",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文指南的 --ref #N 示例没有给编号加引号，在 Bash 中井号及后续内容会被当作注释，照抄命令会报 --ref 缺少参数。",
+          "file": "docs/guide/13-github-pr.md",
+          "line": 29,
+          "category": "docs-command",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "Skill 的审查收场和关窗规则仍只描述等待本地批准及合并后关窗，快速开始与能力矩阵也仍将审查结果限定为原有三种，未同步 PR 模式直接 SUCCEEDED 和允许合并前关窗的流程。",
+          "file": "SKILL.md",
+          "line": 37,
+          "category": "docs-workflow",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

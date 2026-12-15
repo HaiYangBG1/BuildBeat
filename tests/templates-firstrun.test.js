@@ -38,7 +38,7 @@ function yamlBlocks(markdown) {
 }
 
 test("every documented run config sample parses with the strict YAML subset and names only what review takes", () => {
-  const known = ["workers", "envelope", "requires", "redact", "release", "requireScreenshot", "maxReviewSeverity"];
+  const known = ["workers", "envelope", "requires", "redact", "release", "requireScreenshot", "maxReviewSeverity", "approval"];
   const example = parseYamlSubset(readFileSync(join(TEMPLATES, "run-config.example.yaml"), "utf8"));
   assert.deepEqual(Object.keys(example.workers).sort(), ["reviewer", "verifier"]);
   assert.equal(example.envelope.prompts, "envelope/prompts");

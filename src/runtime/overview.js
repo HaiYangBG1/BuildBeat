@@ -24,6 +24,7 @@ import { readReleases } from "./release.js";
 import { computeWorkCost, renderBlockingStreak, renderWorkCost } from "./work-cost.js";
 import { readerStanding, renderReaderStanding } from "./reader.js";
 import { codeCommitsOf } from "./work-commits.js";
+import { mainlineOf } from "./work-start.js";
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
 
 function sha256File(path) {
@@ -164,6 +165,8 @@ export function runsFor(repoRoot, workId, ledgers = null) {
       lastAt: ledger.events[ledger.events.length - 1]?.ts ?? null,
       workflow: state.run.workflowRef ?? null,
       pass: state.run.pass === true,
+      approval: state.run.deliveryChecks?.approval ?? null,
+      approved: (state.approvals ?? []).length > 0,
       steps: Object.keys(state.steps),
       reviewed: reviewedFindings(state.evidence),
       state,
@@ -192,6 +195,8 @@ export function runsFor(repoRoot, workId, ledgers = null) {
           lastAt: record.finishedAt ?? null,
           workflow: record.workflow ?? null,
           pass: record.pass === true,
+          approval: record.deliveryChecks?.approval ?? null,
+          approved: (record.approvals ?? []).length > 0,
           steps: Object.keys(record.attempts ?? {}),
           reviewed: reviewedFindings(record.evidence),
           state: null,
@@ -212,10 +217,23 @@ export function runsFor(repoRoot, workId, ledgers = null) {
 // is answered from one rev-list per branch. In a pilot workspace one
 // cross-repository status opened 245 ledgers 20,390 times
 // (WORK-OVERVIEW-SPEED).
+function mainlineRefFor(repoRoot, context) {
+  if (context.mainlines.has(repoRoot)) return context.mainlines.get(repoRoot);
+  let mainline = null;
+  try {
+    mainline = mainlineOf(repoRoot);
+  } catch {
+    mainline = null;
+  }
+  context.mainlines.set(repoRoot, mainline);
+  return mainline;
+}
+
 function overviewContext(repoRoot) {
   return {
     roots: new Map([[realpathSync(repoRoot), realpathSync(repoRoot)]]),
     heads: new Map(),
+    mainlines: new Map(),
     ancestry: new Map(),
     ledgers: new Map(),
     reach: new Map(),
@@ -316,16 +334,35 @@ export function computeOverview(
     // latest run's. A reviewed commit is on its branch before anyone decided
     // on it, so only an approved one counts; a run an earlier version made
     // counts whatever its end (a pilot's shipped candidate sat behind a
-    // CANCELLED run).
-    const mergedRun =
-      [...runs]
-        .reverse()
-        .find(
-          (run) =>
-            run.candidate &&
-            (!run.pass || run.status === "SUCCEEDED") &&
-            isAncestor(repoRoot, run.candidate, mainRef, context),
-        ) ?? null;
+    // CANCELLED run). For pull-request approval runs (`approval: pr` without a
+    // local approval), merged means contained in the mainline branch rather
+    // than the feature branch currently checked out, so a PR branch before
+    // merge stays MERGE_READY instead of looking MERGED.
+    // When the latest run is an unmerged pull-request review (passed and
+    // awaiting merge, or failed verify/scope on a newer branch commit, e.g.
+    // second stage of a work whose first stage already landed), do not fall
+    // back to an earlier merged run.
+    const latestPendingPr =
+      latest &&
+      latest.pass &&
+      (latest.status === "SUCCEEDED" || latest.status === "FAILED") &&
+      latest.approval === "pr" &&
+      !latest.approved &&
+      latest.candidate &&
+      !(mainlineRefFor(repoRoot, context) && isAncestor(repoRoot, latest.candidate, mainlineRefFor(repoRoot, context).ref, context));
+    const mergedRun = latestPendingPr
+      ? null
+      : [...runs]
+          .reverse()
+          .find((run) => {
+            if (!run.candidate) return false;
+            if (run.pass && run.status !== "SUCCEEDED") return false;
+            if (run.approval === "pr" && !run.approved) {
+              const mainline = mainlineRefFor(repoRoot, context);
+              return mainline ? isAncestor(repoRoot, run.candidate, mainline.ref, context) : false;
+            }
+            return isAncestor(repoRoot, run.candidate, mainRef, context);
+          }) ?? null;
     const merged = Boolean(mergedRun);
 
     // A work is closed by an explicit row in decisions.jsonl:
@@ -414,7 +451,9 @@ export function computeOverview(
       // result page alone.
       next = !readback
         ? declaresRelease === false
-          ? `merged; close out: ${closeOut}`
+          ? mergedRun.approval === "pr" && !mergedRun.approved
+            ? `reviewed ${mergedRun.candidate.slice(0, 7)} (approval on PR); open or merge the pull request, or close out: ${closeOut}`
+            : `merged; close out: ${closeOut}`
           : `candidate ${mergedRun.candidate.slice(0, 7)} (${mergedRun.id}) is on ${mainRef}; release it (a human action), then ${release}; then ${closeOut}`
         : readback.status === "passed"
           ? `readback passed @ ${readback.ts} (${readback.commit.slice(0, 7)}); close the window: ${closeOut}`
@@ -424,8 +463,14 @@ export function computeOverview(
       }
     } else if (latest.status === "SUCCEEDED") {
       stage = "MERGE_READY";
+      const targetRef =
+        latest.approval === "pr" && !latest.approved
+          ? (mainlineRefFor(repoRoot, context)?.name ?? mainRef)
+          : mainRef;
       next = latest.candidate
-        ? `approved ${latest.candidate.slice(0, 7)} is not on ${mainRef}; merge it — manual, then push`
+        ? latest.approval === "pr" && !latest.approved
+          ? `reviewed ${latest.candidate.slice(0, 7)} (approval on PR) is not on ${targetRef}; open or merge the pull request`
+          : `approved ${latest.candidate.slice(0, 7)} is not on ${mainRef}; merge it — manual, then push`
         : "run succeeded without a candidate; nothing to merge";
     } else {
       stage = `STOPPED_${latest.status}`;
@@ -485,8 +530,9 @@ export function computeOverview(
             at: latest.lastAt,
             source: latest.source,
             terminalReason: latest.terminal?.reason ?? null,
-            waiting: latest.pendingHuman?.transition ?? null,
+            waiting: latest.terminal ? null : (latest.pendingHuman?.transition ?? null),
             ...(latest.workflow === VERIFY_ONLY_NAME ? { reviewed: false } : {}),
+            ...(latest.approval === "pr" && !latest.approved ? { approval: "pr" } : {}),
           }
         : null,
       merged,
@@ -626,8 +672,9 @@ export function renderOverview(rows, { decisions = false, extra = null } = {}) {
         ? ` — ${row.latest.terminalReason.slice(0, 100)}`
         : "";
       const unreviewed = row.latest.reviewed === false ? " (not reviewed)" : "";
+      const prTag = row.latest.approval === "pr" ? " (approval on PR)" : "";
       lines.push(
-        `  latest ${row.latest.id} ${row.latest.status}${cand}${unreviewed}${wait} @ ${row.latest.at ?? "?"}${why}`,
+        `  latest ${row.latest.id} ${row.latest.status}${cand}${unreviewed}${prTag}${wait} @ ${row.latest.at ?? "?"}${why}`,
       );
     }
     const selfMerge = row.selfMergeApproval;

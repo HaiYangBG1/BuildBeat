@@ -12,3 +12,4 @@
 - [出问题时](10-recovery.md)
 - [跨会话接续](11-session-handoff.md)
 - [12-without-runtime：只用 Skill 和项目文件](12-without-runtime.md)
+- [13-github-pr：配合 GitHub Issue 与 Pull Request 使用（可选）](13-github-pr.md)

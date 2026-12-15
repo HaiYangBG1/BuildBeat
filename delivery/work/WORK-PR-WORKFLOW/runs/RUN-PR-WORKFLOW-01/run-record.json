@@ -1,0 +1,76 @@
+{
+  "run": "RUN-PR-WORKFLOW-01",
+  "work": "WORK-PR-WORKFLOW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "FAILED",
+    "reason": "verify failed (exit 1)"
+  },
+  "events": {
+    "from": 1,
+    "to": 8,
+    "lastDigest": "sha256:de881a36f5c57961276d6fa24eea185a5c8b400d0cf319216a48a9737c68fa37"
+  },
+  "startedAt": "2026-12-15T15:54:37.990Z",
+  "finishedAt": "2026-12-15T15:56:26.351Z",
+  "attempts": {
+    "verify": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 0,
+    "humanWaits": 0,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 108359,
+    "stepMs": {
+      "verify": 108359
+    }
+  },
+  "workspaces": {
+    "RUN-PR-WORKFLOW-01": {
+      "repo": ".",
+      "branch": "run/RUN-PR-WORKFLOW-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-PR-WORKFLOW-01",
+      "base": "ad09a7240f96bfa9e51ad0ffdd2ea9c098e12026",
+      "candidate": "9e90a8e847cb2e4e3bf46e63c102aceddb17349b"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "9e90a8e847cb2e4e3bf46e63c102aceddb17349b",
+      "digest": "sha256:f6042d2d0b136b2cd9f6555bedd12ea90623f8189c68b0a2d58537e84270c643",
+      "status": "failed",
+      "grade": "L2"
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

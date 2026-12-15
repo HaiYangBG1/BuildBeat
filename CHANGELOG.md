@@ -2,6 +2,14 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- Optional pull-request workflow mode (WORK-PR-WORKFLOW): pure local Git (`approval: local`) remains the default, while projects using GitHub/GitLab/hosted pull requests can opt into `approval: pr` in `delivery/run-config.yaml` (or per-work `run-config.yaml`). Clean reviews compact `run-record.json` immediately with `planDigest` and `approvals: []` (never recording a fake local merge approval), blocking findings still stop in `WAITING_HUMAN` until fixed or dismissed (dismissing the last blocking finding settles the waiting PR-mode run cleanly), and works without a post-release readback can close on the PR branch before merging.
+- `check --ready` adds PR-mode / `--reviewed` verification directly from committed `run-record.json`, `decisions.jsonl` (`accept-work`), and `review-findings.jsonl`, plus `--base <ref>` to auto-discover works changed between `<base>` and `<head>` (reading the trusted `approval` mode from `--base` so a PR branch cannot weaken `local` to `pr`, failing closed on zero works unless `--allow-no-work` is passed).
+- `status --repo <path> --work <ID> --pr-body` renders a pure-local Markdown summary of goal, refs, verification/review evidence, finding rulings, close-out promotions, and human checks (pipeable into `gh pr create --body-file -` or any Git host without adding network or push paths to the runtime).
+- `status --ref` normalizes GitHub/GitLab issue, pull-request, and merge-request references across full URLs, `owner/repo#N` / `owner/repo!N`, and `#N` / `!N` without cross-repo collisions.
+- Added optional bilingual guide (`docs/guide/13-github-pr.md`, `docs/guide/13-github-pr.en.md`) and optional GitHub Actions template (`templates/ci/github-buildbeat-ready.yml`).
+
 ## v6.6.0 — 2026-12-10（审查输出结构化、连续 3 轮止损、既有问题单列、超千行提示与主线 REVIEW.md）
 
 > **Published.** `@haiyangbg/buildbeat@6.6.0` was published on 2026-12-10 from `main` (release PR #169, merge commit `3592076`, annotated tag `v6.6.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.6.0` (run 48550902969; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.6.0, integrity `sha512-DXmTm27X/t7+blant6/Xbt9KTjkwdQ824zSq3mZNXbebkg74MkwF47Z5fWASf4xuBrwmRBNah59+cugDis42sw==`, shasum `32f985cad32e0c1f17f2aaa0c9d9cccac8b60be2`, 105 files, byte-identical to the tagged source; an isolated install prints `6.6.0` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified. The Claude Code plugin is 0.13.0.

@@ -8,13 +8,13 @@ A round is three fixed steps and cannot be configured:
 
 1. Run the project's verification command in a temporary checkout of this commit.
 2. When the verification passes, have the read-only reviewer look at this work's changes from its starting point to this commit. Without a configured reviewer this step is skipped: the round records the verify-only flow (`verify-only`) and everything shows "verified, not reviewed".
-3. Delete the checkout and stop for the human decision.
+3. Delete the checkout and stop for the human decision (under `approval: pr`, a commit that passes every check compacts its record and ends `SUCCEEDED` for the pull request).
 
-The runtime does not write code, retry or repair. A round ends in one of three ways:
+The runtime does not write code, retry or repair. A round ends in one of three ways (with clean PR-mode runs finishing `SUCCEEDED` directly):
 
 - `FAILED`: the verification failed, the commit changed a directory outside `allowedPaths`, or after the verification the checkout was not clean or HEAD had moved. This is a problem with the commit; fix it and send again.
 - `CANCELLED`: a timeout, a crash, exit 75, a reviewer that handed in no report or an unreadable one, or a reviewer that changed files. This is a problem with a tool, not a verdict on the commit; send again when the environment is back.
-- Waiting for the human decision: the verification passed and the review is done (or, with no reviewer configured, only verified). An approval is refused while a P0 or P1 finding is undecided.
+- Waiting for the human decision (or PR-ready): verification passed and the review is done (or, with no reviewer configured, only verified). While a P0 or P1 finding is undecided, local approval is refused and `approval: pr` also stops in `WAITING_HUMAN`; under `approval: pr` with every check passing, the run finishes `SUCCEEDED` (`approvals: []`) and writes `run-record.json` for the PR.
 
 Fix in a new commit and send it for review; an earlier round of the same work that is still waiting for a decision is recorded as `SUPERSEDED` automatically. A round whose review process was killed is recorded as `CANCELLED` by the next review. One repository runs one review round at a time.
 
@@ -32,6 +32,7 @@ A project has one `delivery/run-config.yaml`; the sample is `templates/run-confi
 - `redact`: regular expressions for masking evidence logs before they are written to disk.
 - `requireScreenshot: true`: for projects with a UI, see [Evidence](06-evidence-guide.en.md).
 - `maxReviewSeverity`: defaults to `P2`, meaning P0 and P1 block an approval; with `P3`, P2 blocks too. The prompt decides what counts as P1: the bundled prompt asks that a P1 say how it happens in real use, and puts problems that only appear under contrived conditions at P2, unless their consequence is P0; acceptance items marked as confirmed by a person, after the merge or after the release are not asked for at review; from the second round on, only what is still not fixed and what people run into in ordinary use is P0 or P1, and the rest is P2.
+- `approval`: defaults to `local` (stops locally for `decide --action approve`). Set `pr` when merge approvals happen on GitHub/GitLab pull requests: a clean review compacts `run-record.json` directly with `approvals: []` (never recording a fake local approval), while blocking findings still stop in `WAITING_HUMAN` until fixed or dismissed. See [Using BuildBeat with GitHub Issues and Pull Requests](13-github-pr.en.md).
 - `release`: the release readback command, see [Decisions and evidence](07-approval-guide.en.md).
 
 When one work must differ from the project, write only the keys to override in `delivery/work/<ID>/run-config.yaml`. That file also takes:

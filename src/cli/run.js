@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { workAccepted } from "../policy/policy.js";
-import { acceptWork, approveReview, rejectReview } from "../runtime/decisions.js";
+import { acceptWork, approveReview, rejectReview, settlePrReview } from "../runtime/decisions.js";
 import { checkRequires, missingWorkerTools } from "../runtime/env-contract.js";
 import { adjudicateFinding } from "../runtime/findings.js";
 import { nextAttemptId } from "../runtime/envelope.js";
@@ -33,7 +33,8 @@ import { closeWork, renderReleases, runReadback, summarizeReleases } from "../ru
 import { writeResultDraft } from "../runtime/closeout.js";
 import { installCommitHook, trailerWarning } from "../runtime/hooks.js";
 import { reviewCommit } from "../runtime/orchestrator.js";
-import { workReadiness } from "../runtime/ready.js";
+import { renderPrBody } from "../runtime/pr-body.js";
+import { discoverChangedWorks, workReadiness } from "../runtime/ready.js";
 import { workDiffLines, workStart } from "../runtime/work-start.js";
 import { renderMetrics, repositoryMetrics } from "../runtime/metrics.js";
 import {
@@ -63,13 +64,14 @@ Usage:
   buildbeat decide --repo <path> --work <WORK-ID> --action close --draft
   buildbeat release --repo <path> --work <WORK-ID> [--env <name>] [--ref <ref>] [--note <text>]
   buildbeat status --repo <path> [--work <WORK-ID> | --run <RUN-ID>] [--all-repos] [--json]
+  buildbeat status --repo <path> --work <WORK-ID> --pr-body
   buildbeat status --repo <path> [--all-repos] --ref <id> [--json]
   buildbeat status --repo <path> --releases [--all-repos] [--json]
   buildbeat status --repo <path> --metrics [--work <WORK-ID>] [--since <date>] [--json]
   buildbeat history --repo <path> --path <file>[:<line>[-<line>]] [--json]
   buildbeat history --repo <path> --run <RUN-ID> [--verify]
   buildbeat check --repo <path> [--work <WORK-ID>]
-  buildbeat check --repo <path> --work <WORK-ID> --ready [--head <commit>]
+  buildbeat check --repo <path> --ready (--work <WORK-ID> | --base <ref> [--allow-no-work]) [--head <commit>] [--reviewed]
   buildbeat hooks install --repo <path>
 
 review verifies and reviews one existing commit (default HEAD) with the workers in
@@ -79,7 +81,18 @@ git user.name for a person, the detected tool for an AI session); --as says
 which (default: agent inside a detected AI session, otherwise human).
 `;
 
-const SWITCHES = new Set(["json", "verify", "all-repos", "draft", "releases", "ready", "metrics"]);
+const SWITCHES = new Set([
+  "json",
+  "verify",
+  "all-repos",
+  "draft",
+  "releases",
+  "ready",
+  "metrics",
+  "pr-body",
+  "reviewed",
+  "allow-no-work",
+]);
 
 function parseFlags(argv) {
   const flags = {};
@@ -200,7 +213,7 @@ function printState(state, ledger, view = {}) {
       `note: merge approved by an AI session (${selfMerge.actor.id}, ${selfMerge.decisionRef}), not by a person`,
     );
   }
-  if (state.pendingHuman) {
+  if (state.pendingHuman && !state.terminal) {
     console.log(`waiting on human: ${state.pendingHuman.transition}`);
     for (const reason of state.pendingHuman.reasons) {
       console.log(`  reason: ${reason}`);
@@ -446,6 +459,22 @@ function commandStatus(flags) {
   if (flags.ref && (flags.run || flags.work))
     throw new Error("status: choose --ref, --work or --run");
   if (flags.ref && flags.releases === "true") throw new Error("status: choose --ref or --releases");
+  if (flags["pr-body"] === "true") {
+    if (
+      flags.run ||
+      flags.ref ||
+      flags.releases === "true" ||
+      flags.metrics === "true" ||
+      flags["all-repos"] === "true" ||
+      flags.json === "true" ||
+      flags.since
+    ) {
+      throw new Error("status: --pr-body goes with --repo and --work only");
+    }
+    const workId = workIdOf(flags, "status --pr-body");
+    process.stdout.write(renderPrBody(repoRoot, workId));
+    return;
+  }
   // Where delivery time goes (WORK-STATUS-METRICS).
   if (flags.metrics === "true") {
     if (flags.run || flags.ref || flags.releases === "true" || flags["all-repos"] === "true")
@@ -654,14 +683,22 @@ function commandReview(flags) {
       }
     }
   }
-  // A run that ended reviewed nothing a person can decide on.
+  // A run that ended FAILED or CANCELLED reviewed nothing ready for merge; in
+  // pull-request approval mode (`approval: pr`), SUCCEEDED means verified and
+  // reviewed with no blocking finding so the records can go into the PR.
   if (ledger.state.terminal) {
-    console.log(
-      ledger.state.terminal.status === "FAILED"
-        ? `next: fix it, commit, then ${again}`
-        : `next: once the tooling works again, ${again}`,
-    );
-    process.exitCode = 1;
+    if (ledger.state.terminal.status === "SUCCEEDED") {
+      console.log(
+        `next: commit the records of ${workId}, run buildbeat check --repo ${repoLabel} --work ${workId} --ready, and open the pull request`,
+      );
+    } else {
+      console.log(
+        ledger.state.terminal.status === "FAILED"
+          ? `next: fix it, commit, then ${again}`
+          : `next: once the tooling works again, ${again}`,
+      );
+      process.exitCode = 1;
+    }
   }
 }
 
@@ -722,8 +759,10 @@ function commandCheck(flags) {
     commandCheckReady(flags);
     return;
   }
-  if (flags.head) {
-    throw new Error("--head goes with --ready");
+  for (const flag of ["head", "base", "reviewed", "allow-no-work"]) {
+    if (flags[flag] !== undefined) {
+      throw new Error(`--${flag} goes with --ready`);
+    }
   }
   const workId = flags.work ? workIdOf(flags, "check") : null;
   const repoRoot = resolve(flags.repo);
@@ -758,6 +797,9 @@ function commandCheck(flags) {
       : "  prompts: none (workers get no BUILDBEAT_PROMPT)",
   );
   console.log(`  merge checks: accepted work.md, verify passed on the commit, no undismissed finding above ${options.deliveryChecks.maxSeverity}${options.deliveryChecks.requireScreenshot ? ", screenshots from verify" : ""}`);
+  if (options.approval === "pr") {
+    console.log("  approval: pr (merge approval happens on the pull request)");
+  }
   if (options.deferred?.length > 0) {
     console.log(`  left out of verify: ${options.deferred.map(({ name, where }) => `${name} (${where})`).join("; ")}`);
   }
@@ -807,19 +849,61 @@ function commandCheck(flags) {
   console.log(workId ? `ready: commit the change, then buildbeat review --repo ${repoLabel} --work ${workId}` : "ready");
 }
 
-// Whether the work can go up for merge, from the records the commit carries
+// Whether the work(s) can go up for merge, from the records the commit carries
 // (WORK-CHECK-READY); exit 1 when not. For a pre-push hook or the project's
 // CI: it needs neither the run config nor this machine's runtime directory.
 function commandCheckReady(flags) {
-  if (!flags.work) {
+  if (flags["allow-no-work"] === "true" && !flags.base) {
+    throw new Error("--allow-no-work goes with --base");
+  }
+  if (!flags.work && !flags.base) {
     throw new Error("check --ready requires --work <WORK-ID>");
   }
-  const workId = workIdOf(flags, "check");
   const repoRoot = resolve(flags.repo);
   const repoLabel = repoLabelFor(repoRoot, flags.repo);
-  const result = workReadiness(repoRoot, workId, { head: flags.head ?? "HEAD", repoLabel });
-  console.log(`${result.ready ? "ready" : "not ready"}: ${result.reason}`);
-  if (!result.ready) {
+  const reviewed = flags.reviewed === "true";
+  const head = flags.head ?? "HEAD";
+  if (flags.work) {
+    const workId = workIdOf(flags, "check");
+    const result = workReadiness(repoRoot, workId, {
+      head,
+      repoLabel,
+      reviewed,
+      configRef: flags.base ?? null,
+    });
+    console.log(`${result.ready ? "ready" : "not ready"}: ${result.reason}`);
+    if (!result.ready) {
+      process.exitCode = 1;
+    }
+    return;
+  }
+  const discovered = discoverChangedWorks(repoRoot, { base: flags.base, head });
+  if (discovered.works.length === 0) {
+    const span = `${discovered.base.slice(0, 7)} and ${discovered.head.slice(0, 7)}`;
+    if (flags["allow-no-work"] === "true") {
+      console.log(`ready: no work changed between ${span}`);
+      return;
+    }
+    console.log(
+      `not ready: no delivery/work/<ID>/work.md changed between ${span}; review a work or pass --allow-no-work when a work is optional`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  let allReady = true;
+  for (const workId of discovered.works) {
+    const result = workReadiness(repoRoot, workId, {
+      head: discovered.head,
+      repoLabel,
+      reviewed,
+      configRef: discovered.base,
+    });
+    console.log(`${result.ready ? "ready" : "not ready"}: ${result.reason}`);
+    if (!result.ready) {
+      allReady = false;
+    }
+  }
+  if (!allReady) {
     process.exitCode = 1;
   }
 }
@@ -894,6 +978,12 @@ function commandDecide(flags) {
       by: flags.by, as: flags.as,
       note: flags.note,
     });
+    if (flags.action === "dismiss") {
+      const settled = settlePrReview(repoRoot, workId);
+      if (settled.settled) {
+        result.settledRun = settled.runId;
+      }
+    }
     console.log(JSON.stringify(result));
     return;
   }

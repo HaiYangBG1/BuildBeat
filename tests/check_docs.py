@@ -57,6 +57,8 @@ ACTIVE_DOCS = (
     "docs/guide/11-session-handoff.en.md",
     "docs/guide/12-without-runtime.md",
     "docs/guide/12-without-runtime.en.md",
+    "docs/guide/13-github-pr.md",
+    "docs/guide/13-github-pr.en.md",
     "templates/AGENTS.md",
     "templates/指挥台.md",
     "templates/CLAUDE.md",

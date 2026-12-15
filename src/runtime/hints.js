@@ -31,7 +31,18 @@ export function nextReply({ repoLabel, state }) {
   const work = state.run.work;
   const approve = `buildbeat decide --repo ${repoLabel} --work ${work} --action approve --candidate ${pending.subject.candidate} --by <you>`;
   const reject = `buildbeat decide --repo ${repoLabel} --work ${work} --action reject --reason <why> --by <you>`;
+  const prMode = state.run.deliveryChecks?.approval === "pr";
   const lastReview = [...(state.evidence ?? [])].reverse().find((item) => item.kind === "review");
+  // In pull-request approval mode a run only stops here while a blocking check
+  // fails (typically open findings); dismissing every blocking finding settles
+  // the run for the PR without a local merge approval.
+  if (prMode) {
+    return [
+      `buildbeat review --repo ${repoLabel} --work ${work}   # after committing a fix: reviews the new commit and supersedes this one`,
+      `buildbeat decide --repo ${repoLabel} --work ${work} --fingerprint <fp> --action accept|dismiss --by <you>   # dismissing every blocking finding settles this run for the pull request`,
+      reject,
+    ];
+  }
   // While blocking findings stand the approval is refused, so what to do
   // about them comes first.
   if (lastReview?.status === "failed") {

@@ -22,6 +22,8 @@ requires:
     min: "20"
 # 有 UI 的项目：verify 把真渲染截图以 PNG 写进 $BUILDBEAT_SCREENSHOT_DIR（只收可解码的 PNG），批准时要求这个提交有截图
 # requireScreenshot: true
+# 审批方式：默认 local（本地 buildbeat decide --action approve）；使用 GitHub/GitLab Pull Request 审批合入时可设为 pr（见 docs/guide/13-github-pr.md）
+# approval: pr
 # 上线后由 buildbeat release 在主检出运行的只读回读命令（形状同 worker）；命令从 $BUILDBEAT_RELEASE_ENV 读环境名
 # release:
 #   command: bash

@@ -1,0 +1,160 @@
+{
+  "run": "RUN-PR-WORKFLOW-05",
+  "work": "WORK-PR-WORKFLOW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-PR-WORKFLOW-06 (same work WORK-PR-WORKFLOW)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:9d26f036106e32b2ce88ee9294afe629a76d1a297f95d8b27538a6291c1821ad"
+  },
+  "startedAt": "2026-12-15T16:33:05.956Z",
+  "finishedAt": "2026-12-15T16:44:38.670Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 333757
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 358954,
+    "stepMs": {
+      "verify": 127360,
+      "review": 231594
+    }
+  },
+  "workspaces": {
+    "RUN-PR-WORKFLOW-05": {
+      "repo": ".",
+      "branch": "run/RUN-PR-WORKFLOW-05",
+      "worktreePath": ".buildbeat/worktrees/RUN-PR-WORKFLOW-05",
+      "base": "ad09a7240f96bfa9e51ad0ffdd2ea9c098e12026",
+      "candidate": "b3b92dba4fd0a04c538e78f19b7310370e2c4153"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-05/logs/verify-1.log",
+      "kind": "command",
+      "subject": "b3b92dba4fd0a04c538e78f19b7310370e2c4153",
+      "digest": "sha256:b4628c792b4a5e7ae11392ae73817c8f5abd27839bd36997d41d43b66ca56f31",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-05/logs/review-1.log",
+      "kind": "command",
+      "subject": "b3b92dba4fd0a04c538e78f19b7310370e2c4153",
+      "digest": "sha256:2eafe0a89c1c60e245006eba09a10bf0e3a93fd92cc234a85ce2b9b470c21c16",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-05/outputs/review-1.json",
+      "kind": "review",
+      "subject": "b3b92dba4fd0a04c538e78f19b7310370e2c4153",
+      "digest": "sha256:f17420b5bdf992f6d78d9ce4ddcefcf50df490a7c988a26581aa9c1f20a61598",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "同一工作第一段已合并后，第二段在功能分支送审若验证失败，latestPendingPr 因要求 SUCCEEDED 而失效，状态仍回退到第一段的 MERGED，无上线声明的工作会从跨仓待处理列表消失，掩盖第二段需要修复的失败。",
+          "file": "src/runtime/overview.js",
+          "line": 347,
+          "category": "merge-state",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "审查摘要包含 Node.js 堆栈常见的 file:///Users/alice/project/src/index.js 或构建机的 /var/lib/jenkins/workspace/project/src/index.js 时，脱敏正则分别因前置斜杠和目录白名单漏匹配，异机生成的 PR 正文仍会公开本机绝对路径。",
+          "file": "src/runtime/pr-body.js",
+          "line": 38,
+          "category": "path-redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "首轮以 P2 阈值通过并记录一条 P2 后，将工作级阈值收紧为 P3 并重新送审，若只重提同一条 P2，台账会去重该指纹而没有新轮次的 finding 行，干净 CI 仍按旧记录的 P2 阈值放行，尽管新轮次停在 WAITING_HUMAN。",
+          "file": "src/runtime/ready.js",
+          "line": 310,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "只有 Git 记录的检出发现较新一轮尚未压实的问题时，正文虽然新增 pending 和 not ready，但 Work 阶段及 Latest run 仍沿用旧成功记录，导致同一份正文同时显示 MERGE_READY 和 not ready。",
+          "file": "src/runtime/pr-body.js",
+          "line": 369,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "一条已 accept 的阻断问题在后续审查中不再出现后，若再下一轮验证失败而未进入审查，raisedInCurrent 会因缺少本轮审查证据而返回 true，正文重新把已经修复的问题列为 Open blocking。",
+          "file": "src/runtime/pr-body.js",
+          "line": 280,
+          "category": "severity",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "必需截图的 ref 仍只检查非空，将截图记录的 ref 和 digest 换成验证日志的引用和摘要即可通过检查，无法拒绝没有实际 PNG 文件引用的残缺证据。",
+          "file": "src/runtime/ready.js",
+          "line": 283,
+          "category": "evidence-schema",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "失败审查只在 findings 为空时被拒绝，保留一条非阻断 P2 并删除原来的阻断项后，status 为 failed 的记录仍可通过默认 P2 阈值检查，与运行时只有发现阻断 P0/P1 才生成 failed 审查证据的规则不一致。",
+          "file": "src/runtime/ready.js",
+          "line": 342,
+          "category": "evidence-schema",
+          "scope": "new"
+        },
+        {
+          "severity": "P3",
+          "summary": "伪装审查报告的测试同时破坏了 ref 和 digest，任一校验单独失效时测试仍会通过，建议分别保留另一字段有效来验证两条拒绝路径。",
+          "file": "tests/pr-workflow.test.js",
+          "line": 254,
+          "category": "test-gap",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

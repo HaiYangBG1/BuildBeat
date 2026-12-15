@@ -8,13 +8,13 @@
 
 1. 在这个提交的临时检出里跑项目的验证命令。
 2. 验证通过后，请只读的审查者看这项工作从起点到这个提交的改动。没配审查者时跳过这一步，这一轮记为只验证（`verify-only`），各处都标"verified, not reviewed"。
-3. 删掉检出，停下等人的决定。
+3. 删掉检出，停下等人的决定（配置了 `approval: pr` 且全部检查通过时直接压实记录结束为 `SUCCEEDED` 供 PR 携带）。
 
-运行时不写代码、不重试、不修复。收场有三种：
+运行时不写代码、不重试、不修复。收场有三种（开启 `approval: pr` 时清洁通过直接收口）：
 
 - `FAILED`：验证没过，提交改了 `allowedPaths` 之外的目录，或验证后检出不干净、HEAD 被挪动。这是提交的问题，修好再送。
 - `CANCELLED`：超时、崩溃、exit 75、审查者没交报告或报告读不懂、审查者动了文件。这是工具的问题，不是对提交的判定，环境好了再送。
-- 等人决定：验证过了、审完了（或者没配审查者、只验证了）。还有没裁决的 P0、P1 时批准会被拒。
+- 等人决定（或 PR 就绪）：验证过了、审完了（或者没配审查者、只验证了）。还有没裁决的 P0、P1 时，本地批准会被拒，PR 模式也会停在 `WAITING_HUMAN`；配置了 `approval: pr` 且全部检查通过时，运行直接结束为 `SUCCEEDED`（`approvals: []`）并写好 `run-record.json` 供 PR 携带。
 
 修在新提交里再送审；同一项工作还在等决定的旧一轮自动记为 `SUPERSEDED`。审查进程被杀掉的那一轮，由下一次送审记为 `CANCELLED`。一个仓库同一时间只跑一轮审查，同一仓库的几个 git worktree 也算一个仓库：另一个 worktree 里已有一轮在跑时，送审马上报 `another review is running in this repository` 并说明是哪个进程，稍后再送。
 
@@ -32,6 +32,7 @@
 - `redact`：证据日志落盘前脱敏用的正则。
 - `requireScreenshot: true`：有界面的项目，见[证据](06-evidence-guide.md)。
 - `maxReviewSeverity`：默认 `P2`，即 P0、P1 拦批准；写 `P3` 则 P2 也拦。哪些问题算 P1 由提示词定：随包的提示词要求 P1 写得出真实使用中怎么触发，只在构造条件下出现的记 P2（后果够得上 P0 的除外）；写明由人确认、合并后或上线后才能核对的验收，送审时不追；第 2 轮起只有没修好的和平常就会碰到的记 P0、P1，其余记 P2。
+- `approval`：默认 `local`（审完停在本地等 `decide --action approve`）。使用 GitHub/GitLab Pull Request 审批合入时可设为 `pr`：没有阻断问题时直接压实 `run-record.json`（`approvals: []`，不伪造本地批准），有阻断问题时仍停在 `WAITING_HUMAN`，全部 `dismiss` 后自动收口供 PR 携带，详见[配合 GitHub Issue 与 Pull Request](13-github-pr.md)。
 - `release`：上线回读命令，见[决定与证据](07-approval-guide.md)。
 
 单项工作要和项目不一样时，在 `delivery/work/<ID>/run-config.yaml` 里只写要覆盖的键。那里还能写：

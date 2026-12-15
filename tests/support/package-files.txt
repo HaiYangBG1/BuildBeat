@@ -32,6 +32,8 @@ docs/guide/11-session-handoff.en.md
 docs/guide/11-session-handoff.md
 docs/guide/12-without-runtime.en.md
 docs/guide/12-without-runtime.md
+docs/guide/13-github-pr.en.md
+docs/guide/13-github-pr.md
 docs/guide/README.en.md
 docs/guide/README.md
 example/AGENTS.md
@@ -80,6 +82,7 @@ src/runtime/metrics.js
 src/runtime/orchestrator.js
 src/runtime/overview-repos.js
 src/runtime/overview.js
+src/runtime/pr-body.js
 src/runtime/reader.js
 src/runtime/ready.js
 src/runtime/release.js
@@ -93,6 +96,7 @@ src/storage/event-ledger.js
 src/workspace/workspace-manager.js
 templates/AGENTS.md
 templates/CLAUDE.md
+templates/ci/github-buildbeat-ready.yml
 templates/envelope/prompts/reader.md
 templates/envelope/prompts/reviewer.md
 templates/envelope/worker.sh
