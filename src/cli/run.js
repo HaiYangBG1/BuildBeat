@@ -459,14 +459,6 @@ function commandStatus(flags) {
   if (flags.ref && (flags.run || flags.work))
     throw new Error("status: choose --ref, --work or --run");
   if (flags.ref && flags.releases === "true") throw new Error("status: choose --ref or --releases");
-  // Where delivery time goes (WORK-STATUS-METRICS).
-  if (flags.metrics === "true") {
-    if (flags.run || flags.ref || flags.releases === "true" || flags["all-repos"] === "true")
-      throw new Error("status: --metrics goes with --work and --since only");
-    const metrics = repositoryMetrics(repoRoot, { since: flags.since ?? null, work: flags.work ?? null });
-    console.log(flags.json === "true" ? JSON.stringify({ metrics }, null, 2) : renderMetrics(metrics));
-    return;
-  }
   if (flags["pr-body"] === "true") {
     if (
       flags.run ||
@@ -481,6 +473,14 @@ function commandStatus(flags) {
     }
     const workId = workIdOf(flags, "status --pr-body");
     process.stdout.write(renderPrBody(repoRoot, workId));
+    return;
+  }
+  // Where delivery time goes (WORK-STATUS-METRICS).
+  if (flags.metrics === "true") {
+    if (flags.run || flags.ref || flags.releases === "true" || flags["all-repos"] === "true")
+      throw new Error("status: --metrics goes with --work and --since only");
+    const metrics = repositoryMetrics(repoRoot, { since: flags.since ?? null, work: flags.work ?? null });
+    console.log(flags.json === "true" ? JSON.stringify({ metrics }, null, 2) : renderMetrics(metrics));
     return;
   }
   if (flags.since) throw new Error("status: --since goes with --metrics");

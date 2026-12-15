@@ -139,11 +139,12 @@ function attemptNumber(runId) {
 }
 
 // Every committed run-record.json under delivery/work/<workId>/runs/ at `source`.
+// Fails closed if any record is invalid JSON or does not match its work/run directory.
 function committedRunRecords(repoRoot, source, workId) {
   const prefix = `delivery/work/${workId}/runs/`;
   const listed = tryGit(repoRoot, ["ls-tree", "-r", "--name-only", "-z", source, "--", prefix]);
   if (!listed) {
-    return { records: [], badPath: null };
+    return { records: [], badReason: null };
   }
   const records = [];
   for (const path of listed.split("\0").filter(Boolean)) {
@@ -156,12 +157,24 @@ function committedRunRecords(repoRoot, source, workId) {
     try {
       record = JSON.parse(raw);
     } catch {
-      return { records: [], badPath: path };
+      return {
+        records: [],
+        badReason: `${path} at ${short(source)} is not a valid JSON record; restore it from Git history before going on`,
+      };
     }
     if (record === null || typeof record !== "object" || Array.isArray(record)) {
-      return { records: [], badPath: path };
+      return {
+        records: [],
+        badReason: `${path} at ${short(source)} is not a valid JSON record; restore it from Git history before going on`,
+      };
     }
-    records.push({ run: record.run ?? inner, path, record });
+    if (record.work !== workId || record.run !== inner) {
+      return {
+        records: [],
+        badReason: `${path} at ${short(source)} belongs to ${record.work ?? "?"}/${record.run ?? "?"}, not ${workId}/${inner}`,
+      };
+    }
+    records.push({ run: inner, path, record });
   }
   records.sort(
     (a, b) =>
@@ -169,7 +182,188 @@ function committedRunRecords(repoRoot, source, workId) {
       attemptNumber(a.run) - attemptNumber(b.run) ||
       a.run.localeCompare(b.run),
   );
-  return { records, badPath: null };
+  return { records, badReason: null };
+}
+
+function isNewerFindingRow(row, runId, finishedAt) {
+  if (!row.run || row.run === runId) return false;
+  const rowAttempt = attemptNumber(row.run);
+  const runAttempt = attemptNumber(runId);
+  if (rowAttempt > 0 && runAttempt > 0 && rowAttempt !== runAttempt) {
+    return rowAttempt > runAttempt;
+  }
+  if (typeof row.ts === "string" && typeof finishedAt === "string") {
+    return row.ts > finishedAt;
+  }
+  return false;
+}
+
+// Verifies a run-record's evidence, accepted work.md digest, and committed
+// review-findings.jsonl adjudications directly from Git objects.
+function verifyRunEvidence({
+  repoRoot,
+  workId,
+  folder,
+  source,
+  resolved,
+  description,
+  resolvedDescription,
+  decisions,
+  review,
+  runId,
+  record,
+  planDigestFallback = null,
+  notReady,
+}) {
+  if (record.terminal?.status !== "SUCCEEDED") {
+    return notReady(`latest review ${runId} of ${workId} at ${short(source)} ended ${record.terminal?.status ?? "UNKNOWN"}; fix it in a new commit and ${review}`);
+  }
+  const candidate = record.workspaces?.[runId]?.candidate;
+  if (typeof candidate !== "string" || !FULL_SHA.test(candidate)) {
+    return notReady(`run record ${runId} of ${workId} at ${short(source)} names no candidate commit; ${review}`);
+  }
+  if (candidate !== resolved) {
+    if (tryGit(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]) === null) {
+      return notReady(`reviewed commit ${short(candidate)} (${runId}) is not in this clone; fetch the history that holds it (a shallow CI checkout needs the full history, e.g. fetch-depth: 0)`);
+    }
+    if (tryGit(repoRoot, ["merge-base", "--is-ancestor", candidate, resolved]) === null) {
+      return notReady(`${short(resolved)} does not contain reviewed commit ${short(candidate)} (${runId}); ${review}`);
+    }
+    const outside = pathsTouched(repoRoot, candidate, resolved).filter((path) => !path.startsWith(`${folder}/`));
+    if (outside.length > 0) {
+      return notReady(`the commits after reviewed commit ${short(candidate)} (${runId}) up to ${short(resolved)} change ${outside.length} file(s) outside ${folder}/, e.g. ${shown(outside[0])}; ${review}`);
+    }
+  }
+  const planDigest = record.planDigest ?? planDigestFallback;
+  if (typeof planDigest !== "string" || !planDigest.startsWith("sha256:")) {
+    return notReady(`run record ${runId} of ${workId} at ${short(source)} has no work.md digest; ${review}`);
+  }
+  for (const [commit, text] of [[source, description], [resolved, resolvedDescription]]) {
+    if (text === null || !descriptionDigests(text).includes(planDigest)) {
+      return notReady(`work.md at ${short(commit)} is not the one reviewed in ${runId}; accept it again and ${review}`);
+    }
+  }
+  const accepted = decisions
+    .filter((row) => row.transition === "accept-work" && row.decision === "approved")
+    .at(-1);
+  if (!accepted || !descriptionDigests(description).includes(accepted.subject?.digest)) {
+    return notReady(`work.md at ${short(source)} has no matching acceptance in ${folder}/decisions.jsonl; accept it and commit the records`);
+  }
+  const checks = record.deliveryChecks ?? {};
+  const evidence = Array.isArray(record.evidence) ? record.evidence : [];
+  const verify = [...evidence]
+    .reverse()
+    .find(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        item.kind === "command" &&
+        item.status === "passed" &&
+        (GRADES[item.grade] ?? -1) >= GRADES.L2 &&
+        item.subject === candidate &&
+        typeof item.digest === "string" &&
+        item.digest.startsWith("sha256:") &&
+        /(?:^|\/)verify-[0-9]+\.log$/.test(item.ref ?? ""),
+    );
+  if (!verify) {
+    return notReady(`run record ${runId} of ${workId} at ${short(source)} has no passed L2+ verify evidence for ${short(candidate)}; ${review}`);
+  }
+  if (checks.requireScreenshot === true) {
+    const shots = evidence.filter(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        item.kind === "screenshot" &&
+        item.status === "passed" &&
+        item.source === verify.ref &&
+        item.subject === candidate &&
+        typeof item.ref === "string" &&
+        item.ref.length > 0 &&
+        typeof item.digest === "string" &&
+        item.digest.startsWith("sha256:"),
+    );
+    if (shots.length === 0) {
+      return notReady(`run record ${runId} of ${workId} at ${short(source)} has no screenshot evidence for ${short(candidate)}; ${review}`);
+    }
+  }
+  const maxSeverity = checks.maxSeverity ?? "P2";
+  if (SEVERITY[maxSeverity] === undefined) {
+    return notReady(`run record ${runId} of ${workId} at ${short(source)} has unknown maxSeverity ${JSON.stringify(maxSeverity)}`);
+  }
+  const findingsText = tryGit(repoRoot, ["show", `${source}:${folder}/review-findings.jsonl`]);
+  const { rows: findingRows, badLine: badFindingLine } = parseJsonlRows(findingsText);
+  if (badFindingLine !== null) {
+    return notReady(`line ${badFindingLine} of ${folder}/review-findings.jsonl at ${short(source)} is not a JSON record; restore it from Git history before going on`);
+  }
+  const adjudications = latestAdjudications(findingRows);
+  const blocksRow = (row) => {
+    if ((SEVERITY[row.severity] ?? 0) >= SEVERITY[maxSeverity]) return false;
+    const verdict = adjudications.get(row.fingerprint);
+    if (verdict) return verdict.action !== "dismiss";
+    return !isPreExisting(row);
+  };
+  // A newer review that stopped in WAITING_HUMAN has no run-record yet, but its
+  // committed findings in review-findings.jsonl must still block readiness.
+  const newerBlocking = findingRows.filter(
+    (row) => row.kind === "finding" && isNewerFindingRow(row, runId, record.finishedAt) && blocksRow(row),
+  );
+  if (newerBlocking.length > 0) {
+    return notReady(`newer review ${newerBlocking[0].run} recorded ${newerBlocking.length} undismissed finding(s) more severe than ${maxSeverity}; fix in a new commit and ${review}, or dismiss and commit ${folder}/review-findings.jsonl`);
+  }
+  if (record.workflow === VERIFY_ONLY_NAME) {
+    const open = new Set(
+      findingRows
+        .filter((row) => row.kind === "finding" && blocksRow(row))
+        .map((row) => row.fingerprint),
+    );
+    if (open.size > 0) {
+      return notReady(`${runId} is verify-only and ${open.size} finding(s) of ${workId} more severe than ${maxSeverity} are not dismissed; dismiss them and commit ${folder}/review-findings.jsonl`);
+    }
+  } else {
+    const reviews = evidence.filter(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        item.kind === "review" &&
+        item.subject === candidate &&
+        typeof item.ref === "string" &&
+        item.ref.length > 0 &&
+        typeof item.digest === "string" &&
+        item.digest.startsWith("sha256:") &&
+        (item.status === "passed" || item.status === "failed") &&
+        Array.isArray(item.findings),
+    );
+    if (reviews.length === 0) {
+      return notReady(`run record ${runId} of ${workId} at ${short(source)} has no valid review evidence for ${short(candidate)}; ${review}`);
+    }
+    // Require committed dismiss adjudications in review-findings.jsonl rather
+    // than trusting suppressedFingerprints alone, so forgetting to commit
+    // review-findings.jsonl cannot bypass adjudication checks in CI.
+    const blocking = reviews
+      .flatMap((item) =>
+        item.findings.filter((finding) => {
+          if (!finding || typeof finding !== "object" || typeof finding.summary !== "string") {
+            return true;
+          }
+          const fp = fingerprintFinding(finding);
+          const verdict = adjudications.get(fp);
+          if (verdict) return verdict.action !== "dismiss";
+          if (isPreExisting(finding)) return false;
+          return true;
+        }),
+      )
+      .filter((finding) => (SEVERITY[finding?.severity] ?? 0) < SEVERITY[maxSeverity]);
+    if (blocking.length > 0) {
+      return notReady(`${runId} has ${blocking.length} undismissed finding(s) more severe than ${maxSeverity}; fix in a new commit and ${review}, or dismiss and commit ${folder}/review-findings.jsonl`);
+    }
+    const recordedForRun = findingRows.filter(
+      (row) => row.kind === "finding" && row.run === runId && blocksRow(row),
+    );
+    if (recordedForRun.length > 0) {
+      return notReady(`${runId} has ${recordedForRun.length} undismissed finding(s) in ${folder}/review-findings.jsonl more severe than ${maxSeverity}; fix in a new commit and ${review}, or dismiss and commit ${folder}/review-findings.jsonl`);
+    }
+  }
+  return { ok: true, candidate };
 }
 
 // Verifies a pull-request-mode run-record directly from Git objects at
@@ -199,124 +393,35 @@ function verifyReviewedRun({
   if (rejected && rejected.decision !== "approved") {
     return notReady(`the latest decision on ${workId} at ${short(source)} is ${rejected.decision} (${runId}); fix it in a new commit and ${review}`);
   }
-  if (record.terminal?.status !== "SUCCEEDED") {
-    return notReady(`latest review ${runId} of ${workId} at ${short(source)} ended ${record.terminal?.status ?? "UNKNOWN"}; fix it in a new commit and ${review}`);
-  }
-  const candidate = record.workspaces?.[runId]?.candidate;
-  if (typeof candidate !== "string" || !FULL_SHA.test(candidate)) {
-    return notReady(`run record ${runId} of ${workId} at ${short(source)} names no candidate commit; ${review}`);
-  }
-  if (candidate !== resolved) {
-    if (tryGit(repoRoot, ["cat-file", "-e", `${candidate}^{commit}`]) === null) {
-      return notReady(`reviewed commit ${short(candidate)} (${runId}) is not in this clone; fetch the history that holds it (a shallow CI checkout needs the full history, e.g. fetch-depth: 0)`);
-    }
-    if (tryGit(repoRoot, ["merge-base", "--is-ancestor", candidate, resolved]) === null) {
-      return notReady(`${short(resolved)} does not contain reviewed commit ${short(candidate)} (${runId}); ${review}`);
-    }
-    const outside = pathsTouched(repoRoot, candidate, resolved).filter((path) => !path.startsWith(`${folder}/`));
-    if (outside.length > 0) {
-      return notReady(`the commits after reviewed commit ${short(candidate)} (${runId}) up to ${short(resolved)} change ${outside.length} file(s) outside ${folder}/, e.g. ${shown(outside[0])}; ${review}`);
-    }
-  }
-  const planDigest = record.planDigest;
-  if (typeof planDigest !== "string" || !planDigest.startsWith("sha256:")) {
-    return notReady(`run record ${runId} of ${workId} at ${short(source)} has no work.md digest; ${review}`);
-  }
-  for (const [commit, text] of [[source, description], [resolved, resolvedDescription]]) {
-    if (text === null || !descriptionDigests(text).includes(planDigest)) {
-      return notReady(`work.md at ${short(commit)} is not the one reviewed in ${runId}; accept it again and ${review}`);
-    }
-  }
-  const accepted = decisions
-    .filter((row) => row.transition === "accept-work" && row.decision === "approved")
-    .at(-1);
-  if (!accepted || !descriptionDigests(description).includes(accepted.subject?.digest)) {
-    return notReady(`work.md at ${short(source)} has no matching acceptance in ${folder}/decisions.jsonl; accept it and commit the records`);
-  }
-  const checks = record.deliveryChecks ?? {};
-  const evidence = Array.isArray(record.evidence) ? record.evidence : [];
-  const verify = [...evidence]
-    .reverse()
-    .find(
-      (item) =>
-        item.kind === "command" &&
-        item.status === "passed" &&
-        (GRADES[item.grade] ?? -1) >= GRADES.L2 &&
-        item.subject === candidate &&
-        /(?:^|\/)verify-[0-9]+\.log$/.test(item.ref ?? ""),
-    );
-  if (!verify) {
-    return notReady(`run record ${runId} of ${workId} at ${short(source)} has no passed L2+ verify evidence for ${short(candidate)}; ${review}`);
-  }
-  if (checks.requireScreenshot === true) {
-    const shots = evidence.filter(
-      (item) =>
-        item.kind === "screenshot" &&
-        item.status === "passed" &&
-        item.source === verify.ref &&
-        item.subject === candidate,
-    );
-    if (shots.length === 0) {
-      return notReady(`run record ${runId} of ${workId} at ${short(source)} has no screenshot evidence for ${short(candidate)}; ${review}`);
-    }
-  }
-  const maxSeverity = checks.maxSeverity ?? "P2";
-  if (SEVERITY[maxSeverity] === undefined) {
-    return notReady(`run record ${runId} of ${workId} at ${short(source)} has unknown maxSeverity ${JSON.stringify(maxSeverity)}`);
-  }
-  const findingsText = tryGit(repoRoot, ["show", `${source}:${folder}/review-findings.jsonl`]);
-  const { rows: findingRows, badLine: badFindingLine } = parseJsonlRows(findingsText);
-  if (badFindingLine !== null) {
-    return notReady(`line ${badFindingLine} of ${folder}/review-findings.jsonl at ${short(source)} is not a JSON record; restore it from Git history before going on`);
-  }
-  const adjudications = latestAdjudications(findingRows);
-  if (record.workflow === VERIFY_ONLY_NAME) {
-    const open = new Set(
-      findingRows
-        .filter((row) => {
-          if (row.kind !== "finding" || (SEVERITY[row.severity] ?? 0) >= SEVERITY[maxSeverity]) return false;
-          const verdict = adjudications.get(row.fingerprint);
-          if (verdict) return verdict.action !== "dismiss";
-          return !isPreExisting(row);
-        })
-        .map((row) => row.fingerprint),
-    );
-    if (open.size > 0) {
-      return notReady(`${runId} is verify-only and ${open.size} finding(s) of ${workId} more severe than ${maxSeverity} are not dismissed; dismiss them and commit ${folder}/review-findings.jsonl`);
-    }
-  } else {
-    const reviews = evidence.filter((item) => item.kind === "review" && item.subject === candidate);
-    if (reviews.length === 0) {
-      return notReady(`run record ${runId} of ${workId} at ${short(source)} has no review evidence for ${short(candidate)}; ${review}`);
-    }
-    const blocking = reviews
-      .flatMap((item) =>
-        (item.findings ?? []).filter((finding) => {
-          const fp = fingerprintFinding(finding);
-          const verdict = adjudications.get(fp);
-          if (verdict) return verdict.action !== "dismiss";
-          if (isPreExisting(finding)) return false;
-          return !(item.suppressedFingerprints ?? []).includes(fp);
-        }),
-      )
-      .filter((finding) => (SEVERITY[finding.severity] ?? 0) < SEVERITY[maxSeverity]);
-    if (blocking.length > 0) {
-      return notReady(`${runId} has ${blocking.length} undismissed finding(s) more severe than ${maxSeverity}; fix in a new commit and ${review}, or dismiss and commit ${folder}/review-findings.jsonl`);
-    }
-  }
+  const verified = verifyRunEvidence({
+    repoRoot,
+    workId,
+    folder,
+    source,
+    resolved,
+    description,
+    resolvedDescription,
+    decisions,
+    review,
+    runId,
+    record,
+    notReady,
+  });
+  if (!verified.ok) return verified;
   const reviewed = record.workflow === VERIFY_ONLY_NAME ? "verified, not reviewed" : "reviewed";
   return {
     ready: true,
     head: resolved,
-    candidate,
+    candidate: verified.candidate,
     run: runId,
     approval: "pr",
-    reason: `${workId} reviewed ${short(candidate)} (${runId}, ${reviewed}, approval on PR); records committed at ${short(source)}`,
+    reason: `${workId} reviewed ${short(verified.candidate)} (${runId}, ${reviewed}, approval on PR); records committed at ${short(source)}`,
   };
 }
 
-// Discovers works under delivery/work/<ID>/ touched between `base` and `head`
-// that carry a work.md at `head`. Used by CI when a PR does not name --work.
+// Discovers every work under delivery/work/<ID>/ touched between `base` and
+// `head`, including works whose work.md was omitted or deleted so CI fails
+// closed instead of skipping them under `--allow-no-work`.
 export function discoverChangedWorks(repoRoot, { base, head = "HEAD" } = {}) {
   const baseCommit = resolveCommit(repoRoot, base);
   const headCommit = resolveCommit(repoRoot, head);
@@ -332,9 +437,7 @@ export function discoverChangedWorks(repoRoot, { base, head = "HEAD" } = {}) {
     if (!match) continue;
     const id = match[1];
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) || id.includes("..")) continue;
-    if (tryGit(repoRoot, ["cat-file", "-e", `${headCommit}:delivery/work/${id}/work.md`]) !== null) {
-      ids.add(id);
-    }
+    ids.add(id);
   }
   return { base: baseCommit, head: headCommit, works: [...ids].sort() };
 }
@@ -428,21 +531,38 @@ export function workReadiness(
   }
 
   if (allowReviewed) {
-    const { records, badPath } = committedRunRecords(repoRoot, source, workId);
-    if (badPath !== null) {
-      return notReady(`${badPath} at ${short(source)} is not a valid JSON record; restore it from Git history before going on`);
+    const { records, badReason } = committedRunRecords(repoRoot, source, workId);
+    if (badReason !== null) {
+      return notReady(badReason);
     }
     const active = records.filter((item) => item.record.pass === true && item.record.terminal?.status !== "SUPERSEDED");
     const latestRun = active.at(-1);
-    // If a newer PR-mode run supersedes an older local approval (or there is
-    // no local approval), verify the latest run record directly. If the latest
-    // run itself has a local approval, fall through to the local-approval check
-    // so the approval line names the approver.
     const locallyApprovedLatest =
       latest &&
       latest.decision === "approved" &&
-      (!latestRun || latestRun.run === latest.run);
-    if (!locallyApprovedLatest) {
+      latestRun &&
+      latestRun.run === latest.run;
+    if (locallyApprovedLatest) {
+      // Even when a local merge approval exists on the latest run, re-verify
+      // its evidence and latest committed finding adjudications (e.g. a P1
+      // re-opened via `accept` after approval still blocks `--reviewed`).
+      const verified = verifyRunEvidence({
+        repoRoot,
+        workId,
+        folder,
+        source,
+        resolved,
+        description,
+        resolvedDescription,
+        decisions: rows,
+        review,
+        runId: latestRun.run,
+        record: latestRun.record,
+        planDigestFallback: latest.subject?.planDigest ?? null,
+        notReady,
+      });
+      if (!verified.ok) return verified;
+    } else {
       // If there is a newer rejection in decisions.jsonl with no newer run,
       // preserve the explicit rejected message.
       if (latest && latest.decision !== "approved" && (!latestRun || latestRun.run === latest.run)) {

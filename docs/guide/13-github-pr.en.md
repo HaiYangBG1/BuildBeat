@@ -26,7 +26,7 @@ What changes in `pr` mode:
 
 When the Issue already holds the requirement and acceptance checklist, do not duplicate it verbatim into `work.md`. Keep only the execution context AI sessions lose across switches:
 
-- **Why now**: link the Issue with `- ref: <Issue URL>` or `- ref: owner/repo#N` (`buildbeat status --repo . --ref #N` matches full URLs, `owner/repo#N`, and `#N`).
+- **Why now**: link the Issue with `- ref: <Issue URL>` or `- ref: owner/repo#N` (`buildbeat status --repo . --ref '#N'` matches full URLs, `owner/repo#N`, and `#N`; quote `#` in the shell so it is not read as a comment).
 - **Facts checked**: date, commit hash, and `path:start-end` code pointers so stale facts are caught on handoff.
 - **Scope & decisions before starting**: `In` / `Out`, visible names, and technical trade-offs.
 - **Acceptance & stop conditions**: machine checks and items that require human confirmation.

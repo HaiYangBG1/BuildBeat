@@ -145,14 +145,20 @@ export function parseExternalRef(raw) {
   const text = String(raw ?? "").trim();
   if (!text || /\s/.test(text)) return null;
   const digits = (value) => value.replace(/^0+(?=\d)/, "");
-  const url = /^https?:\/\/[^/]+\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+?)(?:\/-)?\/(issues|pull|merge_requests)\/(\d+)(?:\/?(?:[#?].*)?)?$/i.exec(text);
+  const url = /^https?:\/\/([^/]+)\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+?)(?:\/-)?\/(issues|pull|merge_requests)\/(\d+)(?:\/?(?:[#?].*)?)?$/i.exec(text);
   if (url) {
-    const kind = url[2].toLowerCase() === "issues" ? "issue" : url[2].toLowerCase() === "pull" ? "pr" : "mr";
-    return { repo: url[1].toLowerCase(), kind, number: digits(url[3]) };
+    const kind = url[3].toLowerCase() === "issues" ? "issue" : url[3].toLowerCase() === "pull" ? "pr" : "mr";
+    return {
+      host: url[1].toLowerCase(),
+      repo: url[2].toLowerCase(),
+      kind,
+      number: digits(url[4]),
+    };
   }
   const qualified = /^([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+)([#!])(\d+)$/.exec(text);
   if (qualified) {
     return {
+      host: null,
       repo: qualified[1].toLowerCase(),
       kind: qualified[2] === "!" ? "mr" : "hash",
       number: digits(qualified[3]),
@@ -161,6 +167,7 @@ export function parseExternalRef(raw) {
   const bare = /^([#!])(\d+)$/.exec(text);
   if (bare) {
     return {
+      host: null,
       repo: null,
       kind: bare[1] === "!" ? "mr" : "hash",
       number: digits(bare[2]),
@@ -186,6 +193,9 @@ export function refMatches(recorded, wanted) {
   if (!parsedRecorded || !parsedWanted) return false;
   if (parsedRecorded.number !== parsedWanted.number) return false;
   if (!kindsCompatible(parsedRecorded.kind, parsedWanted.kind)) return false;
+  if (parsedRecorded.host !== null && parsedWanted.host !== null && parsedRecorded.host !== parsedWanted.host) {
+    return false;
+  }
   if (parsedWanted.repo !== null) {
     return parsedRecorded.repo === parsedWanted.repo;
   }

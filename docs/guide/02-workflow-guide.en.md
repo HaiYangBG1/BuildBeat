@@ -14,7 +14,7 @@ The runtime does not write code, retry or repair. A round ends in one of three w
 
 - `FAILED`: the verification failed, the commit changed a directory outside `allowedPaths`, or after the verification the checkout was not clean or HEAD had moved. This is a problem with the commit; fix it and send again.
 - `CANCELLED`: a timeout, a crash, exit 75, a reviewer that handed in no report or an unreadable one, or a reviewer that changed files. This is a problem with a tool, not a verdict on the commit; send again when the environment is back.
-- Waiting for the human decision: the verification passed and the review is done (or, with no reviewer configured, only verified). An approval is refused while a P0 or P1 finding is undecided.
+- Waiting for the human decision (or PR-ready): verification passed and the review is done (or, with no reviewer configured, only verified). While a P0 or P1 finding is undecided, local approval is refused and `approval: pr` also stops in `WAITING_HUMAN`; under `approval: pr` with every check passing, the run finishes `SUCCEEDED` (`approvals: []`) and writes `run-record.json` for the PR.
 
 Fix in a new commit and send it for review; an earlier round of the same work that is still waiting for a decision is recorded as `SUPERSEDED` automatically. A round whose review process was killed is recorded as `CANCELLED` by the next review. One repository runs one review round at a time.
 

@@ -26,7 +26,7 @@ approval: pr
 
 需求目标和验收标准已经在 GitHub Issue 里写清时，不要把全文抄一遍进 `work.md`（避免双真源漂移）。`work.md` 只需要保留 AI 执行期最容易丢失的上下文：
 
-- **起因**：用 `- ref:` 写明完整 Issue 链接或 `owner/repo#编号`（`buildbeat status --repo . --ref #编号` 支持按 URL、`owner/repo#编号`、`#编号` 互查）。
+- **起因**：用 `- ref:` 写明完整 Issue 链接或 `owner/repo#编号`（`buildbeat status --repo . --ref '#编号'` 支持按 URL、`owner/repo#编号`、`#编号` 互查；在 Shell 里用引号包住 `#`，避免被当成注释）。
 - **已核实的现状**：带核实日期、提交号与代码行范围（`path:start-end`），方便换会话时检测过期。
 - **范围与开工前待拍板**：明确 `In` / `Out`、可见命名与技术取舍。
 - **验收与停止条件**：机器验证命令和只有人能确认的条目。

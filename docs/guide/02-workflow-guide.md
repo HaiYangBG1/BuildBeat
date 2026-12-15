@@ -14,7 +14,7 @@
 
 - `FAILED`：验证没过，提交改了 `allowedPaths` 之外的目录，或验证后检出不干净、HEAD 被挪动。这是提交的问题，修好再送。
 - `CANCELLED`：超时、崩溃、exit 75、审查者没交报告或报告读不懂、审查者动了文件。这是工具的问题，不是对提交的判定，环境好了再送。
-- 等人决定：验证过了、审完了（或者没配审查者、只验证了）。还有没裁决的 P0、P1 时批准会被拒。
+- 等人决定（或 PR 就绪）：验证过了、审完了（或者没配审查者、只验证了）。还有没裁决的 P0、P1 时，本地批准会被拒，PR 模式也会停在 `WAITING_HUMAN`；配置了 `approval: pr` 且全部检查通过时，运行直接结束为 `SUCCEEDED`（`approvals: []`）并写好 `run-record.json` 供 PR 携带。
 
 修在新提交里再送审；同一项工作还在等决定的旧一轮自动记为 `SUPERSEDED`。审查进程被杀掉的那一轮，由下一次送审记为 `CANCELLED`。一个仓库同一时间只跑一轮审查，同一仓库的几个 git worktree 也算一个仓库：另一个 worktree 里已有一轮在跑时，送审马上报 `another review is running in this repository` 并说明是哪个进程，稍后再送。
 

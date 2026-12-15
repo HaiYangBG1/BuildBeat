@@ -5,9 +5,10 @@
 // normalized issue/PR references with `status --ref`.
 
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { deflateSync } from "node:zlib";
 
 import { loadReviewConfig, RunConfigError } from "../src/cli/review-config.js";
 import { fingerprintFinding } from "../src/runtime/findings.js";
@@ -18,6 +19,37 @@ import { tempDir } from "./support/tmp.js";
 const WORK = "WORK-A";
 const PR_CONFIG = `${PROJECT_CONFIG}approval: pr\n`;
 const VERIFY_ONLY_PR_CONFIG = `${yaml(PROJECT_CONFIG.trimEnd().split("\n").slice(0, 6))}approval: pr\n`;
+
+function minimalPng() {
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const byte of bytes) {
+      c ^= byte;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, "latin1");
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const idat = deflateSync(Buffer.from([0, 255, 0, 0]));
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", idat),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 test("approval config defaults to local, accepts pr, and rejects invalid values", () => {
   const { root } = fixture({ prefix: "bb-pr-cfg-" });
@@ -40,7 +72,7 @@ test("approval config defaults to local, accepts pr, and rejects invalid values"
   );
 });
 
-test("approval: pr completes clean reviews with approvals: [], allows pre-merge closeout, and passes check --ready", () => {
+test("approval: pr completes clean reviews with approvals: [], stays MERGE_READY on feature branch, allows pre-merge closeout, and passes check --ready", () => {
   const { root } = fixture({ prefix: "bb-pr-clean-", projectConfig: PR_CONFIG });
   git(root, ["switch", "-q", "-c", "feat/issue-42-export"]);
   const candidate = commit(root, "add the feature\n\nWork: WORK-A", { "src/feature.txt": "hello\n" });
@@ -50,14 +82,19 @@ test("approval: pr completes clean reviews with approvals: [], allows pre-merge 
   assert.match(rev.out, /terminal: SUCCEEDED \(verified and reviewed; merge approval happens on the pull request\)/);
   assert.match(rev.out, /next: commit the records of WORK-A, run buildbeat check/);
 
+  // Before merging into main, status on the feature branch stays MERGE_READY (not MERGED).
+  const beforeMerge = statusRow(root, WORK, ["--work", WORK]);
+  assert.equal(beforeMerge.stage, "MERGE_READY");
+  assert.equal(beforeMerge.merged, false);
+  assert.match(beforeMerge.next, /reviewed \w{7} \(approval on PR\) is not on main; open or merge the pull request/);
+  assert.match(cli(["status", "--repo", root, "--work", WORK, "--pr-body"]).out, /\*\*Work\*\*: `WORK-A` \(`MERGE_READY`\)/);
+
   // No local merge approval row is written; run-record carries planDigest and empty approvals.
   const decisions = jsonl(root, WORK, "decisions.jsonl");
   assert.deepEqual(decisions.map((row) => row.transition), ["accept-work"]);
   const rec = record(root, WORK, "RUN-A-01");
   assert.equal(rec.terminal.status, "SUCCEEDED");
   assert.deepEqual(rec.approvals, []);
-  const settledStatus = cli(["status", "--repo", root, "--work", WORK]).out;
-  assert.doesNotMatch(settledStatus, /waiting enter-wait-merge/);
   assert.deepEqual(rec.decisions, []);
   assert.equal(rec.deliveryChecks.approval, "pr");
   assert.match(rec.planDigest, /^sha256:[0-9a-f]{64}$/);
@@ -88,7 +125,7 @@ test("approval: pr completes clean reviews with approvals: [], allows pre-merge 
   assert.match(ready.out, /change 1 file\(s\) outside delivery\/work\/WORK-A\/, e\.g\. src\/extra\.txt/);
 });
 
-test("approval: pr blocks on P0/P1 findings and settles once dismissed by a person", () => {
+test("approval: pr blocks on P0/P1 findings, clears pendingHuman when dismissed, and catches reopened or uncommitted findings in CI", () => {
   const { root } = fixture({ prefix: "bb-pr-block-", projectConfig: PR_CONFIG });
   const p1a = { severity: "P1", summary: "missing error check" };
   const p1b = { severity: "P1", summary: "leaked handle" };
@@ -116,7 +153,7 @@ test("approval: pr blocks on P0/P1 findings and settles once dismissed by a pers
   assert.equal(JSON.parse(firstDismiss.out).settledRun, undefined);
   assert.equal(existsSync(join(root, "delivery", "work", WORK, "runs", "RUN-A-01", "run-record.json")), false);
 
-  // Dismissing the second blocking finding settles the waiting PR run.
+  // Dismissing the second blocking finding settles the waiting PR run and clears pendingHuman.
   const secondDismiss = decide(root, WORK, [
     "--action", "dismiss", "--fingerprint", fingerprintFinding(p1b), "--note", "closed on exit",
   ]);
@@ -125,6 +162,8 @@ test("approval: pr blocks on P0/P1 findings and settles once dismissed by a pers
   const rec = record(root, WORK, "RUN-A-01");
   assert.equal(rec.terminal.status, "SUCCEEDED");
   assert.deepEqual(rec.approvals, []);
+  const runJson = JSON.parse(cli(["status", "--repo", root, "--run", "RUN-A-01", "--json"]).out);
+  assert.equal(runJson.state.pendingHuman, null);
   const settledStatus = cli(["status", "--repo", root, "--work", WORK]).out;
   assert.doesNotMatch(settledStatus, /waiting enter-wait-merge/);
 
@@ -144,6 +183,127 @@ test("approval: pr blocks on P0/P1 findings and settles once dismissed by a pers
   assert.match(ready.out, /RUN-A-01 has 1 undismissed finding\(s\) more severe than P2/);
 });
 
+test("check --ready in PR mode verifies screenshots, acceptance, evidence schema, committed adjudications, and newer findings", () => {
+  // 1. UI project with requireScreenshot: true passes with real PNG and fails if screenshot evidence is stripped.
+  const pngPath = join(tempDir("bb-pr-png-"), "screen.png");
+  writeFileSync(pngPath, minimalPng());
+  const uiConfig = yaml([
+    "requireScreenshot: true",
+    "approval: pr",
+    "workers:",
+    "  verifier:",
+    "    command: bash",
+    "    args:",
+    "      - -lc",
+    `      - test -f src/feature.txt && cp "${pngPath}" "$BUILDBEAT_SCREENSHOT_DIR/view.png"`,
+    "  reviewer:",
+    "    command: sh",
+    "    args:",
+    "      - tools/reviewer.sh",
+  ]);
+  const { root } = fixture({ prefix: "bb-pr-ui-", projectConfig: uiConfig });
+  commit(root, "add ui feature\n\nWork: WORK-A", { "src/feature.txt": "ui\n" });
+  assert.equal(review(root).status, 0);
+  commit(root, "commit ui review records");
+  let ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 0, ready.all);
+
+  // Tamper: strip screenshot evidence from run-record.json -> refused.
+  const recPath = join(root, "delivery", "work", WORK, "runs", "RUN-A-01", "run-record.json");
+  const originalRec = JSON.parse(readFileSync(recPath, "utf8"));
+  const noShots = { ...originalRec, evidence: originalRec.evidence.filter((e) => e.kind !== "screenshot") };
+  writeFileSync(recPath, `${JSON.stringify(noShots, null, 2)}\n`);
+  commit(root, "strip screenshot evidence");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /has no screenshot evidence/);
+
+  // Tamper: strip verify evidence -> refused.
+  const noVerify = { ...originalRec, evidence: originalRec.evidence.filter((e) => e.kind !== "command") };
+  writeFileSync(recPath, `${JSON.stringify(noVerify, null, 2)}\n`);
+  commit(root, "strip verify evidence");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /has no passed L2\+ verify evidence/);
+
+  // Tamper: malformed review evidence (missing digest / findings array) -> refused.
+  const badReview = {
+    ...originalRec,
+    evidence: originalRec.evidence.map((e) => (e.kind === "review" ? { kind: "review", subject: e.subject } : e)),
+  };
+  writeFileSync(recPath, `${JSON.stringify(badReview, null, 2)}\n`);
+  commit(root, "malform review evidence");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /has no valid review evidence/);
+
+  // Tamper: wrong work/run binding in run-record.json -> refused.
+  const wrongWork = { ...originalRec, work: "WORK-OTHER" };
+  writeFileSync(recPath, `${JSON.stringify(wrongWork, null, 2)}\n`);
+  commit(root, "misbind run record");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /belongs to WORK-OTHER\/RUN-A-01, not WORK-A\/RUN-A-01/);
+
+  // Restore valid record; tamper suppressedFingerprints without committed dismiss -> refused!
+  const p1 = { severity: "P1", summary: "suppressed without committed ruling" };
+  const fp = fingerprintFinding(p1);
+  const fakeSuppressed = {
+    ...originalRec,
+    evidence: originalRec.evidence.map((e) =>
+      e.kind === "review" ? { ...e, findings: [p1], suppressedFingerprints: [fp] } : e,
+    ),
+  };
+  writeFileSync(recPath, `${JSON.stringify(fakeSuppressed, null, 2)}\n`);
+  commit(root, "suppressed without review-findings dismissal");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /has 1 undismissed finding\(s\) more severe than P2/);
+
+  // Restore clean record; a newer run (RUN-A-02) records a P1 in review-findings.jsonl (e.g. stopped WAITING_HUMAN, pushed to clean CI) -> refused!
+  writeFileSync(recPath, `${JSON.stringify(originalRec, null, 2)}\n`);
+  const newerFp = fingerprintFinding({ severity: "P1", summary: "found in round 2" });
+  write(
+    root,
+    `delivery/work/${WORK}/review-findings.jsonl`,
+    `${JSON.stringify({ ts: "2099-01-01T00:00:00.000Z", kind: "finding", run: "RUN-A-02", severity: "P1", summary: "found in round 2", fingerprint: newerFp })}\n`,
+  );
+  commit(root, "commit newer round finding without run-record");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /newer review RUN-A-02 recorded 1 undismissed finding\(s\)/);
+
+  // Restore findings; drop accept-work from decisions.jsonl -> refused!
+  write(root, `delivery/work/${WORK}/review-findings.jsonl`, "");
+  write(root, `delivery/work/${WORK}/decisions.jsonl`, "");
+  commit(root, "remove accept-work");
+  ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 1);
+  assert.match(ready.out, /has no matching acceptance in delivery\/work\/WORK-A\/decisions\.jsonl/);
+});
+
+test("check --ready --reviewed catches a P1 re-accepted after local merge approval", () => {
+  const { root } = fixture({ prefix: "bb-pr-reopen-local-", projectConfig: PROJECT_CONFIG });
+  const p1 = { severity: "P1", summary: "race on cache" };
+  const fp = fingerprintFinding(p1);
+  const sha = commit(root, "add feature\n\nWork: WORK-A", {
+    "src/feature.txt": "hello\n",
+    "findings.json": JSON.stringify({ findings: [p1] }),
+  });
+  assert.equal(review(root).status, 0);
+  assert.equal(decide(root, WORK, ["--action", "dismiss", "--fingerprint", fp, "--note", "ok"]).status, 0);
+  assert.equal(decide(root, WORK, ["--action", "approve", "--candidate", sha]).status, 0);
+  commit(root, "commit approval and dismissal");
+  assert.equal(cli(["check", "--repo", root, "--work", WORK, "--ready", "--reviewed"]).status, 0);
+
+  // Re-open the P1 with accept -> --reviewed must block instead of bypassing via local approval!
+  assert.equal(decide(root, WORK, ["--action", "accept", "--fingerprint", fp, "--note", "real bug"]).status, 0);
+  commit(root, "reopen finding");
+  const blocked = cli(["check", "--repo", root, "--work", WORK, "--ready", "--reviewed"]);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.out, /RUN-A-01 has 1 undismissed finding\(s\) more severe than P2/);
+});
+
 test("approval: pr refuses to settle on dismissal if work.md changed since review", () => {
   const { root } = fixture({ prefix: "bb-pr-stale-", projectConfig: PR_CONFIG });
   const p1 = { severity: "P1", summary: "needs check" };
@@ -161,7 +321,7 @@ test("approval: pr refuses to settle on dismissal if work.md changed since revie
   assert.equal(existsSync(join(root, "delivery", "work", WORK, "runs", "RUN-A-01", "run-record.json")), false);
 });
 
-test("check --ready --base reads trusted approval mode from base and discovers changed works", () => {
+test("check --ready --base reads trusted approval mode from base, discovers changed works, and fails closed on deleted/missing work.md", () => {
   const { root } = fixture({ prefix: "bb-pr-base-", projectConfig: PROJECT_CONFIG });
   const mainTip = git(root, ["rev-parse", "HEAD"]);
 
@@ -195,6 +355,19 @@ test("check --ready --base reads trusted approval mode from base and discovers c
   const noWorkAllow = cli(["check", "--repo", root, "--ready", "--base", prMain, "--allow-no-work"]);
   assert.equal(noWorkAllow.status, 0, noWorkAllow.all);
   assert.match(noWorkAllow.out, /^ready: no work changed between/);
+
+  // Branch that deletes an existing work's work.md or commits records without work.md MUST NOT pass under --allow-no-work!
+  git(root, ["switch", "-q", "-c", "delete-work-md", prMain]);
+  commit(root, "delete work.md", { [`delivery/work/${WORK}/work.md`]: null });
+  const deletedBlocked = cli(["check", "--repo", root, "--ready", "--base", prMain, "--allow-no-work"]);
+  assert.equal(deletedBlocked.status, 1);
+  assert.match(deletedBlocked.out, /has no delivery\/work\/WORK-A\/work\.md/);
+
+  git(root, ["switch", "-q", "-c", "orphan-records", prMain]);
+  commit(root, "records without work.md", { "delivery/work/WORK-ORPHAN/notes.md": "notes\n" });
+  const orphanBlocked = cli(["check", "--repo", root, "--ready", "--base", prMain, "--allow-no-work"]);
+  assert.equal(orphanBlocked.status, 1);
+  assert.match(orphanBlocked.out, /has no delivery\/work\/WORK-ORPHAN\/work\.md/);
 
   // Branch with one reviewed work passes; when a second unreviewed work is on
   // the branch too, WORK-B reports ready while WORK-C fails the overall check.
@@ -257,28 +430,28 @@ test("verify-only in approval: pr labels verified, not reviewed and blocks on un
   assert.match(blocked.out, /verify-only and 1 finding\(s\) of WORK-A more severe than P2 are not dismissed/);
 });
 
-test("status --work --pr-body renders pure-local Markdown with evidence, rulings, close-out, and human checks", () => {
+test("status --work --pr-body renders evidence, maxReviewSeverity P3, Chinese human checks, result refs, deduplicated rulings, and redacts host paths", () => {
   const { root } = fixture({ prefix: "bb-pr-body-", projectConfig: PR_CONFIG, accept: false });
   write(root, `delivery/work/${WORK}/work.md`, [
     "# Export CSV safely",
     "",
-    "## Goal",
-    "Quote fields that contain commas when exporting.",
+    "## 目标",
+    `Quote commas in /Users/alice/secret-project/export.js and ${root}/src/feature.txt.`,
     "",
-    "## Why now",
+    "## 起因",
     "- ref: https://github.com/example/ledger/issues/42",
     "- follows: WORK-BASE",
     "",
-    "## Acceptance",
-    "Checked by machine: npm test passes.",
-    "Confirmed by a person:",
-    "- Open the exported file in Excel and check column alignment.",
+    "## 验收",
+    "机器检查：npm test 全部通过。",
+    "由人确认：",
+    "- 用 Excel 打开导出文件核对列对齐。",
     "",
   ].join("\n"));
   commit(root, "describe WORK-A with refs and acceptance");
   assert.equal(cli(["accept", "--repo", root, "--work", WORK, "--by", "owner", "--as", "human"]).status, 0);
 
-  const p1 = { severity: "P1", summary: "quote newlines too", file: "src/feature.txt", line: 1 };
+  const p1 = { severity: "P1", summary: `quote newlines in /Users/alice/secret-project/a.js`, file: `${root}/src/feature.txt`, line: 1 };
   const p2 = { severity: "P2", summary: "clarify variable name" };
   const sha = commit(root, "add export\n\nWork: WORK-A", {
     "src/feature.txt": "hello\n",
@@ -286,49 +459,101 @@ test("status --work --pr-body renders pure-local Markdown with evidence, rulings
   });
   assert.equal(review(root).status, 0);
   assert.equal(
-    decide(root, WORK, ["--action", "dismiss", "--fingerprint", fingerprintFinding(p1), "--note", "single-line values only"]).status,
+    decide(root, WORK, ["--action", "dismiss", "--fingerprint", fingerprintFinding(p1), "--note", "checked at /tmp/out.csv"]).status,
     0,
   );
-  write(root, `delivery/work/${WORK}/result.md`, "# WORK-A result\n\nExport quotes commas cleanly.\n\n## Written into the project\n- none\n");
+  // Simulate a reRaised row for the same dismissed fingerprint — must not duplicate in Adjudicated!
+  appendFileSync(
+    join(root, "delivery", "work", WORK, "review-findings.jsonl"),
+    `${JSON.stringify({ ts: "2026-12-15T01:00:00Z", kind: "finding", run: "RUN-A-02", severity: "P1", summary: p1.summary, fingerprint: fingerprintFinding(p1), reRaised: true })}\n`,
+  );
+  write(
+    root,
+    `delivery/work/${WORK}/result.md`,
+    "# WORK-A result\n\nExport quotes commas cleanly.\n\n- ref: example/ledger#99\n- related: WORK-FOLLOW\n\n## Written into the project\n- none\n",
+  );
   assert.equal(decide(root, WORK, ["--action", "close"]).status, 0);
   commit(root, "commit records");
 
   const out = cli(["status", "--repo", root, "--work", WORK, "--pr-body"]);
   assert.equal(out.status, 0, out.all);
   assert.match(out.out, /## Summary\n\n\*\*WORK-A\*\*: Export CSV safely/);
-  assert.match(out.out, /Quote fields that contain commas/);
   assert.match(out.out, /- Ref: https:\/\/github\.com\/example\/ledger\/issues\/42/);
+  assert.match(out.out, /- Ref: example\/ledger#99/);
   assert.match(out.out, /- follows: `WORK-BASE`/);
+  assert.match(out.out, /- related: `WORK-FOLLOW`/);
   assert.match(out.out, new RegExp(`\`RUN-A-01\` — \`SUCCEEDED\` on \`${sha}\``));
   assert.match(out.out, /Verification\*\*: passed \(L2\)/);
   assert.match(out.out, /Approval\*\*: delegated to pull request review \(`approval: pr`\)/);
   assert.match(out.out, /Adjudicated \(1\)/);
-  assert.match(out.out, /single-line values only/);
   assert.match(out.out, /Non-blocking notes \(1\)/);
   assert.match(out.out, /## Close-out\n\nExport quotes commas cleanly\./);
-  assert.match(out.out, /## Human Confirmation\n\n- \[ \] Open the exported file in Excel/);
-  // Never leaks machine-local temp directory paths.
+  assert.match(out.out, /## Human Confirmation\n\n- \[ \] 用 Excel 打开导出文件核对列对齐。/);
+  // Never leaks machine-local paths.
   assert.equal(out.out.includes(root), false);
+  assert.equal(out.out.includes("/Users/alice"), false);
+  assert.equal(out.out.includes("/tmp/out.csv"), false);
 
-  // Flag conflicts rejected cleanly.
+  // maxReviewSeverity: P3 treats open P2 as blocking, not Non-blocking notes!
+  const p3Config = `${PR_CONFIG}maxReviewSeverity: P3\n`;
+  const { root: p3Root } = fixture({ prefix: "bb-pr-p3-", projectConfig: p3Config });
+  commit(p3Root, "add feature\n\nWork: WORK-A", {
+    "src/feature.txt": "hello\n",
+    "findings.json": JSON.stringify({ findings: [{ severity: "P2", summary: "missing validation" }] }),
+  });
+  assert.equal(review(p3Root).status, 0);
+  const p3Body = cli(["status", "--repo", p3Root, "--work", WORK, "--pr-body"]).out;
+  assert.match(p3Body, /blocked by 1 finding\(s\) above `P3`/);
+  assert.match(p3Body, /Open blocking \(1\)/);
+  assert.doesNotMatch(p3Body, /Non-blocking notes/);
+
+  // Failed verify in PR mode does not claim waiting for findings or verified!
+  const { root: failRoot } = fixture({ prefix: "bb-pr-fail-", projectConfig: VERIFY_ONLY_PR_CONFIG });
+  commit(failRoot, "missing feature\n\nWork: WORK-A", { "src/other.txt": "x\n" });
+  assert.equal(review(failRoot).status, 1);
+  const failBody = cli(["status", "--repo", failRoot, "--work", WORK, "--pr-body"]).out;
+  assert.match(failBody, /verification did not pass/);
+  assert.match(failBody, /verification or scope check failed/);
+
+  // Flag conflicts rejected cleanly (including --metrics --pr-body).
   assert.equal(cli(["status", "--repo", root, "--pr-body"]).status, 1);
   assert.equal(cli(["status", "--repo", root, "--work", WORK, "--pr-body", "--json"]).status, 1);
+  assert.equal(cli(["status", "--repo", root, "--work", WORK, "--pr-body", "--metrics"]).status, 1);
 });
 
-test("status --ref matches normalized GitHub/GitLab issue and PR references without cross-repo collisions", () => {
-  assert.deepEqual(parseExternalRef("https://github.com/Acme/App/issues/12"), { repo: "acme/app", kind: "issue", number: "12" });
-  assert.deepEqual(parseExternalRef("Acme/App#12"), { repo: "acme/app", kind: "hash", number: "12" });
-  assert.deepEqual(parseExternalRef("#012"), { repo: null, kind: "hash", number: "12" });
-  assert.deepEqual(parseExternalRef("https://gitlab.example.com/team/sub/app/-/merge_requests/7"), { repo: "team/sub/app", kind: "mr", number: "7" });
+test("status --ref matches normalized GitHub/GitLab issue and MR references without cross-repo or cross-host collisions", () => {
+  assert.deepEqual(parseExternalRef("https://github.com/Acme/App/issues/12"), {
+    host: "github.com", repo: "acme/app", kind: "issue", number: "12",
+  });
+  assert.deepEqual(parseExternalRef("Acme/App#12"), {
+    host: null, repo: "acme/app", kind: "hash", number: "12",
+  });
+  assert.deepEqual(parseExternalRef("#012"), {
+    host: null, repo: null, kind: "hash", number: "12",
+  });
+  assert.deepEqual(parseExternalRef("https://gitlab.example.com/team/sub/app/-/merge_requests/7"), {
+    host: "gitlab.example.com", repo: "team/sub/app", kind: "mr", number: "7",
+  });
+  assert.deepEqual(parseExternalRef("team/sub/app!7"), {
+    host: null, repo: "team/sub/app", kind: "mr", number: "7",
+  });
+  assert.deepEqual(parseExternalRef("!7"), {
+    host: null, repo: null, kind: "mr", number: "7",
+  });
   assert.equal(parseExternalRef("TASK-15"), null);
 
   assert.equal(refMatches("https://github.com/acme/app/issues/12", "acme/app#12"), true);
   assert.equal(refMatches("https://github.com/acme/app/issues/12", "#12"), true);
   assert.equal(refMatches("acme/app#12", "https://github.com/acme/app/issues/12"), true);
+  assert.equal(refMatches("https://github.com/acme/app/issues/12", "https://gitlab.example.com/acme/app/issues/12"), false);
   assert.equal(refMatches("https://github.com/acme/app/issues/12", "other/repo#12"), false);
   assert.equal(refMatches("https://github.com/acme/app/issues/12", "https://github.com/acme/app/pull/12"), false);
   assert.equal(refMatches("https://github.com/acme/app/issues/120", "#12"), false);
   assert.equal(refMatches("#12", "acme/app#12"), false);
+  assert.equal(refMatches("https://gitlab.example.com/team/sub/app/-/merge_requests/7", "team/sub/app!7"), true);
+  assert.equal(refMatches("https://gitlab.example.com/team/sub/app/-/merge_requests/7", "!7"), true);
+  assert.equal(refMatches("https://gitlab.example.com/team/sub/app/-/merge_requests/7", "other/app!7"), false);
+  assert.equal(refMatches("https://gitlab.example.com/team/sub/app/-/merge_requests/7", "#7"), false);
 
   const root = tempDir("bb-pr-ref-");
   git(root, ["init", "-q", "-b", "main"]);
@@ -337,27 +562,44 @@ test("status --ref matches normalized GitHub/GitLab issue and PR references with
   commit(root, "init");
   mkdirSync(join(root, "delivery", "work", "WORK-GH"), { recursive: true });
   writeFileSync(join(root, "delivery", "work", "WORK-GH", "work.md"), "# GH work\n\n- ref: https://github.com/acme/app/issues/42\n");
-  mkdirSync(join(root, "delivery", "work", "WORK-OTHER"), { recursive: true });
-  writeFileSync(join(root, "delivery", "work", "WORK-OTHER", "work.md"), "# Other work\n\n- ref: https://github.com/acme/other/issues/42\n");
+  mkdirSync(join(root, "delivery", "work", "WORK-GL-ISSUE"), { recursive: true });
+  writeFileSync(join(root, "delivery", "work", "WORK-GL-ISSUE", "work.md"), "# GL issue\n\n- ref: https://gitlab.example.com/acme/app/issues/42\n");
+  mkdirSync(join(root, "delivery", "work", "WORK-GL-MR"), { recursive: true });
+  writeFileSync(join(root, "delivery", "work", "WORK-GL-MR", "work.md"), "# GL MR\n\n- ref: https://gitlab.example.com/team/sub/app/-/merge_requests/7\n");
+  mkdirSync(join(root, "delivery", "work", "WORK-GL-OTHER"), { recursive: true });
+  writeFileSync(join(root, "delivery", "work", "WORK-GL-OTHER", "work.md"), "# GL other MR\n\n- ref: https://gitlab.example.com/team/other/app/-/merge_requests/7\n");
 
-  const byQualified = JSON.parse(cli(["status", "--repo", root, "--ref", "acme/app#42", "--json"]).out).works;
-  assert.deepEqual(byQualified.map((row) => row.work), ["WORK-GH"]);
-  const byBare = JSON.parse(cli(["status", "--repo", root, "--ref", "#42", "--json"]).out).works;
-  assert.deepEqual(byBare.map((row) => row.work).sort(), ["WORK-GH", "WORK-OTHER"]);
+  // Full URL lookup isolates GitHub from self-hosted GitLab with same owner/repo and issue number.
+  const ghOnly = JSON.parse(cli(["status", "--repo", root, "--ref", "https://github.com/acme/app/issues/42", "--json"]).out).works;
+  assert.deepEqual(ghOnly.map((row) => row.work), ["WORK-GH"]);
+  // Repo-qualified MR lookup (!7) isolates team/sub/app from team/other/app.
+  const mrQualified = JSON.parse(cli(["status", "--repo", root, "--ref", "team/sub/app!7", "--json"]).out).works;
+  assert.deepEqual(mrQualified.map((row) => row.work), ["WORK-GL-MR"]);
+  // Bare !7 finds both MR works without matching #42 issues.
+  const mrBare = JSON.parse(cli(["status", "--repo", root, "--ref", "!7", "--json"]).out).works;
+  assert.deepEqual(mrBare.map((row) => row.work).sort(), ["WORK-GL-MR", "WORK-GL-OTHER"]);
 });
 
-test("status on mainline shows approval on PR cleanly for unmerged PR-mode work", () => {
+test("status on mainline shows approval on PR cleanly for unmerged PR-mode work and transitions to MERGED once on mainline", () => {
   const { root } = fixture({ prefix: "bb-pr-status-", projectConfig: PR_CONFIG });
   git(root, ["switch", "-q", "-c", "feat/pr"]);
   commit(root, "add feature\n\nWork: WORK-A", { "src/feature.txt": "hello\n" });
   assert.equal(review(root).status, 0);
   commit(root, "commit records");
-  git(root, ["switch", "-q", "main"]);
 
+  // On the feature branch before merge -> MERGE_READY (not MERGED).
+  assert.equal(statusRow(root, WORK, ["--work", WORK]).stage, "MERGE_READY");
+
+  // On mainline before merge -> MERGE_READY with approval on PR tag.
+  git(root, ["switch", "-q", "main"]);
   const row = statusRow(root, WORK, ["--work", WORK]);
   assert.equal(row.stage, "MERGE_READY");
   assert.equal(row.latest.approval, "pr");
   assert.match(row.next, /reviewed \w{7} \(approval on PR\) is not on main; open or merge the pull request/);
   const text = cli(["status", "--repo", root, "--work", WORK]).out;
   assert.match(text, /\(approval on PR\)/);
+
+  // After merging the PR branch into main -> MERGED!
+  git(root, ["merge", "-q", "--no-ff", "--no-edit", "feat/pr"]);
+  assert.equal(statusRow(root, WORK, ["--work", WORK]).stage, "MERGED");
 });

@@ -5,7 +5,7 @@
 // `glab mr create`, or any other Git host. Reads local Git and BuildBeat
 // records only — zero network calls, zero platform tokens, zero local paths.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
@@ -21,11 +21,31 @@ import { computeOverview, readJsonl, runsFor } from "./overview.js";
 import { parseLinks } from "./threads.js";
 import { computeWorkCost } from "./work-cost.js";
 
+const SEVERITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const GOAL_HEADINGS = /^(?:goal|目标|目的)$/i;
 const ACCEPTANCE_HEADINGS = /^(?:acceptance|验收|验收标准)$/i;
-const HUMAN_ACCEPTANCE_LEAD = /^(?:confirmed by a person|human(?:-confirmed)?|只有人或线上能确认|人工确认|人或线上确认)\s*[:：]\s*(.*)$/i;
-const MACHINE_ACCEPTANCE_LEAD = /^(?:checked by machine|机器检查|机器可查)\s*[:：]/i;
+const HUMAN_ACCEPTANCE_LEAD =
+  /^(?:###\s+|[-*+]\s+)?(?:\*\*)?(?:confirmed by a person|human(?:-confirmed| confirmation| checks?)?|只有人或线上能确认|只有人能确认|由人或线上确认|由人确认|要人确认|人工确认|人或线上确认)(?:\*\*)?(?:\s*[:：]\s*(.*))?$/i;
+const MACHINE_ACCEPTANCE_LEAD =
+  /^(?:###\s+|[-*+]\s+)?(?:\*\*)?(?:checked by machine|machine(?:-checked)?|机器检查|机器可查|机器验收)(?:\*\*)?(?:\s*[:：]|$)/i;
 const MAX_NONBLOCKING = 10;
+
+// Strips repository root prefixes to relative paths and redacts machine-local
+// absolute filesystem paths without corrupting URLs or API routes.
+const HOST_ABS_PATH =
+  /(?<![A-Za-z0-9:/._-])(?:\/(?:Users|home|private\/var|private\/tmp|var\/folders|tmp|Volumes|root|mnt\/[a-z])\/[^\s`"')\]>,;]+|[A-Za-z]:\\[^\s`"')\]>,;]+)/g;
+
+function sanitizePaths(text, roots) {
+  let out = String(text ?? "");
+  for (const root of roots) {
+    if (!root) continue;
+    const normalized = root.replace(/\/+$/, "");
+    if (!normalized) continue;
+    out = out.split(`${normalized}/`).join("");
+    out = out.split(normalized).join(".");
+  }
+  return out.replace(HOST_ABS_PATH, "<local-path>");
+}
 
 // Extracts markdown sections keyed by level-2 heading text (outside fenced
 // code blocks and HTML comments, via textLines).
@@ -74,17 +94,22 @@ function humanChecksFrom(sections) {
       if (capturing && out.length > 0) capturing = false;
       continue;
     }
-    const human = HUMAN_ACCEPTANCE_LEAD.exec(trimmed);
-    if (human) {
-      capturing = true;
-      if (human[1].trim()) out.push(human[1].trim());
-      continue;
-    }
     if (MACHINE_ACCEPTANCE_LEAD.test(trimmed)) {
       capturing = false;
       continue;
     }
+    const human = HUMAN_ACCEPTANCE_LEAD.exec(trimmed);
+    if (human) {
+      capturing = true;
+      const tail = (human[1] ?? "").trim();
+      if (tail) out.push(tail);
+      continue;
+    }
     if (capturing) {
+      if (/^###\s+/.test(trimmed)) {
+        capturing = false;
+        continue;
+      }
       out.push(trimmed.replace(/^[-*+]\s+/, ""));
     }
   }
@@ -103,6 +128,7 @@ function latestRunDetails(repoRoot, workId, runs) {
       workflow: latest.workflow,
       approval: latest.approval,
       approved: latest.approved,
+      deliveryChecks: latest.state.run?.deliveryChecks ?? {},
       base: space.base ?? latest.state.run?.base ?? null,
       candidate: latest.candidate ?? space.candidate ?? null,
       evidence: latest.state.evidence ?? [],
@@ -117,6 +143,7 @@ function latestRunDetails(repoRoot, workId, runs) {
       workflow: latest.workflow,
       approval: latest.approval,
       approved: latest.approved,
+      deliveryChecks: {},
       base: null,
       candidate: latest.candidate ?? null,
       evidence: [],
@@ -136,6 +163,7 @@ function latestRunDetails(repoRoot, workId, runs) {
     workflow: latest.workflow,
     approval: latest.approval,
     approved: latest.approved,
+    deliveryChecks: record.deliveryChecks ?? {},
     base: space.base ?? null,
     candidate: latest.candidate ?? space.candidate ?? null,
     evidence: Array.isArray(record.evidence) ? record.evidence : [],
@@ -149,9 +177,27 @@ export function renderPrBody(repoRoot, workId) {
   if (!existsSync(workPath)) {
     throw new Error(`delivery/work/${workId}/work.md is missing`);
   }
+  const roots = [repoRoot];
+  try {
+    const real = realpathSync(repoRoot);
+    if (!roots.includes(real)) roots.push(real);
+  } catch {
+    // keep repoRoot alone
+  }
+  const clean = (value) => sanitizePaths(value, roots);
+
   const workText = readFileSync(workPath, "utf8");
+  const resultPath = join(workDir, "result.md");
+  const resultText = existsSync(resultPath) ? readFileSync(resultPath, "utf8") : null;
   const { title, sections } = parseSections(workText);
-  const { links, refs } = parseLinks(workText);
+  const workLinks = parseLinks(workText);
+  const resultLinks = resultText !== null ? parseLinks(resultText) : { links: [], refs: [] };
+  const refs = [...new Set([...workLinks.refs, ...resultLinks.refs])];
+  const links = [...workLinks.links, ...resultLinks.links].filter(
+    (link, index, all) =>
+      all.findIndex((item) => item.kind === link.kind && item.to === link.to) === index,
+  );
+
   const row = computeOverview(repoRoot, { work: workId })[0];
   const runs = runsFor(repoRoot, workId);
   const latest = latestRunDetails(repoRoot, workId, runs);
@@ -159,19 +205,47 @@ export function renderPrBody(repoRoot, workId) {
   const decisions = readJsonl(join(workDir, "decisions.jsonl"));
   const findingRows = readFindingsAccount(repoRoot, workId);
   const adjudications = latestAdjudications(findingRows);
+  const maxSeverity = latest?.deliveryChecks?.maxSeverity ?? "P2";
+  const severityLimit = SEVERITY[maxSeverity] ?? SEVERITY.P2;
+  const isBlockingSeverity = (severity) => (SEVERITY[severity] ?? 0) < severityLimit;
+
+  // Deduplicate finding rows by fingerprint so reRaised entries do not
+  // duplicate adjudicated rulings in the summary.
+  const uniqueFindings = [];
+  const seenFingerprints = new Set();
+  for (const item of [...(row?.findings ?? [])].reverse()) {
+    if (seenFingerprints.has(item.fingerprint)) continue;
+    seenFingerprints.add(item.fingerprint);
+    uniqueFindings.push(item);
+  }
+  uniqueFindings.reverse();
+
+  const openBlocking = uniqueFindings.filter(
+    (item) =>
+      isBlockingSeverity(item.severity) &&
+      item.adjudication === "open" &&
+      !isPreExisting(item),
+  );
+  const ruled = uniqueFindings.filter((item) => adjudications.has(item.fingerprint));
+  const nonBlocking = uniqueFindings.filter(
+    (item) =>
+      !adjudications.has(item.fingerprint) &&
+      item.adjudication === "open" &&
+      (isPreExisting(item) || !isBlockingSeverity(item.severity)),
+  );
 
   const lines = [];
   lines.push("## Summary");
   lines.push("");
   if (title) {
-    lines.push(`**${workId}**: ${title}`);
+    lines.push(`**${workId}**: ${clean(title)}`);
   } else {
     lines.push(`**${workId}**`);
   }
   const goal = sectionBody(sections, GOAL_HEADINGS);
   if (goal.length > 0) {
     lines.push("");
-    lines.push(...goal);
+    lines.push(...goal.map(clean));
   }
 
   if (refs.length > 0 || links.length > 0) {
@@ -179,7 +253,7 @@ export function renderPrBody(repoRoot, workId) {
     lines.push("## References");
     lines.push("");
     for (const ref of refs) {
-      lines.push(`- Ref: ${ref}`);
+      lines.push(`- Ref: ${clean(ref)}`);
     }
     for (const link of links) {
       lines.push(`- ${link.kind}: \`${link.to}\``);
@@ -190,6 +264,7 @@ export function renderPrBody(repoRoot, workId) {
   lines.push("## BuildBeat Evidence");
   lines.push("");
   lines.push(`- **Work**: \`${workId}\` (\`${row?.stage ?? "UNKNOWN"}\`)`);
+  let latestVerify = null;
   if (latest) {
     const range =
       latest.base && latest.candidate
@@ -197,7 +272,7 @@ export function renderPrBody(repoRoot, workId) {
         : "";
     const candidate = latest.candidate ? `\`${latest.candidate}\`${range}` : "(none)";
     lines.push(`- **Latest run**: \`${latest.id}\` — \`${latest.status}\` on ${candidate}`);
-    const verify = [...latest.evidence]
+    latestVerify = [...latest.evidence]
       .reverse()
       .find(
         (item) =>
@@ -206,14 +281,14 @@ export function renderPrBody(repoRoot, workId) {
           /(?:^|\/)verify-[0-9]+\.log$/.test(item.ref ?? ""),
       );
     lines.push(
-      `- **Verification**: ${verify ? `${verify.status} (${verify.grade ?? "?"})` : "not recorded"}`,
+      `- **Verification**: ${latestVerify ? `${latestVerify.status} (${latestVerify.grade ?? "?"})` : "not recorded"}`,
     );
-    const screenshots = verify
+    const screenshots = latestVerify
       ? latest.evidence.filter(
           (item) =>
             item.kind === "screenshot" &&
             item.status === "passed" &&
-            item.source === verify.ref &&
+            item.source === latestVerify.ref &&
             (!latest.candidate || item.subject === latest.candidate),
         )
       : [];
@@ -221,7 +296,11 @@ export function renderPrBody(repoRoot, workId) {
       lines.push(`- **Screenshots**: ${screenshots.length} verified PNG(s)`);
     }
     if (latest.workflow === VERIFY_ONLY_NAME) {
-      lines.push("- **Independent review**: verified, not reviewed (`verify-only`)");
+      lines.push(
+        latestVerify?.status === "passed"
+          ? "- **Independent review**: verified, not reviewed (`verify-only`)"
+          : "- **Independent review**: not reviewed (`verify-only`; verification did not pass)",
+      );
     } else {
       const reviewEvidence = [...latest.evidence]
         .reverse()
@@ -231,51 +310,52 @@ export function renderPrBody(repoRoot, workId) {
             (!latest.candidate || item.subject === latest.candidate),
         );
       const rounds = cost ? ` (${cost.reviewRounds} round${cost.reviewRounds === 1 ? "" : "s"})` : "";
-      lines.push(
-        `- **Independent review**: ${reviewEvidence ? `${reviewEvidence.status}${rounds}` : "not recorded"}`,
-      );
+      if (!reviewEvidence) {
+        lines.push("- **Independent review**: not recorded");
+      } else if (openBlocking.length > 0 && reviewEvidence.status === "passed") {
+        lines.push(
+          `- **Independent review**: blocked by ${openBlocking.length} finding(s) above \`${maxSeverity}\`${rounds}`,
+        );
+      } else {
+        lines.push(`- **Independent review**: ${reviewEvidence.status}${rounds}`);
+      }
     }
   } else {
     lines.push("- **Latest run**: none (not reviewed)");
   }
 
-  const mergeApproval = decisions
+  const mergeDecision = decisions
     .filter(
       (item) =>
         item.transition === "enter-wait-merge" &&
-        item.decision === "approved" &&
         item.adopted === undefined,
     )
     .at(-1);
-  if (mergeApproval && (!latest || mergeApproval.run === latest.id)) {
+  if (mergeDecision && mergeDecision.decision === "approved" && (!latest || mergeDecision.run === latest.id)) {
     lines.push(
-      `- **Approval**: locally approved by ${describeActor(mergeApproval)} (\`${mergeApproval.decisionRef ?? "-"}\`)`,
+      `- **Approval**: locally approved by ${describeActor(mergeDecision)} (\`${mergeDecision.decisionRef ?? "-"}\`)`,
+    );
+  } else if (mergeDecision && mergeDecision.decision === "rejected" && (!latest || mergeDecision.run === latest.id)) {
+    const why = mergeDecision.reason ? `: ${clean(mergeDecision.reason)}` : "";
+    lines.push(
+      `- **Approval**: rejected by ${describeActor(mergeDecision)}${why}`,
     );
   } else if (latest?.approval === "pr") {
-    lines.push(
-      latest.status === "SUCCEEDED"
-        ? "- **Approval**: delegated to pull request review (`approval: pr`)"
-        : "- **Approval**: waiting for blocking findings to be resolved (`approval: pr`)",
-    );
+    if (latest.status === "SUCCEEDED") {
+      lines.push("- **Approval**: delegated to pull request review (`approval: pr`)");
+    } else if (latest.status === "WAITING_HUMAN") {
+      lines.push("- **Approval**: waiting for blocking findings to be resolved (`approval: pr`)");
+    } else if (latest.status === "FAILED") {
+      lines.push("- **Approval**: not ready — verification or scope check failed (`approval: pr`)");
+    } else if (latest.status === "CANCELLED") {
+      const why = latest.terminalReason ? ` (${clean(latest.terminalReason)})` : "";
+      lines.push(`- **Approval**: not ready — latest run cancelled${why} (\`approval: pr\`)`);
+    } else {
+      lines.push(`- **Approval**: not ready — latest run is \`${latest.status}\` (\`approval: pr\`)`);
+    }
   } else if (latest?.status === "WAITING_HUMAN") {
     lines.push("- **Approval**: waiting for local human decision");
   }
-
-  // Findings: open blocking, ruled findings (dismiss/accept), and non-blocking notes.
-  const findings = row?.findings ?? [];
-  const openBlocking = findings.filter(
-    (item) =>
-      (item.severity === "P0" || item.severity === "P1") &&
-      item.adjudication === "open" &&
-      !isPreExisting(item),
-  );
-  const ruled = findings.filter((item) => adjudications.has(item.fingerprint));
-  const nonBlocking = findings.filter(
-    (item) =>
-      !adjudications.has(item.fingerprint) &&
-      item.adjudication === "open" &&
-      (isPreExisting(item) || (item.severity !== "P0" && item.severity !== "P1")),
-  );
 
   if (openBlocking.length > 0 || ruled.length > 0 || nonBlocking.length > 0) {
     lines.push("");
@@ -284,26 +364,26 @@ export function renderPrBody(repoRoot, workId) {
     if (openBlocking.length > 0) {
       lines.push(`- **Open blocking (${openBlocking.length})**:`);
       for (const item of openBlocking) {
-        const loc = formatFindingLocation(item);
-        lines.push(`  - \`[${item.severity} ${item.fingerprint}]\`${loc ? ` \`${loc}\`` : ""} ${item.summary}`);
+        const loc = clean(formatFindingLocation(item));
+        lines.push(`  - \`[${item.severity} ${item.fingerprint}]\`${loc ? ` \`${loc}\`` : ""} ${clean(item.summary)}`);
       }
     }
     if (ruled.length > 0) {
       lines.push(`- **Adjudicated (${ruled.length})**:`);
       for (const item of ruled) {
         const verdict = adjudications.get(item.fingerprint);
-        const note = verdict?.note ? ` — ${verdict.note}` : "";
+        const note = verdict?.note ? ` — ${clean(verdict.note)}` : "";
         lines.push(
-          `  - \`[${item.severity} ${item.fingerprint}]\` ${verdict.action} by ${describeActor(verdict)}${note}: ${item.summary}`,
+          `  - \`[${item.severity} ${item.fingerprint}]\` ${verdict.action} by ${describeActor(verdict)}${note}: ${clean(item.summary)}`,
         );
       }
     }
     if (nonBlocking.length > 0) {
       lines.push(`- **Non-blocking notes (${nonBlocking.length})**:`);
       for (const item of nonBlocking.slice(0, MAX_NONBLOCKING)) {
-        const loc = formatFindingLocation(item);
+        const loc = clean(formatFindingLocation(item));
         const tag = isPreExisting(item) ? " (pre-existing)" : "";
-        lines.push(`  - \`[${item.severity}]\`${loc ? ` \`${loc}\`` : ""} ${item.summary}${tag}`);
+        lines.push(`  - \`[${item.severity}]\`${loc ? ` \`${loc}\`` : ""} ${clean(item.summary)}${tag}`);
       }
       if (nonBlocking.length > MAX_NONBLOCKING) {
         lines.push(`  - ...and ${nonBlocking.length - MAX_NONBLOCKING} more`);
@@ -317,7 +397,7 @@ export function renderPrBody(repoRoot, workId) {
     lines.push("## Close-out");
     lines.push("");
     if (page.summary) {
-      lines.push(page.summary);
+      lines.push(clean(page.summary));
     }
     if (page.promotions.length > 0) {
       const checked = checkPromotions(repoRoot, workId, page.promotions);
@@ -327,7 +407,7 @@ export function renderPrBody(repoRoot, workId) {
         lines.push(
           item.ok
             ? `- ✓ \`${item.path}\` @ \`${item.commit.slice(0, 7)}\``
-            : `- ✗ ${item.problem}`,
+            : `- ✗ ${clean(item.problem)}`,
         );
       }
     }
@@ -339,7 +419,7 @@ export function renderPrBody(repoRoot, workId) {
     lines.push("## Human Confirmation");
     lines.push("");
     for (const item of humanChecks) {
-      lines.push(`- [ ] ${item}`);
+      lines.push(`- [ ] ${clean(item)}`);
     }
   }
 
