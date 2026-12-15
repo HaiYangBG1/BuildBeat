@@ -44,7 +44,9 @@ export function writeRunRecord({ repoRoot, ledger, ts }) {
     workflow: state.run?.workflowRef ?? null,
     // A run that reviewed one existing commit (reviewCommit).
     ...(state.run?.pass ? { pass: true } : {}),
-    ...(state.run?.planDigest && state.run.planDigest !== "UNVERIFIED"
+    ...(state.run?.deliveryChecks?.approval === "pr" &&
+    state.run?.planDigest &&
+    state.run.planDigest !== "UNVERIFIED"
       ? { planDigest: state.run.planDigest }
       : {}),
     ...(state.run?.deliveryChecks ? { deliveryChecks: state.run.deliveryChecks } : {}),
