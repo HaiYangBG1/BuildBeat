@@ -1,0 +1,179 @@
+{
+  "run": "RUN-PR-WORKFLOW-06",
+  "work": "WORK-PR-WORKFLOW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:6542321484a119a48fc287066c6ba89ab8ab559654aec69a61eedf862b108de8"
+  },
+  "startedAt": "2026-12-15T16:44:38.673Z",
+  "finishedAt": "2026-12-15T16:55:30.777Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 59094
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 593001,
+    "stepMs": {
+      "verify": 317797,
+      "review": 275204
+    }
+  },
+  "workspaces": {
+    "RUN-PR-WORKFLOW-06": {
+      "repo": ".",
+      "branch": "run/RUN-PR-WORKFLOW-06",
+      "worktreePath": ".buildbeat/worktrees/RUN-PR-WORKFLOW-06",
+      "base": "ad09a7240f96bfa9e51ad0ffdd2ea9c098e12026",
+      "candidate": "51d867511b1f3b8c5a40d267a827342bb3f8a1aa"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-06/logs/verify-1.log",
+      "kind": "command",
+      "subject": "51d867511b1f3b8c5a40d267a827342bb3f8a1aa",
+      "digest": "sha256:a57a807eb6dbd5049fa262c9779b082783de3ff9227e1dfd37bdd17252f3374c",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-06/logs/review-1.log",
+      "kind": "command",
+      "subject": "51d867511b1f3b8c5a40d267a827342bb3f8a1aa",
+      "digest": "sha256:20e84afffd5fd0ca040afbe79f2a54ca940ea1b34f98ab86e54e1ec642eb2de7",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-PR-WORKFLOW-06/outputs/review-1.json",
+      "kind": "review",
+      "subject": "51d867511b1f3b8c5a40d267a827342bb3f8a1aa",
+      "digest": "sha256:752555daa914d9be315eb92fd4bacfbe0dd6517993406c7ecf129c93b913878c",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "路径脱敏仍依赖目录白名单，审查摘要引用 Docker 容器中的 /app/src/index.js 或 GitLab Runner 的 /builds/team/project/src/index.ts 时，在其他机器生成的 PR 正文仍会原样公开绝对路径。",
+          "file": "src/runtime/pr-body.js",
+          "line": 41,
+          "category": "path-redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "同一工作的第一段已合并后，第二段因人工拒绝或工具故障结束为 CANCELLED 时，仍会回退到第一段的 MERGED，无上线声明的工作会从跨仓待处理列表消失。",
+          "file": "src/runtime/overview.js",
+          "line": 348,
+          "category": "merge-state",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "已 accept 的 P1 在后续审查中不再出现后，若再切换为 verify-only，合并策略仍要求人工 dismiss 这条历史问题，但新增的审查指纹回退会将其从正文的 Open blocking 中隐藏。",
+          "file": "src/runtime/pr-body.js",
+          "line": 263,
+          "category": "severity",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "工作级 maxReviewSeverity 从 P2 收紧到 P3 后，新增就绪检查会拒绝旧成功记录中的未裁决 P2，但 PR 正文仍按旧记录的 P2 阈值显示审查通过并将该问题列为非阻断项。",
+          "file": "src/runtime/ready.js",
+          "line": 310,
+          "category": "review-freshness",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "工作说明只约定从 --base 读取可信 approval 模式，新增逻辑还强制采用主线更严格的严重度阈值，导致项目配置 P3、新工作显式覆盖为 P2 时，本地审查通过的 P2 问题仍被 CI 拒绝。",
+          "file": "src/runtime/ready.js",
+          "line": 557,
+          "category": "scope",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "PR 正文新增了对外可见的工作阶段 PENDING_REVIEW，已确认工作说明的可见命名和现有工作阶段均未包含这一名称，同一工作在正文和 status 中会出现不同的阶段名称。",
+          "file": "src/runtime/pr-body.js",
+          "line": 341,
+          "category": "naming",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "扩大的路径白名单会误删业务接口路径，例如工作目标中的 GET /workspace/:id 会被渲染成 GET <local-path>，使 PR 正文丢失实际接口名称。",
+          "file": "src/runtime/pr-body.js",
+          "line": 41,
+          "category": "content-loss",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "51d867511b1f3b8c5a40d267a827342bb3f8a1aa",
+        "planDigest": "sha256:4205d2dc207b9dacd0b9a61f40282f59f99182ec54341797c1aa7f029cae0219",
+        "evidenceDigest": "sha256:752555daa914d9be315eb92fd4bacfbe0dd6517993406c7ecf129c93b913878c"
+      },
+      "decisionRef": "D-RUN-PR-WORKFLOW-06-1",
+      "actor": {
+        "kind": "human",
+        "id": "Haiyang",
+        "source": "flag"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-PR-WORKFLOW-06-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "51d867511b1f3b8c5a40d267a827342bb3f8a1aa",
+        "planDigest": "sha256:4205d2dc207b9dacd0b9a61f40282f59f99182ec54341797c1aa7f029cae0219",
+        "evidenceDigest": "sha256:752555daa914d9be315eb92fd4bacfbe0dd6517993406c7ecf129c93b913878c"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}
