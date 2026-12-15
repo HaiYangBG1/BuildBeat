@@ -267,7 +267,6 @@ export function computeOverview(
     if (run?.work) workIds.add(run.work);
   }
   const mainRef = headRef(repoRoot, context);
-  const mainline = mainlineRefFor(repoRoot, context);
   const reviewable = hasProjectConfig(repoRoot);
   // Works nobody reviewed that may have commits behind them; looked up
   // together after the loop, with one git log for all of them.
@@ -346,6 +345,7 @@ export function computeOverview(
           if (!run.candidate) return false;
           if (run.pass && run.status !== "SUCCEEDED") return false;
           if (run.approval === "pr" && !run.approved) {
+            const mainline = mainlineRefFor(repoRoot, context);
             return mainline ? isAncestor(repoRoot, run.candidate, mainline.ref, context) : false;
           }
           return isAncestor(repoRoot, run.candidate, mainRef, context);
@@ -450,7 +450,10 @@ export function computeOverview(
       }
     } else if (latest.status === "SUCCEEDED") {
       stage = "MERGE_READY";
-      const targetRef = latest.approval === "pr" && !latest.approved ? (mainline?.name ?? mainRef) : mainRef;
+      const targetRef =
+        latest.approval === "pr" && !latest.approved
+          ? (mainlineRefFor(repoRoot, context)?.name ?? mainRef)
+          : mainRef;
       next = latest.candidate
         ? latest.approval === "pr" && !latest.approved
           ? `reviewed ${latest.candidate.slice(0, 7)} (approval on PR) is not on ${targetRef}; open or merge the pull request`
