@@ -1,0 +1,42 @@
+# Optional GitHub Actions workflow template for BuildBeat.
+# Copy to .github/workflows/buildbeat-ready.yml in repositories that use
+# GitHub Pull Requests. BuildBeat's default workflow stays pure local Git and
+# does not require this file.
+#
+# In selective-adoption repositories (where ordinary PRs do not create a
+# delivery/work/<ID>/ folder), add `--allow-no-work` to the check command.
+# Pin action SHAs and your preferred runtime version in your own repository.
+name: BuildBeat Ready Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  buildbeat-ready:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check BuildBeat review records
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          git cat-file -e "${base}^{commit}" 2>/dev/null || git fetch --no-tags origin "$base"
+          npx --yes @haiyangbg/buildbeat@latest check \
+            --repo . \
+            --ready \
+            --base "$base" \
+            --head "$head"

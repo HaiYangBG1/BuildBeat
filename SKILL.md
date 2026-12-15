@@ -24,7 +24,8 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 | 送审 | `buildbeat review --repo . --work <ID> [--commit <sha>]`，不写就是 HEAD。配置改了要先提交，送审用的是提交里的那份。可能跑很久，脱离宿主的短超时启动 |
 | 审查有问题 | 修在新提交里再送审，旧的那轮自动作废。不同意的问题请用户裁决：`buildbeat decide --repo . --work <ID> --action accept\|dismiss --fingerprint <fp> --as human --by <owner> --note <理由>` |
 | 批准、拒绝 | 转达用户的决定：`buildbeat decide --repo . --work <ID> --action approve --candidate <完整 SHA> --as human --by <owner>`；拒绝用 `--action reject --reason <原因>` |
-| 推送、开 PR 前 | 先提交送审记录，再 `buildbeat check --repo . --work <ID> --ready`；`not ready` 就按它写的下一步做，不要先推 |
+| 推送、开 PR 前 | 先提交送审记录，再 `buildbeat check --repo . --work <ID> --ready`（CI 里可用 `--base <ref>` 自动发现改动的 Work）；`not ready` 就按它写的下一步做，不要先推 |
+| 生成 PR 正文摘要 | `buildbeat status --repo . --work <ID> --pr-body`（纯本地输出 Markdown；配合 GitHub PR 使用时见[配合 GitHub Issue 与 Pull Request](docs/guide/13-github-pr.md)，获用户授权后再由会话调 `gh pr create --body-file -`） |
 | 配置或环境有问题 | `buildbeat check --repo . [--work <ID>]` |
 | 上线回读 | 人完成上线后 `buildbeat release --repo . --work <ID> [--env <环境>] [--note <第几步>]`。问"线上是哪个版本"用 `status --repo . --releases`，不要把版本抄进项目文件 |
 | 收口、关窗 | 见下面"写工作说明与收口"。没送审就做完的工作显示 `COMMITTED`：先 `buildbeat decide --repo . --work <ID> --action close --draft` 起草 `result.md`，对照 Git 改好再关 |
@@ -76,3 +77,4 @@ description: BuildBeat 把每项需求为什么做、定了什么、做到哪记
 - [接续](docs/guide/11-session-handoff.md)
 - [安全边界](docs/guide/09-security-boundaries.md)
 - [只用 Skill 和项目文件](docs/guide/12-without-runtime.md)
+- [配合 GitHub Issue 与 Pull Request（可选）](docs/guide/13-github-pr.md)

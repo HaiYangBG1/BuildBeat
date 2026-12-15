@@ -1,0 +1,63 @@
+# Using BuildBeat with GitHub Issues and Pull Requests (optional)
+
+[简体中文](13-github-pr.md)
+
+By default, BuildBeat is a pure-local Git workflow (`approval: local`) with no dependency on GitHub or any pull-request platform.
+
+If your team tracks work in GitHub Issues and reviews merges in Pull Requests (or GitLab / Gitea / other merge-request hosts), you can opt into **pull-request mode**: Issues hold the requirements, Pull Requests hold the server-side merge approval, and BuildBeat focuses on **real local verification, independent read-only review, and CI-verifiable commit records**.
+
+The BuildBeat runtime itself stays offline with no network, `push`, `merge`, or `gh` execution paths (see [Security boundaries](09-security-boundaries.en.md)). Pushing branches and opening pull requests stay human-authorized actions run by you or your AI session through your host CLI (such as `gh` or `glab`).
+
+## 1. Opt into pull-request approval in project config
+
+Add `approval: pr` to `delivery/run-config.yaml` (omitted or `local` keeps the default local approval flow):
+
+```yaml
+approval: pr
+```
+
+What changes in `pr` mode:
+
+- **Clean reviews compact their record immediately**: when `buildbeat review` passes verification and independent review with no undismissed blocking finding, the run finishes `SUCCEEDED` with `approvals: []` and writes `delivery/work/<ID>/runs/<RUN>/run-record.json` so CI can verify it — without recording a fake local merge approval.
+- **Blocking findings still stop for a person**: any undismissed P0/P1 (or finding above `maxReviewSeverity`) leaves the run in `WAITING_HUMAN`. Fix in a new commit and run `buildbeat review` again, or dismiss the blocking findings with `buildbeat decide --action dismiss`; once every blocking finding is dismissed, the waiting run settles cleanly for the PR.
+- **Close out in the same PR**: on repositories with protected default branches, you can write `delivery/work/<ID>/result.md` and run `buildbeat decide --action close` on the PR branch before merging (`check --ready` allows commits after the reviewed candidate that touch only `delivery/work/<ID>/`), avoiding a second closeout PR. Works that declare `release:` still close after the release readback passes.
+
+## 2. Keep `work.md` lean alongside an Issue
+
+When the Issue already holds the requirement and acceptance checklist, do not duplicate it verbatim into `work.md`. Keep only the execution context AI sessions lose across switches:
+
+- **Why now**: link the Issue with `- ref: <Issue URL>` or `- ref: owner/repo#N` (`buildbeat status --repo . --ref #N` matches full URLs, `owner/repo#N`, and `#N`).
+- **Facts checked**: date, commit hash, and `path:start-end` code pointers so stale facts are caught on handoff.
+- **Scope & decisions before starting**: `In` / `Out`, visible names, and technical trade-offs.
+- **Acceptance & stop conditions**: machine checks and items that require human confirmation.
+
+Small routine edits (such as copy fixes) can go straight through an Issue and PR without a `delivery/work/` folder; keep BuildBeat for changes that benefit from independent review, scope bounds, or cross-session handoff.
+
+## 3. Opening a pull request with `gh`
+
+In PR mode, an AI session follows this sequence (asking for your authorization before pushing or opening the PR):
+
+```bash
+# 1. Verify and review the committed change on your branch
+buildbeat review --repo . --work WORK-X
+
+# 2. (Optional) Close out on the PR branch when no post-release readback is declared
+buildbeat decide --repo . --work WORK-X --action close --as human --by <you>
+
+# 3. After committing delivery/work/WORK-X/, check readiness before pushing
+buildbeat check --repo . --work WORK-X --ready
+
+# 4. Generate a pure-local Markdown PR summary and pipe it to gh after authorization
+buildbeat status --repo . --work WORK-X --pr-body | gh pr create --title "<PR title>" --body-file -
+```
+
+`buildbeat status --repo . --work WORK-X --pr-body` reads local Git and BuildBeat records only and outputs the goal, references, verification and review evidence, finding rulings, close-out write-backs, and human confirmation items. It does not call `gh`, and works equally with GitLab (`glab mr create`) or pasting into any Git host.
+
+## 4. Verifying review evidence in GitHub Actions (optional)
+
+Copy [`templates/ci/github-buildbeat-ready.yml`](../../templates/ci/github-buildbeat-ready.yml) to `.github/workflows/buildbeat-ready.yml` to run `buildbeat check --ready` on pull requests:
+
+- **Auto-discover works in the PR**: `buildbeat check --repo . --ready --base <base-sha> --head <head-sha>` inspects every `delivery/work/<ID>/work.md` changed by the PR.
+- **Trusted approval mode**: when `--base` is passed, BuildBeat reads the project's `approval` setting from `--base` (mainline), so a PR branch cannot silently weaken `local` to `pr`.
+- **Selective adoption**: by default, a PR that touches no work folder fails closed. Add `--allow-no-work` if your repository only uses BuildBeat on selected PRs: ordinary PRs pass while any PR carrying a work folder is still verified strictly.
+- **Explicit review-only check**: pass `--reviewed` if CI explicitly checks review records without relying on the mainline config file.

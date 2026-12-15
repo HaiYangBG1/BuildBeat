@@ -165,6 +165,8 @@ AI 说「改好了，测试都过了」，你不敢全信，只能自己再跑�
 
 不想装 Node 或运行时？只用 Skill 和项目文件也行，见[只用 Skill 和项目文件](docs/guide/12-without-runtime.md)。
 
+默认纯本地 Git，不要求任何代码托管平台；使用 GitHub Issue 与 Pull Request 的团队可以按需开启 PR 模式（`approval: pr`、纯本地生成 PR 证据正文与可选 Actions 模板），见[配合 GitHub Issue 与 Pull Request 使用](docs/guide/13-github-pr.md)。
+
 ## 用起来是什么样
 
 | 场景 | 对话 |

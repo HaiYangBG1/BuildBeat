@@ -32,6 +32,7 @@ A project has one `delivery/run-config.yaml`; the sample is `templates/run-confi
 - `redact`: regular expressions for masking evidence logs before they are written to disk.
 - `requireScreenshot: true`: for projects with a UI, see [Evidence](06-evidence-guide.en.md).
 - `maxReviewSeverity`: defaults to `P2`, meaning P0 and P1 block an approval; with `P3`, P2 blocks too. The prompt decides what counts as P1: the bundled prompt asks that a P1 say how it happens in real use, and puts problems that only appear under contrived conditions at P2, unless their consequence is P0; acceptance items marked as confirmed by a person, after the merge or after the release are not asked for at review; from the second round on, only what is still not fixed and what people run into in ordinary use is P0 or P1, and the rest is P2.
+- `approval`: defaults to `local` (stops locally for `decide --action approve`). Set `pr` when merge approvals happen on GitHub/GitLab pull requests: a clean review compacts `run-record.json` directly with `approvals: []` (never recording a fake local approval), while blocking findings still stop in `WAITING_HUMAN` until fixed or dismissed. See [Using BuildBeat with GitHub Issues and Pull Requests](13-github-pr.en.md).
 - `release`: the release readback command, see [Decisions and evidence](07-approval-guide.en.md).
 
 When one work must differ from the project, write only the keys to override in `delivery/work/<ID>/run-config.yaml`. That file also takes:

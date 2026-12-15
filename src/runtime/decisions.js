@@ -333,6 +333,100 @@ export function acceptWork(repoRoot, workId, { by, as, actor, note, ts } = {}) {
   return { decisionRef, digest, actor: who };
 }
 
+// In pull-request approval mode (`approval: pr`), once a person dismisses the
+// last blocking finding of a waiting review, settle that run as SUCCEEDED
+// with `approvals: []` and compact its run-record so the PR can carry it.
+// Never records a fake local approval, and never settles if work.md changed
+// or any merge check still fails.
+export function settlePrReview(repoRoot, workId, { ts } = {}) {
+  const waiting = waitingReview(repoRoot, workId);
+  if (!waiting) {
+    return { settled: false, reason: null };
+  }
+  const runId = waiting.runId;
+  acquireLock(repoRoot, runId);
+  try {
+    const ledger = EventLedger.open(ledgerPathFor(repoRoot, runId));
+    if (
+      ledger.corruption ||
+      !ledger.state.run?.pass ||
+      ledger.state.terminal ||
+      ledger.state.pendingHuman?.kind !== "final-decision" ||
+      ledger.state.run.deliveryChecks?.approval !== "pr"
+    ) {
+      return { settled: false, reason: null };
+    }
+    const pending = ledger.state.pendingHuman;
+    const candidate = pending.subject.candidate;
+    const present = spawnSync(
+      "git",
+      ["-C", repoRoot, "cat-file", "-e", `${candidate}^{commit}`],
+      { stdio: "ignore" },
+    );
+    if (present.status !== 0) {
+      return { settled: false, runId, reason: `commit ${candidate} is not in this repository` };
+    }
+    const workDir = join(repoRoot, "delivery", "work", workId);
+    const description = join(workDir, "work.md");
+    if (
+      ledger.state.run.deliveryChecks?.requireAcceptance &&
+      (!existsSync(description) ||
+        sha256Text(readFileSync(description, "utf8")) !== pending.subject.planDigest)
+    ) {
+      return {
+        settled: false,
+        runId,
+        reason: "work.md changed since the commit was reviewed; accept the new scope and review again",
+      };
+    }
+    const rows = mergeChecks(ledger.state.run.deliveryChecks ?? {}, {
+      repoRoot,
+      state: ledger.state,
+      candidate,
+      workDir,
+    });
+    const refused = rows.filter((row) => row.result !== "PASS");
+    if (refused.length > 0) {
+      return {
+        settled: false,
+        runId,
+        reason: refused.map((row) => `${row.policy} (${row.reason})`).join("; "),
+      };
+    }
+    const when = ts ?? new Date().toISOString();
+    for (const row of rows) {
+      ledger.append({
+        type: "POLICY_EVALUATED",
+        actor: KERNEL,
+        ts: when,
+        data: {
+          policy: row.policy,
+          phase: "transition",
+          result: row.result,
+          enforcement: row.enforcement,
+          reason: row.reason,
+        },
+      });
+    }
+    ledger.append({
+      type: "RUN_TERMINAL",
+      actor: KERNEL,
+      ts: when,
+      data: {
+        status: "SUCCEEDED",
+        reason:
+          ledger.state.run.workflowRef === VERIFY_ONLY_NAME
+            ? "verified, not reviewed after finding adjudication; merge approval happens on the pull request"
+            : "verified and reviewed after finding adjudication; merge approval happens on the pull request",
+      },
+    });
+    writeRunRecord({ repoRoot, ledger, ts: when });
+    return { settled: true, runId, candidate };
+  } finally {
+    releaseLock(repoRoot, runId);
+  }
+}
+
 // Every run that waits for a person, as status lists them.
 export function listInbox(repoRoot) {
   const runsDir = join(repoRoot, ".buildbeat", "runtime", "runs");

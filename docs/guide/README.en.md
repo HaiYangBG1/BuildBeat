@@ -12,3 +12,4 @@
 - [When something goes wrong](10-recovery.en.md)
 - [Session handoff](11-session-handoff.en.md)
 - [12-without-runtime: Skill and project files only](12-without-runtime.en.md)
+- [13-github-pr: Using BuildBeat with GitHub Issues and Pull Requests (optional)](13-github-pr.en.md)

@@ -24,6 +24,7 @@ const PROJECT_KEYS = [
   "release",
   "requireScreenshot",
   "maxReviewSeverity",
+  "approval",
 ];
 const WORK_KEYS = [...PROJECT_KEYS, "allowedPaths", "base"];
 const WORKERS = ["verifier"];
@@ -259,6 +260,12 @@ function shapeProblems(config, keys) {
     problems.push("maxReviewSeverity: must be P2 or P3");
   }
   if (
+    config.approval !== undefined &&
+    !["local", "pr"].includes(config.approval)
+  ) {
+    problems.push("approval: must be local or pr");
+  }
+  if (
     config.base !== undefined &&
     (typeof config.base !== "string" || config.base.trim() === "")
   ) {
@@ -359,13 +366,16 @@ export function loadReviewConfig(repoRoot, workId = null, { workers: needWorkers
   });
   // The same frozen checks a run has always carried: an accepted work.md,
   // passed verify evidence on the candidate, no undismissed finding above
-  // the floor, screenshots when the work asks for them.
+  // the floor, screenshots when the work asks for them. `approval: pr` moves
+  // the merge approval to the pull request while keeping every local check.
+  const approval = config.approval ?? "local";
   const checks = {
     artifact: "work",
     requireAcceptance: true,
     requireIntent: false,
     maxSeverity: config.maxReviewSeverity ?? "P2",
     ...(config.requireScreenshot === true ? { requireScreenshot: true } : {}),
+    ...(approval === "pr" ? { approval: "pr" } : {}),
   };
   const description = workId ? join(repoRoot, "delivery", "work", workId, "work.md") : null;
   return {
@@ -386,6 +396,7 @@ export function loadReviewConfig(repoRoot, workId = null, { workers: needWorkers
       : null,
     allowedPaths: config.allowedPaths ?? null,
     base: config.base ?? null,
+    approval,
     // What the project's verify deliberately does not run, for the reviewer.
     deferred: (config.workers.verifier?.deferred ?? []).map(({ name, where }) => ({ name, where })),
     deliveryChecks: checks,

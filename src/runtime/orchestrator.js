@@ -16,10 +16,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { reviewFlow } from "../engine/workflow.js";
+import { reviewFlow, VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { collectCommandEvidence } from "../evidence/collector.js";
 import { checkScreenshotFile, screenshotFormat } from "../evidence/image.js";
-import { currentScreenshots } from "../policy/policy.js";
+import { currentScreenshots, mergeChecks } from "../policy/policy.js";
 import { EventLedger, canonicalJson } from "../storage/event-ledger.js";
 import {
   acquireLock,
@@ -721,22 +721,67 @@ function runSteps(context) {
       },
     });
   }
+  const candidate = ledger.state.workspaces[workspace.workspaceId].candidate;
   const lastEvidence = ledger.state.evidence[ledger.state.evidence.length - 1];
   const formatLine = (finding, tag = "") => {
     const loc = formatFindingLocation(finding);
     return `[${finding.severity} ${fingerprintFinding(finding)}${tag}]${loc ? ` ${loc}` : ""} ${finding.summary.slice(0, 200)}`;
   };
+  // In pull-request approval mode (`approval: pr`), a commit whose local
+  // checks all pass compacts its run-record immediately with `approvals: []`
+  // so CI can verify it on the PR and human merge approval happens on the PR
+  // itself. Blocking findings still stop in WAITING_HUMAN until fixed or ruled.
+  let prRefused = [];
+  if (ledger.state.run.deliveryChecks?.approval === "pr") {
+    const workDir = join(context.repoRoot, "delivery", "work", ledger.state.run.work);
+    const rows = mergeChecks(ledger.state.run.deliveryChecks, {
+      repoRoot: context.repoRoot,
+      state: ledger.state,
+      candidate,
+      workDir,
+    });
+    const when = now();
+    for (const row of rows) {
+      ledger.append({
+        type: "POLICY_EVALUATED",
+        actor: KERNEL,
+        ts: when,
+        data: {
+          policy: row.policy,
+          phase: "transition",
+          result: row.result,
+          enforcement: row.enforcement,
+          reason: row.reason,
+        },
+      });
+    }
+    prRefused = rows.filter((row) => row.result !== "PASS");
+    if (prRefused.length === 0) {
+      context.end(
+        "SUCCEEDED",
+        ledger.state.run.workflowRef === VERIFY_ONLY_NAME
+          ? "verified, not reviewed; merge approval happens on the pull request"
+          : "verified and reviewed; merge approval happens on the pull request",
+      );
+      return;
+    }
+  }
   const reasons =
     blocking.length > 0
       ? [
           `review found ${blocking.length} blocking finding(s); approval is refused until each is dismissed, or a fixed commit is reviewed`,
           ...blocking.slice(0, 5).map((finding) => formatLine(finding)),
         ]
-      : [
-          steps.some((stepDef) => stepDef.readonly)
-            ? "verified and reviewed with no blocking finding; the decision on this commit is the person's"
-            : "verified; not reviewed: no workers.reviewer in the run config; the decision on this commit is the person's",
-        ];
+      : prRefused.length > 0
+        ? prRefused.map(
+            (row) =>
+              `pull-request readiness blocked by ${row.policy} (${row.reason}); fix in a new commit or adjudicate the findings`,
+          )
+        : [
+            steps.some((stepDef) => stepDef.readonly)
+              ? "verified and reviewed with no blocking finding; the decision on this commit is the person's"
+              : "verified; not reviewed: no workers.reviewer in the run config; the decision on this commit is the person's",
+          ];
   if (preExisting.length > 0) {
     reasons.push(
       `pre-existing (non-blocking): ${preExisting.length} finding(s) outside this change; listed separately and do not block approval unless accepted`,
@@ -750,7 +795,7 @@ function runSteps(context) {
     data: {
       transition: "enter-wait-merge",
       subject: {
-        candidate: ledger.state.workspaces[workspace.workspaceId].candidate,
+        candidate,
         planDigest: ledger.state.run.planDigest,
         evidenceDigest: lastEvidence?.digest ?? "UNVERIFIED",
       },

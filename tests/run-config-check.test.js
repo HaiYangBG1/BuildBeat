@@ -66,7 +66,7 @@ test("a missing config and missing workers are named", () => {
 test("unknown keys are rejected with the closest spelling", () => {
   one(problems([...WORKERS, "requries: []"]), /^requries: unknown key \(did you mean requires\?\)/);
   one(problems([...WORKERS, "MAXREVIEWSEVERITY: P3"]), /^MAXREVIEWSEVERITY: unknown key \(did you mean maxReviewSeverity\?\)/);
-  one(problems([...WORKERS, "zzzz: 1"]), /^zzzz: unknown key; known: workers, envelope, requires, redact, release, requireScreenshot, maxReviewSeverity$/);
+  one(problems([...WORKERS, "zzzz: 1"]), /^zzzz: unknown key; known: workers, envelope, requires, redact, release, requireScreenshot, maxReviewSeverity, approval$/);
   // Edit distance of at most two, or the same letters in another case; no
   // guesses from a shared prefix.
   one(problems([...WORKERS, "redactUnexpected: []"]), /^redactUnexpected: unknown key; known: /);

@@ -137,10 +137,65 @@ export function threadOf(works, repo, work) {
   return { thread, refs: start.refs, mentions, mentionedBy };
 }
 
-// Works that carry an external id, matched exactly without regard to case.
+// Parses standard issue / pull-request / merge-request references so that a
+// full URL, `owner/repo#12`, and `#12` resolve to the same external item
+// without causing cross-repo false matches. Arbitrary strings (e.g. `TASK-15`,
+// `MR !60`, `D-28`) return null and fall back to exact case-insensitive match.
+export function parseExternalRef(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text || /\s/.test(text)) return null;
+  const digits = (value) => value.replace(/^0+(?=\d)/, "");
+  const url = /^https?:\/\/[^/]+\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+?)(?:\/-)?\/(issues|pull|merge_requests)\/(\d+)(?:\/?(?:[#?].*)?)?$/i.exec(text);
+  if (url) {
+    const kind = url[2].toLowerCase() === "issues" ? "issue" : url[2].toLowerCase() === "pull" ? "pr" : "mr";
+    return { repo: url[1].toLowerCase(), kind, number: digits(url[3]) };
+  }
+  const qualified = /^([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+)([#!])(\d+)$/.exec(text);
+  if (qualified) {
+    return {
+      repo: qualified[1].toLowerCase(),
+      kind: qualified[2] === "!" ? "mr" : "hash",
+      number: digits(qualified[3]),
+    };
+  }
+  const bare = /^([#!])(\d+)$/.exec(text);
+  if (bare) {
+    return {
+      repo: null,
+      kind: bare[1] === "!" ? "mr" : "hash",
+      number: digits(bare[2]),
+    };
+  }
+  return null;
+}
+
+function kindsCompatible(a, b) {
+  if (a === b) return true;
+  if (a === "hash" && (b === "issue" || b === "pr")) return true;
+  if (b === "hash" && (a === "issue" || a === "pr")) return true;
+  return false;
+}
+
+export function refMatches(recorded, wanted) {
+  const left = String(recorded ?? "").trim().toLowerCase();
+  const right = String(wanted ?? "").trim().toLowerCase();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const parsedRecorded = parseExternalRef(recorded);
+  const parsedWanted = parseExternalRef(wanted);
+  if (!parsedRecorded || !parsedWanted) return false;
+  if (parsedRecorded.number !== parsedWanted.number) return false;
+  if (!kindsCompatible(parsedRecorded.kind, parsedWanted.kind)) return false;
+  if (parsedWanted.repo !== null) {
+    return parsedRecorded.repo === parsedWanted.repo;
+  }
+  return true;
+}
+
+// Works that carry an external id, matched exactly without regard to case or
+// across equivalent issue/PR/MR forms (URL, owner/repo#N, #N).
 export function worksWithRef(works, ref) {
-  const wanted = ref.trim().toLowerCase();
-  return works.filter((item) => item.refs.some((value) => value.toLowerCase() === wanted));
+  return works.filter((item) => item.refs.some((value) => refMatches(value, ref)));
 }
 
 // Adds thread, refs, mentions and mentionedBy to status rows, with each

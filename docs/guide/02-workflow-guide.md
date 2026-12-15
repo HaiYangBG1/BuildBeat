@@ -32,6 +32,7 @@
 - `redact`：证据日志落盘前脱敏用的正则。
 - `requireScreenshot: true`：有界面的项目，见[证据](06-evidence-guide.md)。
 - `maxReviewSeverity`：默认 `P2`，即 P0、P1 拦批准；写 `P3` 则 P2 也拦。哪些问题算 P1 由提示词定：随包的提示词要求 P1 写得出真实使用中怎么触发，只在构造条件下出现的记 P2（后果够得上 P0 的除外）；写明由人确认、合并后或上线后才能核对的验收，送审时不追；第 2 轮起只有没修好的和平常就会碰到的记 P0、P1，其余记 P2。
+- `approval`：默认 `local`（审完停在本地等 `decide --action approve`）。使用 GitHub/GitLab Pull Request 审批合入时可设为 `pr`：没有阻断问题时直接压实 `run-record.json`（`approvals: []`，不伪造本地批准），有阻断问题时仍停在 `WAITING_HUMAN`，全部 `dismiss` 后自动收口供 PR 携带，详见[配合 GitHub Issue 与 Pull Request](13-github-pr.md)。
 - `release`：上线回读命令，见[决定与证据](07-approval-guide.md)。
 
 单项工作要和项目不一样时，在 `delivery/work/<ID>/run-config.yaml` 里只写要覆盖的键。那里还能写：

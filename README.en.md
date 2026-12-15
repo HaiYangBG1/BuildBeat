@@ -165,6 +165,8 @@ To install step by step yourself, see the [quickstart](docs/guide/01-quickstart.
 
 No Node or runtime? Skill and project files alone work too; see [Skill and project files only](docs/guide/12-without-runtime.en.md).
 
+Pure local Git is the default with no hosting platform required. Teams using GitHub Issues and Pull Requests can opt into PR mode (`approval: pr`, pure-local PR evidence summaries, and an optional Actions workflow); see [Using BuildBeat with GitHub Issues and Pull Requests](docs/guide/13-github-pr.en.md).
+
 ## What it looks like
 
 | Situation | Conversation |

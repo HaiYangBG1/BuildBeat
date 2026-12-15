@@ -29,6 +29,8 @@
 
 开 PR 或推送前，`buildbeat check --repo . --work <ID> --ready [--head <提交>]` 只看那个提交里带着的记录，回答这项工作能不能进合并：没有在等人决定的审查，最后一个决定是批准，被批准的就是这个提交（或者之后每个提交都只改 `delivery/work/<ID>/`），work.md 还是批准时那份，这一轮的记录已经提交。都满足打印 `ready: …`、退出 0；否则打印 `not ready: <差哪一步>; <下一步>`、退出 1。它不需要运行配置和本机的 `.buildbeat/runtime/`，项目的 CI 和 pre-push 钩子可以直接调用；被批准的提交不是要查的提交本身时，检出里要有它，CI 的浅克隆要拉全历史（如 `fetch-depth: 0`）。CI 里用 PR 自己的头提交作 `--head`：合并预览提交在主线前进后会带进主线的新提交，被算成批准后的范围外改动。就绪不代表合并或上线的授权。
 
+使用 Pull Request 审批合入的仓库可以在 `delivery/run-config.yaml` 中设置 `approval: pr`（默认 `local`），或显式传 `--reviewed`：此时 `check --ready` 直接从 Git 里的 `run-record.json`、`decisions.jsonl`（`accept-work`）与 `review-findings.jsonl` 核验验证、截图与审查结论，不要求重复的本地合并批准；CI 中还可以用 `--base <ref>` 自动发现本次 PR 改动的所有 Work（默认没改任何 Work 时失败，只对部分 PR 接入的仓库可加 `--allow-no-work`；且 `--base` 同时作为可信主线来源读取 `approval` 配置，防止 PR 分支私自放宽）。配合 `buildbeat status --repo . --work <ID> --pr-body` 可在本地生成 Markdown 证据摘要直接喂给 `gh pr create --body-file -` 或任意托管平台；不涉及上线回读的 Work 也可以在 PR 合并前随当前分支直接写 `result.md` 并 `close`。详见[配合 GitHub Issue 与 Pull Request](13-github-pr.md)。
+
 发现还要改：修在新提交里再送审，旧的一轮自动作废，不需要先拒绝。
 
 ## 裁决审查问题

@@ -1,0 +1,1 @@
+{"ts":"2026-12-15T15:42:08.224Z","decisionRef":"A-WORK-PR-WORKFLOW-1","decision":"approved","transition":"accept-work","subject":{"artifact":"work","digest":"sha256:4205d2dc207b9dacd0b9a61f40282f59f99182ec54341797c1aa7f029cae0219"},"note":"就按照这种方式去设计吧，然后开干","by":"Haiyang","actor":{"kind":"human","id":"Haiyang","source":"flag"}}
