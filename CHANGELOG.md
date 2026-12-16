@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.7.0 — 2026-12-16（可选 PR 协作模式、基线就绪检查、本地 PR 摘要与跨平台单号匹配）
 
 - Optional pull-request workflow mode (WORK-PR-WORKFLOW): pure local Git (`approval: local`) remains the default, while projects using GitHub/GitLab/hosted pull requests can opt into `approval: pr` in `delivery/run-config.yaml` (or per-work `run-config.yaml`). Clean reviews compact `run-record.json` immediately with `planDigest` and `approvals: []` (never recording a fake local merge approval), blocking findings still stop in `WAITING_HUMAN` until fixed or dismissed (dismissing the last blocking finding settles the waiting PR-mode run cleanly), and works without a post-release readback can close on the PR branch before merging.
 - `check --ready` adds PR-mode / `--reviewed` verification directly from committed `run-record.json`, `decisions.jsonl` (`accept-work`), and `review-findings.jsonl`, plus `--base <ref>` to auto-discover works changed between `<base>` and `<head>` (reading the trusted `approval` mode from `--base` so a PR branch cannot weaken `local` to `pr`, failing closed on zero works unless `--allow-no-work` is passed).
