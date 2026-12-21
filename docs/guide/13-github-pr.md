@@ -20,7 +20,7 @@ approval: pr
 
 - **没有阻断问题时直接落盘审查记录**：`buildbeat review` 验证和审查全部通过且无未裁决阻断项时，直接压实 `delivery/work/<ID>/runs/<RUN>/run-record.json`（其中 `approvals: []`，不会伪造本地人工批准），不再要求在本地重复敲一遍 `decide --action approve`。
 - **有阻断问题时照常停下来**：发现未裁决的 P0/P1（或超过 `maxReviewSeverity`）时，仍停在 `WAITING_HUMAN`。在新提交修好并重跑 `buildbeat review`，或者由人执行 `decide --action dismiss` 裁决完最后一条阻断项后，该轮会自动收口并生成 `run-record.json`。
-- **支持在 PR 分支内一次收口**：在主分支受保护、禁止直推的仓库里，你可以在开 PR 前就把 `delivery/work/<ID>/result.md` 和 `decide --action close` 提交到当前功能分支（`check --ready` 允许审查提交之后仅改动 `delivery/work/<ID>/`），不必合并后再单独开第二个关窗 PR。声明了 `release:` 的工作仍按惯例在上线回读后再关窗。
+- **默认不写 `result.md`、也不执行关窗**：在 PR 协作项目里，需求结论与进度由 Issue 和 PR 承载，`check --ready` 不要求 `result.md` 或 `decide --action close`。若某项工作显式声明了 `release:`，须按惯例在上线且最近一次回读通过后再关窗；未声明 `release:` 但项目仍要求关窗时，可在 PR 分支内写 `result.md` 并关窗（`check --ready` 仍允许审查提交之后仅改动 `delivery/work/<ID>/`）。
 
 ## 2. 配合 Issue 时精简 `work.md`
 
@@ -38,13 +38,13 @@ approval: pr
 在 PR 模式下，AI 会话按以下顺序推进（推送与建 PR 前必须先获你确认）：
 
 ```bash
-# 1. 送审当前分支上的代码提交
+# 1. 送审当前分支上的代码提交（work.md 已先提交并 accept）
 buildbeat review --repo . --work WORK-X
 
-# 2. （可选）不涉及上线回读时，在合并前直接写 result.md 并关窗
-buildbeat decide --repo . --work WORK-X --action close --as human --by <you>
+# 2. 有阻断问题时修在新提交里再送审，或按用户决定裁决：
+# buildbeat decide --repo . --work WORK-X --action dismiss --fingerprint <fp> --as human --by <you> --note "<理由>"
 
-# 3. 提交 delivery/work/WORK-X/ 的记录后，推送前自查就绪状态
+# 3. 提交 delivery/work/WORK-X/ 的送审记录后，推送前自查就绪状态（无需写 result.md 或关窗）
 buildbeat check --repo . --work WORK-X --ready
 
 # 4. 生成纯本地 Markdown 证据摘要，经用户授权后推送并创建 PR

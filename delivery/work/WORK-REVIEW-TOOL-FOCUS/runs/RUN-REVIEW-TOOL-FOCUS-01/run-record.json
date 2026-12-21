@@ -1,0 +1,176 @@
+{
+  "run": "RUN-REVIEW-TOOL-FOCUS-01",
+  "work": "WORK-REVIEW-TOOL-FOCUS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-REVIEW-TOOL-FOCUS-02 (same work WORK-REVIEW-TOOL-FOCUS)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:b848fdd77f3ea5b25ec2f071fdab29a428cb15de5802fc5c17ec32cddc635077"
+  },
+  "startedAt": "2026-12-21T14:25:55.130Z",
+  "finishedAt": "2026-12-21T14:34:54.633Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 183965
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 355531,
+    "stepMs": {
+      "verify": 165457,
+      "review": 190074
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-TOOL-FOCUS-01": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-TOOL-FOCUS-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-TOOL-FOCUS-01",
+      "base": "7c0b278aef055037a57d0eace3e3035bf09a4b85",
+      "candidate": "47f1923669b46ec9158b049a2b4a7dc535bfae3b"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-TOOL-FOCUS-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "47f1923669b46ec9158b049a2b4a7dc535bfae3b",
+      "digest": "sha256:56cf6679c97496efed60580e2fe0d239deb951f6097c0fb72bc8fddab7773947",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-TOOL-FOCUS-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "47f1923669b46ec9158b049a2b4a7dc535bfae3b",
+      "digest": "sha256:b4feb1667b51097888f62d406bc68b9a36d3146ea7babc6646628648eb2c8c95",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-TOOL-FOCUS-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "47f1923669b46ec9158b049a2b4a7dc535bfae3b",
+      "digest": "sha256:e335b247d720eb15af569b112cc3018aff3de6d03d726d6d33bfaacbe977859b",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "PR 模式下对最后一条 P1 执行 accept 仍会阻断就绪检查，只有 dismiss 才会触发自动收口，当前说明把两种裁决都写成可直接收口，照做会停在 WAITING_HUMAN。",
+          "file": "SKILL.md",
+          "line": 21,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "已使用 GitHub 或 GitLab PR 但明确配置 approval: local 的项目照中英文安装提示升级，会被要求改成 approval: pr，导致干净送审跳过原有本地人工批准，应保留项目已有的审批选择。",
+          "file": "README.md",
+          "line": 76,
+          "category": "approval",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "工作说明要求保留全部执行硬规则，新版删掉了每项工作负责一个可验收结果、范围内持续推进到验收以及新会话先读项目入口、work.md、Git 和 status 的要求。",
+          "file": "SKILL.md",
+          "line": 52,
+          "category": "scope",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "收场规则无条件声明 P2 不阻断，与第 20 行及运行时的 maxReviewSeverity 配置冲突，设置为 P3 的项目出现 P2 时仍须修复或驳回才能通过。",
+          "file": "SKILL.md",
+          "line": 44,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "新版 Skill 和中英文 README 限定 work.md 只写引用、范围、技术决定、验收命令和停止条件，遗漏审查提示词要求核对的目标与实施计划，也遗漏 PR 摘要依赖的人工验收项。",
+          "file": "SKILL.md",
+          "line": 16,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文 README 把本地审批的 MERGE_DECISION 示例放在 PR 四步流程下，同时显示未解决的 P1、无阻断结论及本地 approve 命令，与 PR 模式实际状态和下一步操作不符。",
+          "file": "README.md",
+          "line": 108,
+          "category": "documentation",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "英文 README 声称审查者无法修改文件，但运行时只在审查前后比对检出状态并作废违规审查，真正的禁写权限依赖宿主沙箱，应与安全边界指南保持一致。",
+          "file": "README.en.md",
+          "line": 31,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "Skill 和中英文 README 将读者测试指向不含该用法的 11-session-handoff 指南，实际命令、参数及结果说明位于 07-approval-guide 的读者测试章节。",
+          "file": "SKILL.md",
+          "line": 72,
+          "category": "documentation",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文 PR 指南删除了声明 release 的工作须在最新上线回读通过后才能关窗的约束，又与 PR 分支内收口并列描述，按此在上线前关窗会被运行时拒绝。",
+          "file": "docs/guide/13-github-pr.md",
+          "line": 23,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "可核验的验证日志覆盖了 PR 模式干净通过和驳回阻断项，但未见工作说明要求的隔离实跑记录证明 P1 修复后重新送审、未生成 result.md 或 close 决定且 check --ready 返回 ready 的完整路径。",
+          "file": "delivery/work/WORK-REVIEW-TOOL-FOCUS/work.md",
+          "line": 46,
+          "category": "test-gap",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

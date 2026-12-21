@@ -745,3 +745,33 @@ test("status on mainline shows approval on PR cleanly for unmerged PR-mode work 
   assert.equal(part2Failed.stage, "STOPPED_FAILED");
   assert.equal(part2Failed.merged, false);
 });
+
+// Issue #181 acceptance: in PR mode, fixing a P1 in a new commit and re-reviewing
+// reaches `ready:` without creating result.md or recording a close decision.
+test("approval: pr reaches ready after fixing a P1 without result.md or close-out", () => {
+  const { root } = fixture({ prefix: "bb-pr-fix-no-close-", projectConfig: PR_CONFIG });
+  git(root, ["switch", "-q", "-c", "feat/pr-fix"]);
+  const p1 = { severity: "P1", summary: "negative input unhandled" };
+
+  commit(root, "initial change\n\nWork: WORK-A", {
+    "src/feature.txt": "v1\n",
+    "findings.json": JSON.stringify({ findings: [p1] }),
+  });
+  assert.equal(review(root).status, 0);
+  assert.equal(statusRow(root, WORK).latest.status, "WAITING_HUMAN");
+
+  // Fix the P1 in a new commit and re-review cleanly.
+  const fixedSha = commit(root, "fix negative input\n\nWork: WORK-A", {
+    "src/feature.txt": "v2\n",
+    "findings.json": null,
+  });
+  assert.equal(review(root).status, 0);
+  commit(root, "commit PR review records");
+
+  const ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 0, ready.all);
+  assert.match(ready.out, new RegExp(`^ready: WORK-A reviewed ${fixedSha.slice(0, 7)} \\(RUN-A-02, reviewed, approval on PR\\)`));
+  assert.equal(existsSync(join(root, "delivery", "work", WORK, "result.md")), false);
+  const decisions = jsonl(root, WORK, "decisions.jsonl");
+  assert.equal(decisions.some((row) => row.transition === "close-work" || row.decision === "closed"), false);
+});
