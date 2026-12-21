@@ -1,6 +1,6 @@
 {
   "name": "@haiyangbg/buildbeat",
-  "version": "6.7.0",
+  "version": "6.7.1",
   "description": "BuildBeat: independent read-only AI review and real test verification for committed changes, producing CI-verifiable evidence with human rulings on blocking findings. Maintenance mode.",
   "type": "module",
   "bin": {
