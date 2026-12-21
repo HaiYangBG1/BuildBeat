@@ -28,7 +28,7 @@ BuildBeat is for humans and AI sessions. In projects that track requirements, de
 
 ### ① Separate writer from reviewer, rely on evidence
 
-An AI coding session saying "done, all tests pass" is not evidence. After the session commits its change, BuildBeat checks that commit out in isolation, runs the project's own test commands and reads the exit status itself, then invokes another read-only AI that did not write the code. The reviewer cannot modify files, and blocking findings must be fixed in a new commit or explicitly ruled on by a human.
+An AI coding session saying "done, all tests pass" is not evidence. After the session commits its change, BuildBeat checks that commit out in isolation, runs the project's own test commands and reads the exit status itself, then invokes another read-only AI that did not write the code. The runtime checks the checkout before and after review and cancels the run if the reviewer modifies any file (enforced isolation depends on the host sandbox), and blocking findings must be fixed in a new commit or explicitly ruled on by a human.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-en-dark-narrow.png">
@@ -73,7 +73,7 @@ Please set up BuildBeat (https://github.com/HaiYangBG1/BuildBeat) in this projec
    npm install --global @haiyangbg/buildbeat@latest
    buildbeat --version
    If a version before 6 is installed and still has unfinished work, finish or cancel it with the old version before upgrading.
-3. Read SKILL.md and docs/guide/01-quickstart.en.md from the npm package (under $(npm root -g)/@haiyangbg/buildbeat/). If this project uses GitHub/GitLab pull requests, also read docs/guide/13-github-pr.en.md and set approval: pr in the config.
+3. Read SKILL.md and docs/guide/01-quickstart.en.md from the npm package (under $(npm root -g)/@haiyangbg/buildbeat/). If this project uses GitHub/GitLab pull requests and has not chosen an approval mode yet, read docs/guide/13-github-pr.en.md to confirm whether to enable approval: pr; keep any existing approval setting unchanged.
 4. Following the quickstart, put the templates into this project and update .gitignore. You write the code; the review runs in a separate read-only session of an AI command-line tool on this machine, and you yourself are fine if you are the only one (see docs/guide/04-adapter-guide.en.md). If you cannot set one up, verify without review for now and tell me.
 5. When you're done, tell me in a sentence or two that we can start, and follow SKILL.md for reviews from then on.
 ```
@@ -99,27 +99,22 @@ With `approval: pr` configured, the default workflow is four steps (each project
 
 | Step | Action |
 | --- | --- |
-| **1. Write a one-page `work.md` & accept** | Put only the Issue reference (`- ref:`), scope, technical decisions, verify commands, and stop conditions in `delivery/work/<ID>/work.md`; commit it and run `buildbeat accept`. |
+| **1. Write a one-page `work.md` & accept** | Put the Issue reference (`- ref:`), goal, scope, technical decisions, brief plan, acceptance (machine commands and human checks), and stop conditions in `delivery/work/<ID>/work.md`; commit it and run `buildbeat accept`. |
 | **2. Code & run review** | Commit your code with a `Work: <ID>` trailer, then run `buildbeat review --repo . --work <ID>` to execute project verification and read-only AI review. |
 | **3. Fix or rule on blockers** | Fix P0/P1 findings in a new commit and review again, or record human rulings with `buildbeat decide --action accept\|dismiss`. Clean reviews compact `run-record.json` automatically. |
 | **4. Check readiness & open PR** | Commit `delivery/work/<ID>/`, run `buildbeat check --repo . --work <ID> --ready` before pushing, optionally pipe `status --pr-body` into your PR, and push after authorization. **No `result.md` or close-out step required.** |
 
 <details>
-<summary>Inspecting review status (example <code>buildbeat status</code> output)</summary>
+<summary>Inspecting PR-mode readiness (example <code>buildbeat status</code> output)</summary>
 
 ```text
 $ buildbeat status --repo . --work WORK-CSV-EXPORT
-WORK-CSV-EXPORT  MERGE_DECISION
-  [P1 0b5e258117cb5602] (open) csv: quote fields that contain commas
-  work.md ✓ · runs 2 · unadjudicated P0/P1 findings 1
+WORK-CSV-EXPORT  MERGE_READY
+  [P1 0b5e258117cb5602] (not raised again) csv: quote fields that contain commas
+  work.md ✓ · runs 2
   cost: review rounds 2 · findings 1
-  latest RUN-CSV-EXPORT-02 WAITING_HUMAN candidate f3db37d waiting enter-wait-merge
-work WORK-CSV-EXPORT:
-  RUN-CSV-EXPORT-02 [final-decision] enter-wait-merge — waiting 33s
-    candidate: f3db37deac08fd6f00a4891af8067c92436bd9ea
-    reason: verified and reviewed with no blocking finding; the decision on this commit is the person's
-    next: buildbeat decide --repo . --work WORK-CSV-EXPORT --action approve --candidate f3db37d… --by <you>
-    next: buildbeat decide --repo . --work WORK-CSV-EXPORT --action reject --reason <why> --by <you>
+  latest RUN-CSV-EXPORT-02 SUCCEEDED candidate f3db37d (approval on PR) @ 2026-12-21T08:00:00.000Z — verified and reviewed with no blocking finding (approval deferred to PR)
+  next: reviewed f3db37d (approval on PR) is not on main; open or merge the pull request
 ```
 
 </details>
@@ -128,8 +123,8 @@ work WORK-CSV-EXPORT:
 
 Projects not using hosted pull requests can continue using the default `approval: local` workflow as well as close-out, release readback, code tracing, and reader tests (all existing commands and record formats remain supported):
 
-- Local merge approval/rejection, close-out (`result.md` + `decide --action close`), and release readback (`buildbeat release`): [Decisions & Evidence](docs/guide/07-approval-guide.en.md).
-- Session handoffs, code-to-work tracing (`buildbeat history --path`), and reader tests (`buildbeat reader`): [Session Handoffs](docs/guide/11-session-handoff.en.md).
+- Local merge approval/rejection, close-out (`result.md` + `decide --action close`), release readback (`buildbeat release`), and reader tests (`buildbeat reader`): [Decisions & Evidence](docs/guide/07-approval-guide.en.md).
+- Session handoffs and code-to-work tracing (`buildbeat history --path`): [Session Handoffs](docs/guide/11-session-handoff.en.md).
 - Offline guarantee and zero push/merge paths: [Security Boundaries](docs/guide/09-security-boundaries.en.md).
 
 ## Files in your project

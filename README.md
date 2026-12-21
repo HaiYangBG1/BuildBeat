@@ -28,7 +28,7 @@ BuildBeat 面向人和 AI 会话。在已采用 Issue 和 Pull Request 协作的
 
 ### ① 写的不审，结果看证据
 
-写代码的会话自己说「改好了，测试都过了」不算证据。AI 提交改动后，BuildBeat 在该提交的独立临时检出里跑项目自己的测试命令并自己读结果，再调用另一个没参与写的只读 AI 审查；审查者不能改文件，阻断项必须在新提交里修好或由人显式裁决。
+写代码的会话自己说「改好了，测试都过了」不算证据。AI 提交改动后，BuildBeat 在该提交的独立临时检出里跑项目自己的测试命令并自己读结果，再调用另一个没参与写的只读 AI 审查；运行时在审查前后比对检出状态，审查者若动了文件该轮直接作废（强隔离依赖宿主沙箱），阻断项必须在新提交里修好或由人显式裁决。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-zh-dark-narrow.png">
@@ -73,7 +73,7 @@ BuildBeat 面向人和 AI 会话。在已采用 Issue 和 Pull Request 协作的
    npm install --global @haiyangbg/buildbeat@latest
    buildbeat --version
    如果本机装的是 6 以前的版本，并且还有没跑完的工作，先用旧版跑完或取消，再升级。
-3. 读一遍 npm 包里的 SKILL.md 和 docs/guide/01-quickstart.md（在 $(npm root -g)/@haiyangbg/buildbeat/ 下），如果本项目用 GitHub/GitLab PR 协作，再读 docs/guide/13-github-pr.md 并在配置里加上 approval: pr。
+3. 读一遍 npm 包里的 SKILL.md 和 docs/guide/01-quickstart.md（在 $(npm root -g)/@haiyangbg/buildbeat/ 下）。如果本项目使用 GitHub/GitLab PR 协作且尚未选定审批模式，读 docs/guide/13-github-pr.md 确认是否启用 approval: pr；已有配置则保留项目原定的 approval 选择，不要擅自改动。
 4. 按快速开始把模板放进这个项目、补好 .gitignore。代码由你来写；审查用本机已有的 AI 命令行工具另开一个只读会话，只有你自己这一个也行（写法见 docs/guide/04-adapter-guide.md）。配不出来就先不配审查、只跑验证，并告诉我。
 5. 弄好后用一两句话告诉我可以开始了。之后按 SKILL.md 的流程送审。
 ```
@@ -99,27 +99,22 @@ BuildBeat 面向人和 AI 会话。在已采用 Issue 和 Pull Request 协作的
 
 | 步骤 | 动作 |
 | --- | --- |
-| **1. 写一页 `work.md` 并接受** | 在 `delivery/work/<ID>/work.md` 只写 Issue 链接（`- ref:`）、改动范围、技术决定、验收命令和停止条件；提交后 `buildbeat accept`。 |
+| **1. 写一页 `work.md` 并接受** | 在 `delivery/work/<ID>/work.md` 写清 Issue 链接（`- ref:`）、目标、改动范围、技术决定、简明计划、验收（含机器命令与人工确认项）和停止条件；提交后 `buildbeat accept`。 |
 | **2. 写代码并送审** | 会话写代码提交（末尾附 `Work: <ID>`），运行 `buildbeat review --repo . --work <ID>` 跑项目验证与只读 AI 审查。 |
 | **3. 修复或裁决阻断项** | 审出 P0/P1 时在新提交修复再送审，或用 `buildbeat decide --action accept\|dismiss` 记录人的裁决。无阻断时自动压实 `run-record.json`。 |
 | **4. 就绪检查与开 PR** | 提交 `delivery/work/<ID>/` 记录，推前跑 `buildbeat check --repo . --work <ID> --ready`；按需用 `status --pr-body` 生成摘要，经授权后推分支开 PR。**无需写 `result.md` 或关窗。** |
 
 <details>
-<summary>查看单次送审状态（<code>buildbeat status</code> 示例输出）</summary>
+<summary>查看 PR 模式就绪状态（<code>buildbeat status</code> 示例输出）</summary>
 
 ```text
 $ buildbeat status --repo . --work WORK-CSV-EXPORT
-WORK-CSV-EXPORT  MERGE_DECISION
-  [P1 0b5e258117cb5602] (open) csv: quote fields that contain commas
-  work.md ✓ · runs 2 · unadjudicated P0/P1 findings 1
+WORK-CSV-EXPORT  MERGE_READY
+  [P1 0b5e258117cb5602] (not raised again) csv: quote fields that contain commas
+  work.md ✓ · runs 2
   cost: review rounds 2 · findings 1
-  latest RUN-CSV-EXPORT-02 WAITING_HUMAN candidate f3db37d waiting enter-wait-merge
-work WORK-CSV-EXPORT:
-  RUN-CSV-EXPORT-02 [final-decision] enter-wait-merge — waiting 33s
-    candidate: f3db37deac08fd6f00a4891af8067c92436bd9ea
-    reason: verified and reviewed with no blocking finding; the decision on this commit is the person's
-    next: buildbeat decide --repo . --work WORK-CSV-EXPORT --action approve --candidate f3db37d… --by <you>
-    next: buildbeat decide --repo . --work WORK-CSV-EXPORT --action reject --reason <why> --by <you>
+  latest RUN-CSV-EXPORT-02 SUCCEEDED candidate f3db37d (approval on PR) @ 2026-12-21T08:00:00.000Z — verified and reviewed with no blocking finding (approval deferred to PR)
+  next: reviewed f3db37d (approval on PR) is not on main; open or merge the pull request
 ```
 
 </details>
@@ -128,8 +123,8 @@ work WORK-CSV-EXPORT:
 
 不依赖托管 PR 平台的项目仍可使用默认 `approval: local` 模式，以及已有的关窗收口、上线回读、代码溯源和读者测试能力（命令与记录格式均保持兼容）：
 
-- 本地批准/拒绝、关窗（`result.md` + `decide --action close`）与上线回读（`buildbeat release`）：见[决定与证据](docs/guide/07-approval-guide.md)。
-- 跨会话接续、代码行查工作（`buildbeat history --path`）与读者测试（`buildbeat reader`）：见[接续](docs/guide/11-session-handoff.md)。
+- 本地批准/拒绝、关窗（`result.md` + `decide --action close`）、上线回读（`buildbeat release`）与读者测试（`buildbeat reader`）：见[决定与证据](docs/guide/07-approval-guide.md)。
+- 跨会话接续与代码行查工作（`buildbeat history --path`）：见[接续](docs/guide/11-session-handoff.md)。
 - 离线边界、无推送/无合并路径说明：见[安全边界](docs/guide/09-security-boundaries.md)。
 
 ## 项目里的文件

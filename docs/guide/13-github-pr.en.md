@@ -20,7 +20,7 @@ What changes in `pr` mode:
 
 - **Clean reviews compact their record immediately**: when `buildbeat review` passes verification and independent review with no undismissed blocking finding, the run finishes `SUCCEEDED` with `approvals: []` and writes `delivery/work/<ID>/runs/<RUN>/run-record.json` so CI can verify it — without recording a fake local merge approval.
 - **Blocking findings still stop for a person**: any undismissed P0/P1 (or finding above `maxReviewSeverity`) leaves the run in `WAITING_HUMAN`. Fix in a new commit and run `buildbeat review` again, or dismiss the blocking findings with `buildbeat decide --action dismiss`; once every blocking finding is dismissed, the waiting run settles cleanly for the PR.
-- **No `result.md` or close-out required by default**: when Issues and PRs hold requirements, outcomes, and status, `check --ready` does not require `result.md` or `decide --action close`. Only write `result.md` and close out if a work explicitly declares `release:` readback or your project still asks for it (`check --ready` continues to allow post-candidate commits touching only `delivery/work/<ID>/`).
+- **No `result.md` or close-out required by default**: when Issues and PRs hold requirements, outcomes, and status, `check --ready` does not require `result.md` or `decide --action close`. Works that explicitly declare `release:` must still close only after release and a passing readback; works without `release:` that a project still chooses to close may write `result.md` and close on the PR branch (`check --ready` continues to allow post-candidate commits touching only `delivery/work/<ID>/`).
 
 ## 2. Keep `work.md` lean alongside an Issue
 

@@ -13,12 +13,12 @@ description: BuildBeat 对提交跑项目真实测试，并请没参与写的只
 
 适用于已用 GitHub/GitLab Issue 管需求与验收、用 PR/MR 管合并审批，并在项目 `delivery/run-config.yaml` 配置了 `approval: pr` 的项目。**哪些改动需要送审，由项目自己的规则决定**；普通免审改动直接走 Issue 和 PR，无需建 Work。
 
-1. **写一页 `work.md` 并接受**：只在 `delivery/work/<ID>/work.md` 记录审查与执行所需的精简上下文——Issue 链接（`- ref: <Issue URL 或 owner/repo#N>`）、改动范围（做/不做）、关键技术决定、验收命令和停止条件（不要抄整张 Issue）。先于代码提交 `work.md`，再执行：
+1. **写一页 `work.md` 并接受**：只在 `delivery/work/<ID>/work.md` 记录审查与执行所需的精简上下文——Issue 链接（`- ref: <Issue URL 或 owner/repo#N>`）、目标、改动范围（做/不做）、关键技术决定、简明实施计划、验收（机器验证命令与人工确认项）和停止条件（不要抄整张 Issue）。先于代码提交 `work.md`，再执行：
    `buildbeat accept --repo . --work <ID> --as human --by <owner> [--note <原话>]`（用户已明确授权就直接记，不重复问）。
 2. **写代码并送审**：会话自己写代码、自己提交，提交信息末尾空一行写 `Work: <ID>`（从 `work.md` 第一次提交起的改动都算这项工作的，之后改 `work.md` 不会重算起点）。配置改动要先提交，然后执行：
    `buildbeat review --repo . --work <ID> [--commit <sha>]`（不写就是 `HEAD`；可能跑很久，脱离宿主短超时启动）。
 3. **修复或裁决阻断项**：审出 P0/P1（或超过 `maxReviewSeverity`）时停在 `WAITING_HUMAN`。修在新提交里再送审，旧轮自动作废；若不同意某条意见，把用户的裁决记入账本：
-   `buildbeat decide --repo . --work <ID> --action accept|dismiss --fingerprint <fp> --as human --by <owner> --note <理由>`（PR 模式下裁决掉最后一条阻断项后自动压实 `run-record.json` 收口）。
+   `buildbeat decide --repo . --work <ID> --action accept|dismiss --fingerprint <fp> --as human --by <owner> --note <理由>`（PR 模式下把所有阻断项全部 `dismiss` 后会自动压实 `run-record.json` 收口；`accept` 表示确认要修，仍会阻断直到修复并重新送审）。
 4. **就绪检查与 PR 摘要**：提交 `delivery/work/<ID>/` 下的送审记录，推送和开 PR 前执行：
    `buildbeat check --repo . --work <ID> --ready`（CI 里可用 `--base <ref>` 自动发现改动的 Work；`not ready` 就按提示处理，不要先推）。需要生成纯本地 PR 证据摘要时跑 `buildbeat status --repo . --work <ID> --pr-body`，经用户授权后再由会话调用 `gh pr create --body-file -` 等宿主工具。
 
@@ -41,7 +41,7 @@ description: BuildBeat 对提交跑项目真实测试，并请没参与写的只
 - `FAILED`：验证没过，或提交改了 `allowedPaths` 之外的目录，或验证后检出不干净。修好再送。
 - `CANCELLED`：工具出了问题（超时、崩溃、exit 75、审查者没交报告或动了文件）。这不是对提交的判定，环境好了再送。
 - 通过或等决定：验证过了、审完了——`approval: pr` 且无阻断问题时直接压实 `run-record.json` 结束为 `SUCCEEDED` 供 PR 携带，不再要求本地再批一次；默认 `approval: local` 停在 `WAITING_HUMAN` 等本地批准。存在未裁决的 P0/P1 时两种模式都会停在 `WAITING_HUMAN`，先修或先裁决。
-- P2、P3 不拦通过，但里面可能有真问题：修 P0/P1 时把平常会碰到的 P2 一起修掉；本轮没有 P0/P1 时，把平常会碰到的列给用户，用户要修再修。
+- 默认配置（`maxReviewSeverity: P2`）下 P2、P3 不拦通过（若项目配置为 `P3`，P2 同样阻断）；即便不阻断，里面也可能有真问题：修 P0/P1 时把平常会碰到的 P2 一起修掉，本轮没有阻断项时把平常会碰到的列给用户，用户要修再修。
 - 输出里有 `stop:`：已经连续 3 轮（或 6、9……轮）审出阻断问题，下方会汇总当前未裁决的阻断项与跨轮重复锚点。先别接着修，停下找用户：说清连续几轮、问题集中在哪、是不是在反复改同一处，请用户在缩小范围、一次性裁决这些问题、继续修三者里选。用户说继续，就修到下一个 `stop:` 再问。
 - 标为 `scope: "pre_existing"` 的既有问题单列展示，不自动阻断（除非用户显式 `accept` 要求本次一并修）。改动超过 1000 行时 `review` 会提示建议拆成两段连续收口。
 
@@ -50,6 +50,8 @@ description: BuildBeat 对提交跑项目真实测试，并请没参与写的只
 ## 执行规则
 
 - 用户只需理解范围、审查结论和决定；命令和编号由会话处理。
+- 一项工作对一个可验收的结果负责。范围内继续推进，不因单个文件或步骤完成就结束。
+- 新会话先读项目入口（`AGENTS.md`）、`work.md`、Git 和 `status`。
 - 写的不审。审查者是另一个上下文里的只读 AI，可以就是用户正在用的工具另开一个无头会话；会话自己说“检查过了”不算证据，只有 Git 和真实命令的结果算。没配审查者的项目只验证不审查，对用户如实说“验证过、没审查”。
 - 决定身份如实记。用户在对话里明确说出的决定，用 `--as human --by <owner>` 转达，记录会注明经 AI 会话录入；会话不得替人批准或擅自裁决阻断项。
 - `delivery/` 跟代码一起进 Git，不要用 `.gitignore` 或 `.git/info/exclude` 排除它。其中的截图、压缩包和日志不进 Git，`templates/gitignore.template` 已写好规则。工作文件夹只放这项工作的记录和它确实要用的少量文件，命令输出和一次性脚本不放进去。
@@ -68,7 +70,7 @@ description: BuildBeat 对提交跑项目真实测试，并请没参与写的只
 - [配合 GitHub Issue 与 Pull Request](docs/guide/13-github-pr.md)
 - [快速开始](docs/guide/01-quickstart.md)
 - [一轮审查与配置](docs/guide/02-workflow-guide.md)
-- [决定与证据（本地审批、关窗与上线回读）](docs/guide/07-approval-guide.md)
-- [接续（代码溯源与读者测试）](docs/guide/11-session-handoff.md)
+- [决定与证据（本地审批、关窗、上线回读与读者测试）](docs/guide/07-approval-guide.md)
+- [接续（跨会话接手与代码溯源）](docs/guide/11-session-handoff.md)
 - [安全边界](docs/guide/09-security-boundaries.md)
 - [只用 Skill 和项目文件（无运行时）](docs/guide/12-without-runtime.md)
