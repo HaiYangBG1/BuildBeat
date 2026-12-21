@@ -1,0 +1,147 @@
+{
+  "run": "RUN-REVIEW-TOOL-FOCUS-02",
+  "work": "WORK-REVIEW-TOOL-FOCUS",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:ea4f1f1d991bc32d6fef7bf85bd761a7c07f047d07b7152318fa2b21a2f40f23"
+  },
+  "startedAt": "2026-12-21T14:34:54.635Z",
+  "finishedAt": "2026-12-21T14:49:43.342Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 665182
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 223522,
+    "stepMs": {
+      "verify": 115181,
+      "review": 108341
+    }
+  },
+  "workspaces": {
+    "RUN-REVIEW-TOOL-FOCUS-02": {
+      "repo": ".",
+      "branch": "run/RUN-REVIEW-TOOL-FOCUS-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-REVIEW-TOOL-FOCUS-02",
+      "base": "7c0b278aef055037a57d0eace3e3035bf09a4b85",
+      "candidate": "f40373a34bce5ee8542f1df0f376c8c9afc505c6"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-TOOL-FOCUS-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "f40373a34bce5ee8542f1df0f376c8c9afc505c6",
+      "digest": "sha256:7fdf540f7b779a1586c3a10390c91f991baf5e6d917bad7aff4916f23ad00f09",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-TOOL-FOCUS-02/logs/review-1.log",
+      "kind": "command",
+      "subject": "f40373a34bce5ee8542f1df0f376c8c9afc505c6",
+      "digest": "sha256:70c9a6f31fa467fe5fd6320a2ee2ff99abd7ced5bd1a52761921bf425813af57",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-REVIEW-TOOL-FOCUS-02/outputs/review-1.json",
+      "kind": "review",
+      "subject": "f40373a34bce5ee8542f1df0f376c8c9afc505c6",
+      "digest": "sha256:be35aecc59133bb0aa776731fe81942bc792b14d7617043fa02eba2b1c42aeb9",
+      "status": "passed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P2",
+          "summary": "中英文 README 仍称审查者修改任何文件都会使该轮作废，但运行时只比较审查前后的 HEAD 和 Git 脏状态，修改被忽略的文件或修改后还原都不会触发作废，应明确检测边界。",
+          "file": "README.en.md",
+          "line": 31,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文 PR 指南仅在未声明 release 的分支明确要求写 result.md，遗漏声明 release 的工作在回读通过后同样需要结果文档才能关窗，英文版还未明确必须是最近一次回读通过。",
+          "file": "docs/guide/13-github-pr.md",
+          "line": 23,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P3",
+          "summary": "中英文 README 的 PR 就绪示例使用了运行时不会输出的终态原因，实际干净送审返回 verified and reviewed; merge approval happens on the pull request，建议与真实输出一致。",
+          "file": "README.md",
+          "line": 116,
+          "category": "documentation",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "f40373a34bce5ee8542f1df0f376c8c9afc505c6",
+        "planDigest": "sha256:cce1c69897a481928e9a90062c27d93fbecab0cd72ef85dd8ced375707879731",
+        "evidenceDigest": "sha256:be35aecc59133bb0aa776731fe81942bc792b14d7617043fa02eba2b1c42aeb9"
+      },
+      "decisionRef": "D-RUN-REVIEW-TOOL-FOCUS-02-1",
+      "actor": {
+        "kind": "human",
+        "id": "haiyang",
+        "source": "flag"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-REVIEW-TOOL-FOCUS-02-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "f40373a34bce5ee8542f1df0f376c8c9afc505c6",
+        "planDigest": "sha256:cce1c69897a481928e9a90062c27d93fbecab0cd72ef85dd8ced375707879731",
+        "evidenceDigest": "sha256:be35aecc59133bb0aa776731fe81942bc792b14d7617043fa02eba2b1c42aeb9"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}
