@@ -1,0 +1,1 @@
+{"ts":"2026-12-21T14:21:30.704Z","decisionRef":"A-WORK-FINDINGS-DEDUP-1","decision":"approved","transition":"accept-work","subject":{"artifact":"work","digest":"sha256:e6d89431cb7d71523878e0df99527bc904170f1a017bcf6cfb3cbde8b3aa8834"},"note":"所有者已确认 #171（场景 A+C）维护范围并授权开工（开干）","by":"haiyang","actor":{"kind":"human","id":"haiyang","source":"flag"}}
