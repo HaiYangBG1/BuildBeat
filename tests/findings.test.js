@@ -379,17 +379,23 @@ test("issue #171 scenario A: pre_existing escalated to new blocks verify-only me
     candidate: sha,
     state: {
       run: { workflowRef: VERIFY_ONLY_NAME },
-      evidence: [{ kind: "command", step: "verify", status: "passed", grade: "L2", subject: sha }],
+      evidence: [
+        { kind: "command", step: "verify", status: "passed", grade: "L2", subject: sha, ref: "logs/verify-1.log" },
+      ],
     },
   });
   const ctrlVerdict = mergeChecks({ requireAcceptance: false, maxSeverity: "P2" }, verifyOnlyCtx(control.root, control.work, ctrlSha));
   assert.equal(ctrlVerdict[0].result, "WAIT_HUMAN");
+  assert.match(ctrlVerdict[0].reason, /1 finding\(s\) of this work more severe than P2 not dismissed/);
 
   // Scenario A: round 1 pre_existing -> round 2 escalated to new -> round 3 same new (Scenario B unchanged).
   const { root, work } = fixture({ prefix: "bb-171-a-" });
-  commit(root, "round 1", { "src/format.js": "export const f = () => 0;\n" });
+  const sha1 = commit(root, "round 1", { "src/format.js": "export const f = () => 0;\n" });
   reviewWith(root, work, { findings: [preExisting] });
   assert.equal(statusRow(root, work).openFindings, 0);
+  const preOnlyVerdict = mergeChecks({ requireAcceptance: false, maxSeverity: "P2" }, verifyOnlyCtx(root, work, sha1));
+  assert.equal(preOnlyVerdict[0].result, "PASS");
+  assert.match(preOnlyVerdict[0].reason, /verified, not reviewed/);
 
   const sha2 = commit(root, "round 2", { "src/format.js": "export const f = (n) => n < 0 ? 0 : n;\n" });
   reviewWith(root, work, { findings: [escalated] });
@@ -408,9 +414,10 @@ test("issue #171 scenario A: pre_existing escalated to new blocks verify-only me
   });
   assert.equal(dupR3.length, 0, "Scenario B stays unchanged: identical in-scope repeat is not duplicated");
 
-  // verify-only mergeChecks blocks just like the control group.
+  // verify-only mergeChecks blocks with the exact finding-account reason, matching the control group.
   const verdict = mergeChecks({ requireAcceptance: false, maxSeverity: "P2" }, verifyOnlyCtx(root, work, sha2));
   assert.equal(verdict[0].result, "WAIT_HUMAN");
+  assert.match(verdict[0].reason, /1 finding\(s\) of this work more severe than P2 not dismissed/);
 
   // Overview aggregates by fingerprint: 1 open blocking finding, no stale pre-existing duplicate.
   const row = statusRow(root, work);
@@ -491,6 +498,25 @@ test("issue #171 scenario C: buildAnchor and overview deduplicate re-raised find
   const row = statusRow(root, work);
   assert.equal(row.findings.length, 1);
   assert.equal(row.findings[0].adjudication, "dismiss");
+
+  // Re-raising a dismissed in-scope finding with scope: "pre_existing" must keep
+  // scope: "new" semantics and the active dismiss ruling in both anchor and overview.
+  recordReviewFindings(root, work, {
+    run: "RUN-02B",
+    step: "review",
+    attempt: 1,
+    findings: [{ ...finding, scope: "pre_existing" }],
+    ts: "2026-12-21T00:01:30.000Z",
+  });
+  const afterDowngradeReRaise = buildAnchor(root, work);
+  assert.equal(afterDowngradeReRaise.findings.length, 1);
+  assert.equal(afterDowngradeReRaise.findings[0].fingerprint, fp);
+  assert.equal(afterDowngradeReRaise.findings[0].scope, "new");
+  assert.equal(afterDowngradeReRaise.findings[0].adjudication, "dismiss");
+  const rowAfterDowngrade = statusRow(root, work);
+  assert.equal(rowAfterDowngrade.findings.length, 1);
+  assert.equal(rowAfterDowngrade.findings[0].scope, "new");
+  assert.equal(rowAfterDowngrade.findings[0].adjudication, "dismiss");
 
   // ANCHOR_CAP (50) boundary: 49 additional unique findings plus 5 more re-raises of fp
   // must still keep all 50 unique fingerprints in buildAnchor without eviction.
