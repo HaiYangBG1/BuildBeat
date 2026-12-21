@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.7.1 — 2026-12-21（维护模式口径收敛、PR 模式免结果文档与关窗、findings 账本升级与锚点去重修复）
 
 - Focused `SKILL.md`, `README.md`, `README.en.md`, `docs/guide/13-github-pr*.md`, `package.json`, and the Claude Code plugin manifests on BuildBeat's maintenance-mode positioning as an independent commit verification and read-only review tool (`#181`, `WORK-REVIEW-TOOL-FOCUS`). In `approval: pr` mode, the default Skill flow narrows to four steps (`work.md` & `accept`, `review`, fix/rule on blockers, `check --ready`) and no longer requires `result.md` or close-out (`decide --action close`). All existing CLI commands, configuration keys, record formats, and `approval: local` workflows remain intact and readable.
 - Fixed findings account scope escalation and anchor deduplication (`#171`, `WORK-FINDINGS-DEDUP`): when a previously recorded `pre_existing` finding is later raised in-scope (`new` or omitted scope), `recordReviewFindings` now appends the escalated row so `verify-only` merge checks, PR-mode `check --ready`, `status` overview, and `status --metrics` reflect the blocker instead of staying masked; `buildAnchor` and `status` overview now aggregate findings by fingerprint (keeping the latest state and active ruling in a single slot while preserving full re-raise history in `review-findings.jsonl`).
