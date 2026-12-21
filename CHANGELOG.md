@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- Fixed findings account scope escalation and anchor deduplication (`#171`, `WORK-FINDINGS-DEDUP`): when a previously recorded `pre_existing` finding is later raised in-scope (`new` or omitted scope), `recordReviewFindings` now appends the escalated row so `verify-only` merge checks, PR-mode `check --ready`, `status` overview, and `status --metrics` reflect the blocker instead of staying masked; `buildAnchor` and `status` overview now aggregate findings by fingerprint (keeping the latest state and active ruling in a single slot while preserving full re-raise history in `review-findings.jsonl`).
+
 ## v6.7.0 — 2026-12-16（可选 PR 协作模式、基线就绪检查、本地 PR 摘要与跨平台单号匹配）
 
 > **Published.** `@haiyangbg/buildbeat@6.7.0` was published on 2026-12-16 from `main` (release PR #176, merge commit `d40d296`, annotated tag `v6.7.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.7.0` (run 49713948041; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.7.0, integrity `sha512-uYNV/0eEF12yh6UamPO8/7crlirWB9OC2giEL6h608LjiqN1qp6XKoXucmJiNodAVLcR5ysuE/KFYN/jzZ4jCQ==`, shasum `dde7712daec48cf13345253b9012ee5134100edc`, 109 files, byte-identical to the tagged source (decompressed tarball SHA-256 `8342b1d7fababa66e7fe7c997918e89b85c69ec6469763af5c4c098538459eaf`); an isolated install prints `6.7.0` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified. The Claude Code plugin is 0.14.0.

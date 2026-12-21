@@ -12,13 +12,19 @@ import {
   FindingsError,
   adjudicateFinding,
   anchorFingerprintFinding,
+  buildAnchor,
   fingerprintFinding,
+  latestFindingsByFingerprint,
   readFindingsAccount,
   recordReviewFindings,
 } from "../src/runtime/findings.js";
+import { mergeChecks } from "../src/policy/policy.js";
+import { VERIFY_ONLY_NAME } from "../src/engine/workflow.js";
+import { workMetrics } from "../src/runtime/metrics.js";
+import { writeFileSync } from "node:fs";
 import { parseEnvelope } from "../src/runtime/orchestrator.js";
 import { DecisionError, approveReview } from "../src/runtime/decisions.js";
-import { addWork, cli, commit, emptyRepo, fixture, git, reviewWith, statusRow, worker } from "./support/review.js";
+import { PROJECT_CONFIG, addWork, cli, commit, emptyRepo, fixture, git, review, reviewWith, statusRow, worker } from "./support/review.js";
 
 test("fingerprints normalize whitespace/case and carry severity as identity", () => {
   const a = fingerprintFinding({ severity: "P1", summary: "Unsafe  single-stage   rollout" });
@@ -336,4 +342,312 @@ test("review passes mainline REVIEW.md read-only and ignores edits made by the c
   assert.ok(seen[0]?.path);
   assert.equal(seen[0].source, "main:REVIEW.md");
   assert.equal(readFileSync(seen[0].path, "utf8"), "# Review Rules\n- Check auth boundaries.\n");
+});
+
+// Issue #171 Scenario A + control: a finding recorded as pre_existing in round 1
+// and escalated to in-scope (new or omitted scope) in round 2 must be recorded
+// so verify-only mergeChecks, status overview, and metrics reflect the blocker.
+test("issue #171 scenario A: pre_existing escalated to new blocks verify-only mergeChecks, overview, and metrics", () => {
+  const preExisting = {
+    severity: "P1",
+    file: "src/format.js",
+    category: "logic",
+    scope: "pre_existing",
+    summary: "negative values formatted as zero",
+  };
+  const escalated = {
+    severity: "P1",
+    file: "src/format.js",
+    category: "logic",
+    scope: "new",
+    summary: "negative values formatted as zero",
+  };
+  const fp = fingerprintFinding(escalated);
+
+  // Control group: raised as undecided new P1 from round 1.
+  const control = fixture({ prefix: "bb-171-ctrl-" });
+  const ctrlSha = commit(control.root, "ctrl change", { "src/format.js": "export const f = () => 0;\n" });
+  recordReviewFindings(control.root, control.work, {
+    run: "RUN-CTRL-01",
+    step: "review",
+    attempt: 1,
+    findings: [escalated],
+    ts: "2026-12-21T00:00:00.000Z",
+  });
+  const verifyOnlyCtx = (root, work, sha) => ({
+    workDir: join(root, "delivery", "work", work),
+    candidate: sha,
+    state: {
+      run: { workflowRef: VERIFY_ONLY_NAME },
+      evidence: [{ kind: "command", step: "verify", status: "passed", grade: "L2", subject: sha }],
+    },
+  });
+  const ctrlVerdict = mergeChecks({ requireAcceptance: false, maxSeverity: "P2" }, verifyOnlyCtx(control.root, control.work, ctrlSha));
+  assert.equal(ctrlVerdict[0].result, "WAIT_HUMAN");
+
+  // Scenario A: round 1 pre_existing -> round 2 escalated to new -> round 3 same new (Scenario B unchanged).
+  const { root, work } = fixture({ prefix: "bb-171-a-" });
+  commit(root, "round 1", { "src/format.js": "export const f = () => 0;\n" });
+  reviewWith(root, work, { findings: [preExisting] });
+  assert.equal(statusRow(root, work).openFindings, 0);
+
+  const sha2 = commit(root, "round 2", { "src/format.js": "export const f = (n) => n < 0 ? 0 : n;\n" });
+  reviewWith(root, work, { findings: [escalated] });
+
+  // Account holds both rows (escalation appended), while a third identical new report does not duplicate (Scenario B unchanged).
+  const afterR2 = readFindingsAccount(root, work).filter((row) => row.kind === "finding");
+  assert.equal(afterR2.length, 2);
+  assert.equal(afterR2[0].scope, "pre_existing");
+  assert.equal(afterR2[1].scope, "new");
+  const dupR3 = recordReviewFindings(root, work, {
+    run: "RUN-EXTRA-03",
+    step: "review",
+    attempt: 1,
+    findings: [escalated],
+    ts: "2026-12-21T00:05:00.000Z",
+  });
+  assert.equal(dupR3.length, 0, "Scenario B stays unchanged: identical in-scope repeat is not duplicated");
+
+  // verify-only mergeChecks blocks just like the control group.
+  const verdict = mergeChecks({ requireAcceptance: false, maxSeverity: "P2" }, verifyOnlyCtx(root, work, sha2));
+  assert.equal(verdict[0].result, "WAIT_HUMAN");
+
+  // Overview aggregates by fingerprint: 1 open blocking finding, no stale pre-existing duplicate.
+  const row = statusRow(root, work);
+  assert.equal(row.openFindings, 1);
+  assert.equal(row.findings.length, 1);
+  assert.equal(row.findings[0].fingerprint, fp);
+  assert.equal(row.findings[0].scope, "new");
+  const statusOut = cli(["status", "--repo", root, "--work", work]).out;
+  assert.doesNotMatch(statusOut, /pre-existing \(non-blocking\):/);
+  assert.match(statusOut, /unadjudicated P0\/P1 findings 1/);
+
+  // Metrics reflect the escalated blocking finding in round 2.
+  const metrics = workMetrics(root, work);
+  assert.equal(metrics.blocking, 1);
+  assert.deepEqual(metrics.blockingPerRound, [0, 1]);
+
+  // Omitted scope also escalates a prior pre_existing row.
+  const implicit = emptyRepo("bb-171-implicit-");
+  recordReviewFindings(implicit, "WORK-I", {
+    run: "RUN-I-01",
+    step: "review",
+    attempt: 1,
+    findings: [{ severity: "P1", summary: "omitted scope check", scope: "pre_existing" }],
+    ts: "2026-12-21T00:00:00.000Z",
+  });
+  const upgraded = recordReviewFindings(implicit, "WORK-I", {
+    run: "RUN-I-02",
+    step: "review",
+    attempt: 1,
+    findings: [{ severity: "P1", summary: "omitted scope check" }],
+    ts: "2026-12-21T00:01:00.000Z",
+  });
+  assert.equal(upgraded.length, 1);
+});
+
+// Issue #171 Scenario C + ANCHOR_CAP boundary + legacy record compatibility:
+// buildAnchor and status overview deduplicate by fingerprint while keeping
+// re-raise history in review-findings.jsonl.
+test("issue #171 scenario C: buildAnchor and overview deduplicate re-raised findings, preserve ANCHOR_CAP slots, and read legacy rows", () => {
+  const { root, work } = fixture({ prefix: "bb-171-c-" });
+  const finding = {
+    severity: "P1",
+    file: "src/format.js",
+    category: "logic",
+    scope: "new",
+    summary: "negative values formatted as zero",
+  };
+  const fp = fingerprintFinding(finding);
+
+  recordReviewFindings(root, work, {
+    run: "RUN-01",
+    step: "review",
+    attempt: 1,
+    findings: [finding],
+    ts: "2026-12-21T00:00:00.000Z",
+  });
+  adjudicateFinding(root, work, { fingerprint: fp, action: "dismiss", by: "owner", as: "human", note: "intended" });
+  recordReviewFindings(root, work, {
+    run: "RUN-02",
+    step: "review",
+    attempt: 1,
+    findings: [finding],
+    ts: "2026-12-21T00:01:00.000Z",
+  });
+
+  // Raw ledger preserves re-raise history (2 finding rows + 1 adjudication).
+  const raw = readFindingsAccount(root, work);
+  assert.equal(raw.filter((r) => r.kind === "finding").length, 2);
+  assert.equal(raw.filter((r) => r.reRaised).length, 1);
+
+  // buildAnchor deduplicates to 1 slot with the active dismiss ruling.
+  const anchor = buildAnchor(root, work);
+  assert.equal(anchor.findings.length, 1);
+  assert.equal(anchor.findings[0].fingerprint, fp);
+  assert.equal(anchor.findings[0].adjudication, "dismiss");
+
+  // Status overview also aggregates by fingerprint (1 entry, not 2).
+  const row = statusRow(root, work);
+  assert.equal(row.findings.length, 1);
+  assert.equal(row.findings[0].adjudication, "dismiss");
+
+  // ANCHOR_CAP (50) boundary: 49 additional unique findings plus 5 more re-raises of fp
+  // must still keep all 50 unique fingerprints in buildAnchor without eviction.
+  const extras = Array.from({ length: 49 }, (_, i) => ({
+    severity: "P2",
+    summary: `unique finding number ${i + 1}`,
+  }));
+  recordReviewFindings(root, work, {
+    run: "RUN-03",
+    step: "review",
+    attempt: 1,
+    findings: extras,
+    ts: "2026-12-21T00:02:00.000Z",
+  });
+  for (let r = 4; r <= 8; r += 1) {
+    recordReviewFindings(root, work, {
+      run: `RUN-0${r}`,
+      step: "review",
+      attempt: 1,
+      findings: [finding],
+      ts: `2026-12-21T00:0${r}:00.000Z`,
+    });
+  }
+  const capped = buildAnchor(root, work);
+  assert.equal(capped.findings.length, 50);
+  assert.equal(new Set(capped.findings.map((f) => f.fingerprint)).size, 50);
+  assert.equal(capped.findings.at(-1).fingerprint, fp);
+  assert.equal(capped.findings.at(-1).adjudication, "dismiss");
+
+  // Exceeding 50 unique findings keeps the 50 most recent unique fingerprints.
+  const overflow = Array.from({ length: 5 }, (_, i) => ({
+    severity: "P2",
+    summary: `overflow finding ${i + 1}`,
+  }));
+  recordReviewFindings(root, work, {
+    run: "RUN-09",
+    step: "review",
+    attempt: 1,
+    findings: overflow,
+    ts: "2026-12-21T00:09:00.000Z",
+  });
+  const afterOverflow = buildAnchor(root, work);
+  assert.equal(afterOverflow.findings.length, 50);
+  assert.equal(new Set(afterOverflow.findings.map((f) => f.fingerprint)).size, 50);
+  assert.equal(afterOverflow.findings.at(-1).summary, "overflow finding 5");
+
+  // Legacy account format (without file/line/category/scope/anchorFingerprint) remains readable.
+  const legacy = emptyRepo("bb-171-legacy-");
+  const legacyWork = "WORK-LEG";
+  addWork(legacy, legacyWork);
+  const legacyFp = fingerprintFinding({ severity: "P1", summary: "legacy issue" });
+  writeFileSync(
+    join(legacy, "delivery", "work", legacyWork, "review-findings.jsonl"),
+    `${JSON.stringify({ ts: "2026-08-31T00:00:00.000Z", kind: "finding", run: "RUN-LEG-01", step: "review", attempt: 1, id: "F-1", severity: "P1", summary: "legacy issue", fingerprint: legacyFp })}\n`,
+    "utf8",
+  );
+  const legAgg = latestFindingsByFingerprint(readFindingsAccount(legacy, legacyWork));
+  assert.equal(legAgg.length, 1);
+  assert.equal(legAgg[0].fingerprint, legacyFp);
+  const legAnchor = buildAnchor(legacy, legacyWork);
+  assert.equal(legAnchor.findings.length, 1);
+  assert.equal(legAnchor.findings[0].adjudication, "open");
+});
+
+// Issue #171 PR-mode check --ready verify-only parity with local mergeChecks:
+// an escalated pre_existing -> new P1 blocks both verify-only review settlement
+// and PR-mode `check --ready` until explicitly dismissed and committed.
+test("issue #171 PR-mode check --ready verify-only path matches local mergeChecks on escalated findings", () => {
+  const preExisting = {
+    severity: "P1",
+    file: "src/format.js",
+    category: "logic",
+    scope: "pre_existing",
+    summary: "negative values formatted as zero",
+  };
+  const escalated = {
+    severity: "P1",
+    file: "src/format.js",
+    category: "logic",
+    scope: "new",
+    summary: "negative values formatted as zero",
+  };
+  const fp = fingerprintFinding(escalated);
+
+  const { root, work } = fixture({
+    prefix: "bb-171-pr-vo-",
+    projectConfig: `approval: pr\n${PROJECT_CONFIG}`,
+  });
+  git(root, ["checkout", "-q", "-b", "feat/pr-verify-only"]);
+
+  // Round 1: reviewer raises pre_existing P1 (clean in PR mode).
+  commit(root, `r1\n\nWork: ${work}`, {
+    "src/feature.txt": "ok\n",
+    "src/format.js": "export const f = () => 0;\n",
+  });
+  const r1 = reviewWith(root, work, { findings: [preExisting], checks: { approval: "pr" } });
+  assert.equal(r1.state.run.status, "SUCCEEDED");
+
+  // Round 2: reviewer escalates same finding to scope: "new" (stops in WAITING_HUMAN, appends escalated row).
+  commit(root, `r2\n\nWork: ${work}`, { "src/format.js": "export const f = (n) => n < 0 ? 0 : n;\n" });
+  const r2 = reviewWith(root, work, { findings: [escalated], checks: { approval: "pr" } });
+  assert.equal(r2.state.run.status, "WAITING_HUMAN");
+
+  // Round 3: project drops reviewer (verify-only in PR mode via CLI) — must still block on the escalated P1.
+  const cfgPath = join(root, "delivery", "run-config.yaml");
+  const cfgWithoutReviewer = readFileSync(cfgPath, "utf8").split(/\n  reviewer:/)[0] + "\n";
+  commit(root, `r3 verify-only\n\nWork: ${work}`, {
+    "delivery/run-config.yaml": cfgWithoutReviewer,
+    "src/format.js": "export const f = (n) => (n < 0 ? 0 : n);\n",
+  });
+  const r3 = review(root, work);
+  assert.equal(r3.status, 0, r3.all);
+  assert.equal(statusRow(root, work).latest.status, "WAITING_HUMAN");
+  assert.equal(statusRow(root, work).latest.reviewed, false);
+
+  // Even if a committed verify-only run-record claims SUCCEEDED, `check --ready` fails closed on the undismissed escalated P1.
+  const candidate = git(root, ["rev-parse", "HEAD"]);
+  const r1Record = JSON.parse(readFileSync(join(root, "delivery", "work", work, "runs", r1.runId, "run-record.json"), "utf8"));
+  const runId = "RUN-A-04";
+  const futureStart = new Date(Date.now() + 60_000).toISOString();
+  const futureFinish = new Date(Date.now() + 120_000).toISOString();
+  const fakeRecord = {
+    version: 1,
+    pass: true,
+    work,
+    run: runId,
+    workflow: VERIFY_ONLY_NAME,
+    planDigest: r1Record.planDigest,
+    startedAt: futureStart,
+    finishedAt: futureFinish,
+    terminal: { status: "SUCCEEDED", reason: "verified, not reviewed" },
+    deliveryChecks: { enabled: true, maxSeverity: "P2", requireAcceptance: true, requireScreenshot: false, approval: "pr" },
+    workspaces: { [runId]: { base: candidate, candidate } },
+    evidence: [
+      { kind: "command", step: "verify", status: "passed", grade: "L2", subject: candidate, ref: "logs/verify-1.log", digest: `sha256:${"a".repeat(64)}` },
+    ],
+    approvals: [],
+  };
+  const recordRel = `delivery/work/${work}/runs/${runId}/run-record.json`;
+  const findingsRel = `delivery/work/${work}/review-findings.jsonl`;
+  const findingsContent = readFileSync(join(root, findingsRel), "utf8");
+  rmSync(join(root, ".buildbeat", "runtime"), { recursive: true, force: true });
+  commit(root, `commit verify-only record\n\nWork: ${work}`, {
+    [recordRel]: `${JSON.stringify(fakeRecord, null, 2)}\n`,
+    [findingsRel]: findingsContent,
+  });
+
+  const notReady = cli(["check", "--repo", root, "--work", work, "--ready"]);
+  assert.equal(notReady.status, 1, notReady.all);
+  assert.match(notReady.all, /verify-only and 1 finding\(s\).*not dismissed/);
+
+  // Dismissing the escalated P1 and committing review-findings.jsonl makes `check --ready` pass.
+  adjudicateFinding(root, work, { fingerprint: fp, action: "dismiss", by: "owner", as: "human", note: "checked" });
+  commit(root, `commit dismissal\n\nWork: ${work}`, {
+    [findingsRel]: readFileSync(join(root, findingsRel), "utf8"),
+  });
+  const ready = cli(["check", "--repo", root, "--work", work, "--ready"]);
+  assert.equal(ready.status, 0, ready.all);
+  assert.match(ready.out, /^ready:/);
 });

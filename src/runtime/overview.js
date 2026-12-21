@@ -17,6 +17,7 @@ import {
   formatFindingLocation,
   isPreExisting,
   latestAdjudications,
+  latestFindingsByFingerprint,
   readFindingsAccount,
 } from "./findings.js";
 import { nextReply } from "./hints.js";
@@ -321,9 +322,9 @@ export function computeOverview(
     const raised = runs.filter((run) => run.reviewed).at(-1)?.reviewed ?? null;
     const standing = (row) =>
       adjudicated.get(row.fingerprint)?.action ?? (!raised || raised.includes(row.fingerprint) ? "open" : "not raised again");
-    const openFindings = findingRows.filter(
+    const uniqueFindings = latestFindingsByFingerprint(findingRows);
+    const openFindings = uniqueFindings.filter(
       (row) =>
-        row.kind === "finding" &&
         (row.severity === "P0" || row.severity === "P1") &&
         standing(row) === "open" &&
         !isPreExisting(row),
@@ -489,16 +490,14 @@ export function computeOverview(
       ...(description.exists ? { workArtifact: "work" } : {}),
       envFacts,
       openFindings,
-      findings: findingRows
-        .filter((item) => item.kind === "finding")
-        .map((item) => {
-          const verdict = adjudicated.get(item.fingerprint);
-          return {
-            ...item,
-            adjudication: standing(item),
-            ...(verdict ? { adjudicatedBy: describeActor(verdict) } : {}),
-          };
-        }),
+      findings: uniqueFindings.map((item) => {
+        const verdict = adjudicated.get(item.fingerprint);
+        return {
+          ...item,
+          adjudication: standing(item),
+          ...(verdict ? { adjudicatedBy: describeActor(verdict) } : {}),
+        };
+      }),
       // Who decided what, as recorded: rows written before identities were
       // recorded say so rather than being read as a person's decision. The
       // full list comes with a single-work view; a merge approval the AI

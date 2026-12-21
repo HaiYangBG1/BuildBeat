@@ -220,20 +220,54 @@ export function latestAdjudications(rows) {
   return map;
 }
 
+// Latest finding row per fingerprint in append order of the most recent
+// occurrence. Once any row for a fingerprint is in-scope (not pre_existing),
+// an older or later pre_existing row cannot downgrade it back to non-blocking.
+export function latestFindingsByFingerprint(rows) {
+  const byFingerprint = new Map();
+  for (const row of rows) {
+    if (row.kind !== "finding") {
+      continue;
+    }
+    const fingerprint =
+      typeof row.fingerprint === "string" && row.fingerprint.length > 0
+        ? row.fingerprint
+        : fingerprintFinding(row);
+    const prev = byFingerprint.get(fingerprint);
+    const merged =
+      prev && !isPreExisting(prev) && isPreExisting(row)
+        ? { ...row, fingerprint, scope: "new" }
+        : row.fingerprint === fingerprint
+          ? row
+          : { ...row, fingerprint };
+    byFingerprint.delete(fingerprint);
+    byFingerprint.set(fingerprint, merged);
+  }
+  return [...byFingerprint.values()];
+}
+
 // Records one review attempt's findings into the account. Fingerprints that
-// already have a finding row are not duplicated; a finding whose fingerprint
-// a human dismissed is recorded as a re-raise attempt so the oscillation is
-// visible in the account, not just absent from the routing.
+// already have an in-scope finding row are not duplicated; a finding whose
+// fingerprint escalated from pre_existing to in-scope (new) is appended so
+// verify-only checks, overview, and metrics do not stay masked by the earlier
+// pre_existing row. A finding whose fingerprint a human dismissed is recorded
+// as a re-raise attempt so the oscillation stays visible in the account.
 export function recordReviewFindings(repoRoot, workId, { run, step, attempt, findings, ts }) {
   const rows = readFindingsAccount(repoRoot, workId);
   const adjudicated = latestAdjudications(rows);
   const known = new Set(rows.filter((row) => row.kind === "finding").map((row) => row.fingerprint));
+  const knownInScope = new Set(
+    rows
+      .filter((row) => row.kind === "finding" && !isPreExisting(row))
+      .map((row) => row.fingerprint),
+  );
   const recorded = [];
   for (const [index, finding] of findings.entries()) {
     const fingerprint = fingerprintFinding(finding);
     const anchorFingerprint = anchorFingerprintFinding(finding);
     const dismissed = adjudicated.get(fingerprint)?.action === "dismiss";
-    if (known.has(fingerprint) && !dismissed) {
+    const escalated = !isPreExisting(finding) && !knownInScope.has(fingerprint);
+    if (known.has(fingerprint) && !dismissed && !escalated) {
       continue;
     }
     const row = {
@@ -255,6 +289,9 @@ export function recordReviewFindings(repoRoot, workId, { run, step, attempt, fin
     };
     appendRow(repoRoot, workId, row);
     known.add(fingerprint);
+    if (!isPreExisting(finding)) {
+      knownInScope.add(fingerprint);
+    }
     recorded.push(row);
   }
   return recorded;
@@ -296,20 +333,18 @@ export function buildAnchor(repoRoot, workId) {
     return null;
   }
   const adjudicated = latestAdjudications(rows);
-  const entries = rows
-    .filter((row) => row.kind === "finding")
-    .map((row) => ({
-      fingerprint: row.fingerprint,
-      ...(row.anchorFingerprint ? { anchorFingerprint: row.anchorFingerprint } : {}),
-      severity: row.severity,
-      ...(row.file ? { file: row.file } : {}),
-      ...(row.line ? { line: row.line } : {}),
-      ...(row.category ? { category: row.category } : {}),
-      ...(row.scope ? { scope: row.scope } : {}),
-      summary:
-        row.summary.length > SUMMARY_CAP ? `${row.summary.slice(0, SUMMARY_CAP)}…` : row.summary,
-      adjudication: adjudicated.get(row.fingerprint)?.action ?? "open",
-    }));
+  const entries = latestFindingsByFingerprint(rows).map((row) => ({
+    fingerprint: row.fingerprint,
+    ...(row.anchorFingerprint ? { anchorFingerprint: row.anchorFingerprint } : {}),
+    severity: row.severity,
+    ...(row.file ? { file: row.file } : {}),
+    ...(row.line ? { line: row.line } : {}),
+    ...(row.category ? { category: row.category } : {}),
+    ...(row.scope ? { scope: row.scope } : {}),
+    summary:
+      row.summary.length > SUMMARY_CAP ? `${row.summary.slice(0, SUMMARY_CAP)}…` : row.summary,
+    adjudication: adjudicated.get(row.fingerprint)?.action ?? "open",
+  }));
   return {
     account: findingsAccountRef(workId),
     findings: entries.slice(-ANCHOR_CAP),
