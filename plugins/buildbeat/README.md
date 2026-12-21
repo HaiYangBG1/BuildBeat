@@ -1,6 +1,6 @@
 # BuildBeat Claude Code plugin
 
-Git-based project context management. This plugin guides people and AI sessions to keep why each piece of work was done, what was decided and where it stands in the project's Git, next to the code, so any session, tool or person can carry on. With the optional runtime, a commit is verified with the project's own tests, reviewed read-only by another AI, and approved by a human, with the approval bound to that commit.
+Independent read-only AI review and real test verification for committed changes (maintenance mode). This plugin guides Claude Code sessions through BuildBeat's four-step PR review flow (`work.md` & `accept`, `review`, ruling on blocking findings, and `check --ready`) without requiring `result.md` or close-out when Issues and PRs track requirements and merge approvals. All existing local-approval (`approval: local`), close-out, tracing, and release-readback flows remain supported via the guides.
 
 ## Install and use
 
@@ -10,9 +10,9 @@ Git-based project context management. This plugin guides people and AI sessions 
 /buildbeat:buildbeat
 ```
 
-For a local source checkout, replace the marketplace address with its absolute path. Invoke `/buildbeat:buildbeat` and ask the session to read the target project's entry point, inspect current work and pending decisions, and identify the next step. See [session handoffs](docs/guide/11-session-handoff.en.md).
+For a local source checkout, replace the marketplace address with its absolute path. Invoke `/buildbeat:buildbeat` in the target project to run verification, independent read-only review, and readiness checks. See [Using BuildBeat with GitHub Issues and Pull Requests](docs/guide/13-github-pr.en.md) for `approval: pr` projects, or [Decisions & Evidence](docs/guide/07-approval-guide.en.md) for `approval: local`.
 
-The plugin supplies the Skill, templates, and documentation. That alone is enough to keep each work's context in the project's Git: see [Skill and project files only](docs/guide/12-without-runtime.en.md). For verification and independent review of a commit, approval bound to it, and the runtime's checks of those records, install the runtime separately, following the [main README](https://github.com/HaiYangBG1/BuildBeat/blob/main/README.en.md); source templates may require a newer runtime than the published stable package. Check plugin loading through the invocation above and, once the runtime is installed, its availability with `buildbeat status --repo .` in the target project. A CLI response does not establish that the project has its first Work configured.
+The plugin supplies the Skill, templates, and documentation. Install the `@haiyangbg/buildbeat` runtime separately (following the [main README](https://github.com/HaiYangBG1/BuildBeat/blob/main/README.en.md)) to run commit verification, independent read-only review, and `check --ready`; without the runtime, see [Skill and project files only](docs/guide/12-without-runtime.en.md). Check runtime availability with `buildbeat --version` and `buildbeat check --repo .` in the target project.
 
 ## Packaging boundary
 

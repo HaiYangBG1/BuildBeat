@@ -20,7 +20,7 @@ What changes in `pr` mode:
 
 - **Clean reviews compact their record immediately**: when `buildbeat review` passes verification and independent review with no undismissed blocking finding, the run finishes `SUCCEEDED` with `approvals: []` and writes `delivery/work/<ID>/runs/<RUN>/run-record.json` so CI can verify it — without recording a fake local merge approval.
 - **Blocking findings still stop for a person**: any undismissed P0/P1 (or finding above `maxReviewSeverity`) leaves the run in `WAITING_HUMAN`. Fix in a new commit and run `buildbeat review` again, or dismiss the blocking findings with `buildbeat decide --action dismiss`; once every blocking finding is dismissed, the waiting run settles cleanly for the PR.
-- **Close out in the same PR**: on repositories with protected default branches, you can write `delivery/work/<ID>/result.md` and run `buildbeat decide --action close` on the PR branch before merging (`check --ready` allows commits after the reviewed candidate that touch only `delivery/work/<ID>/`), avoiding a second closeout PR. Works that declare `release:` still close after the release readback passes.
+- **No `result.md` or close-out required by default**: when Issues and PRs hold requirements, outcomes, and status, `check --ready` does not require `result.md` or `decide --action close`. Only write `result.md` and close out if a work explicitly declares `release:` readback or your project still asks for it (`check --ready` continues to allow post-candidate commits touching only `delivery/work/<ID>/`).
 
 ## 2. Keep `work.md` lean alongside an Issue
 
@@ -38,13 +38,13 @@ Small routine edits (such as copy fixes) can go straight through an Issue and PR
 In PR mode, an AI session follows this sequence (asking for your authorization before pushing or opening the PR):
 
 ```bash
-# 1. Verify and review the committed change on your branch
+# 1. Verify and review the committed change on your branch (after committing and accepting work.md)
 buildbeat review --repo . --work WORK-X
 
-# 2. (Optional) Close out on the PR branch when no post-release readback is declared
-buildbeat decide --repo . --work WORK-X --action close --as human --by <you>
+# 2. If blocking findings appear, fix in a new commit and review again, or record a human ruling:
+# buildbeat decide --repo . --work WORK-X --action dismiss --fingerprint <fp> --as human --by <you> --note "<reason>"
 
-# 3. After committing delivery/work/WORK-X/, check readiness before pushing
+# 3. After committing delivery/work/WORK-X/, check readiness before pushing (no result.md or close-out needed)
 buildbeat check --repo . --work WORK-X --ready
 
 # 4. Generate a pure-local Markdown PR summary and pipe it to gh after authorization
