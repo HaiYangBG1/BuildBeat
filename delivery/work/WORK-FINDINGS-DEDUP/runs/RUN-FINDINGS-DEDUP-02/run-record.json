@@ -1,0 +1,122 @@
+{
+  "run": "RUN-FINDINGS-DEDUP-02",
+  "work": "WORK-FINDINGS-DEDUP",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:4b8216d3393242ac70139a1fadc1707e4bb676216c726a42cd7957d5a526dc47"
+  },
+  "startedAt": "2026-12-21T14:44:48.553Z",
+  "finishedAt": "2026-12-21T14:49:44.421Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 80686
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 215180,
+    "stepMs": {
+      "verify": 162304,
+      "review": 52876
+    }
+  },
+  "workspaces": {
+    "RUN-FINDINGS-DEDUP-02": {
+      "repo": ".",
+      "branch": "run/RUN-FINDINGS-DEDUP-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-FINDINGS-DEDUP-02",
+      "base": "5e22cd95a64129bae6724787148e657c45f6e62f",
+      "candidate": "75afa527b542e9b053f50da4ea95efcb14845ba5"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-FINDINGS-DEDUP-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "75afa527b542e9b053f50da4ea95efcb14845ba5",
+      "digest": "sha256:e2eefff0b32acb516027a84f797b4eb4b2ce9e0037448f81e0a128372d3ece1b",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-FINDINGS-DEDUP-02/logs/review-1.log",
+      "kind": "command",
+      "subject": "75afa527b542e9b053f50da4ea95efcb14845ba5",
+      "digest": "sha256:4a47ec5f61ab77fbf6a0464c8142e86d3b94cee538a2fa8a46c93db8e177a8c8",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-FINDINGS-DEDUP-02/outputs/review-1.json",
+      "kind": "review",
+      "subject": "75afa527b542e9b053f50da4ea95efcb14845ba5",
+      "digest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75",
+      "status": "passed",
+      "grade": "L2",
+      "findings": []
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "75afa527b542e9b053f50da4ea95efcb14845ba5",
+        "planDigest": "sha256:e6d89431cb7d71523878e0df99527bc904170f1a017bcf6cfb3cbde8b3aa8834",
+        "evidenceDigest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75"
+      },
+      "decisionRef": "D-RUN-FINDINGS-DEDUP-02-1",
+      "actor": {
+        "kind": "human",
+        "id": "haiyang",
+        "source": "flag"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-FINDINGS-DEDUP-02-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "75afa527b542e9b053f50da4ea95efcb14845ba5",
+        "planDigest": "sha256:e6d89431cb7d71523878e0df99527bc904170f1a017bcf6cfb3cbde8b3aa8834",
+        "evidenceDigest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}

@@ -1,0 +1,112 @@
+{
+  "run": "RUN-FINDINGS-DEDUP-01",
+  "work": "WORK-FINDINGS-DEDUP",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-FINDINGS-DEDUP-02 (same work WORK-FINDINGS-DEDUP)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:27fef89f3eff6b5b1c675b70ed5fb5ee05e0157c3272e76df8e3626f21404bc5"
+  },
+  "startedAt": "2026-12-21T14:38:50.221Z",
+  "finishedAt": "2026-12-21T14:44:48.550Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 98213
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 260111,
+    "stepMs": {
+      "verify": 124582,
+      "review": 135529
+    }
+  },
+  "workspaces": {
+    "RUN-FINDINGS-DEDUP-01": {
+      "repo": ".",
+      "branch": "run/RUN-FINDINGS-DEDUP-01",
+      "worktreePath": ".buildbeat/worktrees/RUN-FINDINGS-DEDUP-01",
+      "base": "5e22cd95a64129bae6724787148e657c45f6e62f",
+      "candidate": "0b8f1d2810ce6126d87e21f81a603a11d710e5aa"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-FINDINGS-DEDUP-01/logs/verify-1.log",
+      "kind": "command",
+      "subject": "0b8f1d2810ce6126d87e21f81a603a11d710e5aa",
+      "digest": "sha256:4f4fa8fc39ddf1ed7f41acdf67c354a9368a9606966d5671ac0e62291c7a0ffe",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-FINDINGS-DEDUP-01/logs/review-1.log",
+      "kind": "command",
+      "subject": "0b8f1d2810ce6126d87e21f81a603a11d710e5aa",
+      "digest": "sha256:97da4f2f1fbbfd66bca2aa215f1090435c4cc43378eb814408a04311f13d7f7a",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-FINDINGS-DEDUP-01/outputs/review-1.json",
+      "kind": "review",
+      "subject": "0b8f1d2810ce6126d87e21f81a603a11d710e5aa",
+      "digest": "sha256:a4146ac99a52ae85da1a2b7def30535168fd4aefdedd29c31fa45a4343a7b550",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "场景 A 和对照组的验证证据缺少 ref，导致 mergeChecks 在读取账本前就因缺少有效验证证据返回 WAIT_HUMAN，即使账本为空也能通过断言，未验证切换到 verify-only 后是否因未裁决的升级 P1 被拦截；应补充有效的 verify 日志引用并断言阻断原因。",
+          "file": "tests/findings.test.js",
+          "line": 382,
+          "category": "test-gap",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "场景 C 始终以 new 重提同一指纹，未覆盖工作说明明确要求的已升级问题被驳回后以 pre_existing 重提时，锚点与概览仍保留 new 语义及最新裁决的分支。",
+          "file": "tests/findings.test.js",
+          "line": 475,
+          "category": "test-gap",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
