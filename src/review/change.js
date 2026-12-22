@@ -16,7 +16,7 @@ const SECRET_NAME = /^(\.env(\..+)?|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|e
 const SECRET_EXAMPLE = /\.(example|sample|template|dist|pub)$/i;
 const MAX_NEW_FILE = 2 * 1024 * 1024;
 
-// Lock files and bundles: not worth a reviewer's time beside other files.
+// Lock files and bundles: read only when nothing else changed.
 const GENERATED = [
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock)$/,
   /\.min\.(js|css)$/,
@@ -165,7 +165,7 @@ export function captureChange({ repoRoot, branch }, { base: named = null, name =
 // What was reviewed last, moved to where the branch starts now: what the
 // mainline brought in between is not this branch's doing. A conflict stays in
 // the text, so resolving it shows as the change it is. Git before 2.40 cannot
-// do this, and the mainline's part of a shared file is shown along then.
+// do this: the whole change counts as new then.
 export function carriedOver(repoRoot, { commit, base }, now) {
   if (base === now) {
     return commit;
@@ -174,15 +174,14 @@ export function carriedOver(repoRoot, { commit, base }, now) {
   try {
     return firstLine(git(repoRoot, ["merge-tree", "--write-tree", `--merge-base=${base}`, now, commit]));
   } catch (error) {
-    return error.status === 1 && error.stdout ? firstLine(String(error.stdout)) : commit;
+    return error.status === 1 && error.stdout ? firstLine(String(error.stdout)) : now;
   }
 }
 
 // The difference between two commits as a reviewer should read it: every
 // changed file by name, and the text of those worth reading, within a size
-// one prompt can hold. `alone`: lock files and bundles are worth reading when
-// nothing else changed.
-export function readableDiff(repoRoot, from, to, { only = null, alone = false } = {}) {
+// one prompt can hold.
+export function readableDiff(repoRoot, from, to, { only = null } = {}) {
   const args = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", from, to];
   const fields = git(repoRoot, ["diff", "--numstat", "-z", ...args]).split("\0");
   const files = [];
@@ -222,11 +221,11 @@ export function readableDiff(repoRoot, from, to, { only = null, alone = false } 
   let shown = files
     .map((file, index) => ({ ...file, index, text: parts[index], generated: GENERATED.some((pattern) => pattern.test(file.path)) }))
     .filter((file) => !only || only.has(file.path) || only.has(file.from));
-  const onlyGenerated = alone && shown.length > 0 && shown.every((file) => file.generated || RECORDS.test(file.path));
+  const more = shown.some((file) => !file.generated && !RECORDS.test(file.path));
   shown = shown
     .map(({ generated, ...file }) => ({
       ...file,
-      why: RECORDS.test(file.path) || (generated && !onlyGenerated)
+      why: RECORDS.test(file.path) || (generated && more)
         ? "generated or records"
         : file.binary
           ? "binary"
@@ -250,7 +249,6 @@ export function readableDiff(repoRoot, from, to, { only = null, alone = false } 
   shown = shown.map(({ index, ...file }) => file);
   return {
     files: shown,
-    onlyGenerated,
     reviewable: shown.filter((file) => file.why !== "generated or records"),
     added: shown.reduce((sum, file) => sum + file.added, 0),
     removed: shown.reduce((sum, file) => sum + file.removed, 0),

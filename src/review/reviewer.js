@@ -36,40 +36,46 @@ export function answerSchema({ again }) {
 }
 
 const given = (args, ...names) => args.some((arg) => names.some((name) => arg === name || arg.startsWith(`${name}=`)));
-const without = (args, names) => args.filter((arg, index) => !given([arg], ...names) && !names.includes(args[index - 1]));
+// `args` without these options and whatever follows them up to the next one.
+function without(args, names) {
+  let dropping = false;
+  return args.filter((arg) => {
+    dropping = arg.startsWith("-") && arg !== "-" ? given([arg], ...names) : dropping;
+    return !dropping;
+  });
+}
 
-// `base` is how a tool is called when nobody configured it; `defaults` what a
-// review needs and the arguments at hand, a project's own included, leave
-// open; `flags` how the answer comes back; `once` those of them the tool
-// refuses to be given twice.
+// `base` is how a tool is called when nobody configured it. `flags` is what a
+// self review needs on top of a project's own arguments, and `sets` the
+// options that are its to give: it only reads, whatever a project allows its
+// reviewer, and it says how the answer comes back.
 const TOOLS = {
   codex: {
     author: "codex",
     env: ["CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL"],
     base: ["exec"],
-    defaults: (own) => [
-      ...(given(own, "-s", "--sandbox", "--full-auto", "--yolo", "--dangerously-bypass-approvals-and-sandbox") || own.some((arg) => /^(-c|--config=)?sandbox_mode\s*=/.test(arg)) ? [] : ["-s", "read-only"]),
+    sets: ["-s", "--sandbox", "--full-auto", "--yolo", "--dangerously-bypass-approvals-and-sandbox", "--color", "--output-schema", "-o", "--output-last-message"],
+    flags: (own, { schemaPath, answerPath }) => [
+      "-s", "read-only",
       // High, whatever the user's own setting is: xhigh took two to three
       // times as long for the same findings.
       ...(given(own, "-p", "--profile") || own.some((arg) => arg.includes("model_reasoning_effort")) ? [] : ["-c", 'model_reasoning_effort="high"']),
+      // Without a prompt among its arguments it reads the one on stdin.
+      "--color", "never", "--output-schema", schemaPath, "-o", answerPath,
     ],
-    // Without a prompt among its arguments it reads the one on stdin.
-    flags: ({ schemaPath, answerPath }) => ["--color", "never", "--output-schema", schemaPath, "-o", answerPath],
-    once: ["--color", "--output-schema", "-o", "--output-last-message"],
     answer: ({ answerPath }) => readFileSync(answerPath, "utf8"),
   },
   claude: {
     author: "claude-code",
     env: ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"],
-    base: ["-p", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"],
-    // Reading tools only: nothing here can write or run a command.
-    defaults: (own) => [
-      ...(given(own, "--tools", "--allowedTools", "--allowed-tools") ? [] : ["--tools", "Read,Grep,Glob"]),
-      ...(given(own, "--permission-mode", "--dangerously-skip-permissions") ? [] : ["--permission-mode", "dontAsk"]),
+    base: ["-p", "--disable-slash-commands", "--no-session-persistence"],
+    sets: ["--tools", "--allowedTools", "--allowed-tools", "--permission-mode", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--strict-mcp-config", "--output-format", "--json-schema"],
+    flags: (own, { schema, dir }) => [
+      // Reading tools only: nothing here can write or run a command.
+      "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk", "--strict-mcp-config",
+      // The parts of a change too long for the prompt lie in `dir`.
+      "--add-dir", dir, "--output-format", "json", "--json-schema", JSON.stringify(schema),
     ],
-    // The parts of a change too long for the prompt lie in `dir`.
-    flags: ({ schema, dir }) => ["--add-dir", dir, "--output-format", "json", "--json-schema", JSON.stringify(schema)],
-    once: [],
     answer: ({ said }) => {
       const result = JSON.parse(said.split("\n").find((row) => row.startsWith("{")) ?? "null");
       if (result?.is_error) {
@@ -185,7 +191,7 @@ export function reviewCommand(reviewer, { change, prompt, promptPath, answerPath
   const own = commandArgs(reviewer.args, { step: "review", worker: "reviewer", workspacePath, promptPath, vars });
   if (reviewer.known) {
     return {
-      args: [...without(own, reviewer.known.once), ...reviewer.known.defaults(own), ...reviewer.known.flags({ schema, schemaPath, answerPath, dir })],
+      args: [...without(own, reviewer.known.sets), ...reviewer.known.flags(own, { schema, schemaPath, answerPath, dir })],
       env: commandEnv(reviewer.spec, pick(reviewer.known.env)),
       input: prompt,
     };
@@ -197,13 +203,13 @@ export function reviewCommand(reviewer, { change, prompt, promptPath, answerPath
   };
 }
 
-export function readAnswer(reviewer, { answerPath, said, again, root }) {
+export function readAnswer(reviewer, { answerPath, said, ...how }) {
   // What a command merely printed is not its answer.
   if (!reviewer.known && !existsSync(answerPath)) {
     throw new Error("the command wrote no answer to BUILDBEAT_OUTPUT");
   }
   const raw = reviewer.known ? reviewer.known.answer({ answerPath, said }) : readFileSync(answerPath, "utf8");
-  return parseAnswer(raw, { again, root });
+  return parseAnswer(raw, how);
 }
 
 function parseJson(raw) {
@@ -229,14 +235,14 @@ const isText = (value) => typeof value === "string" && value.trim() !== "";
 // A configured command may still answer the way `review --work` asks for:
 // { findings: [{ severity, summary, scope }] }. Such a list is complete each
 // time and says nothing about earlier findings by number.
-function parseFindings(findings) {
+function parseFindings(findings, clean) {
   const rows = findings.map((raw) => {
     const { ok, finding, error } = normalizeFinding(raw);
     if (!ok) {
       throw new Error(error);
     }
     const blocking = ["P0", "P1"].includes(finding.severity) && !isPreExisting(finding);
-    return { blocking, item: { file: finding.file ?? "", line: finding.line ?? null, problem: finding.summary, when: "", fix: "" } };
+    return { blocking, item: { file: finding.file ?? "", line: finding.line ?? null, problem: clean(finding.summary), when: "", fix: "" } };
   });
   return {
     previous: null,
@@ -247,14 +253,15 @@ function parseFindings(findings) {
 
 // Checks the answer once, here, and returns strict types. `previous` maps the
 // number of an earlier finding to the verdict on it, or is null when the
-// answer lists everything that is wrong now instead.
-export function parseAnswer(raw, { again = false, root = "" } = {}) {
+// answer lists everything that is wrong now instead. `clean` takes out what a
+// project wants kept out of its logs.
+export function parseAnswer(raw, { again = false, root = "", clean = (text) => text } = {}) {
   const answer = parseJson(raw);
+  if (answer.status !== undefined && answer.status !== "succeeded") {
+    throw new Error(`the reviewer answered: ${String(answer.status).slice(0, 80)}`);
+  }
   if (Array.isArray(answer.findings) && answer.must_fix === undefined) {
-    if (answer.status !== undefined && answer.status !== "succeeded") {
-      throw new Error(`the reviewer answered: ${String(answer.status).slice(0, 80)}`);
-    }
-    return parseFindings(answer.findings);
+    return parseFindings(answer.findings, clean);
   }
   const rows = (name, fields) => {
     const value = answer?.[name];
@@ -270,7 +277,7 @@ export function parseAnswer(raw, { again = false, root = "" } = {}) {
       return {
         file: path,
         line: Number.isSafeInteger(row.line) && row.line > 0 ? row.line : null,
-        ...Object.fromEntries(fields.map((field) => [field, row[field].trim()])),
+        ...Object.fromEntries(fields.map((field) => [field, clean(row[field].trim())])),
       };
     });
   };
@@ -279,7 +286,7 @@ export function parseAnswer(raw, { again = false, root = "" } = {}) {
     previous: new Map(
       previous
         .filter((row) => Number.isSafeInteger(row?.id) && typeof row.fixed === "boolean")
-        .map((row) => [row.id, { fixed: row.fixed, note: isText(row.note) ? row.note.trim() : "" }]),
+        .map((row) => [row.id, { fixed: row.fixed, note: isText(row.note) ? clean(row.note.trim()) : "" }]),
     ),
     mustFix: rows("must_fix", ["problem", "when", "fix"]),
     minor: rows("minor", ["problem"]),

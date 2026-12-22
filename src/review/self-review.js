@@ -6,7 +6,7 @@
 // repository's files, index, branches or records, and the result approves
 // nothing.
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { loadReviewConfig } from "../cli/review-config.js";
@@ -68,8 +68,8 @@ function rememberedStart(repoRoot, state) {
 }
 
 // Earlier rounds speak about this change unless what they saw has reached
-// the mainline, the change now starts further back, or the two share no file
-// (another piece of work under the same branch name).
+// the mainline, the change now starts further back, or the branch was moved
+// elsewhere and shares no file with it (another piece of work of that name).
 function stillApplies(state, change, whole) {
   const { repoRoot, base } = change;
   if (gitOr(repoRoot, ["cat-file", "-t", state.commit], "").trim() !== "commit") {
@@ -78,15 +78,9 @@ function stillApplies(state, change, whole) {
   if (base !== state.base && gitOr(repoRoot, ["merge-base", "--is-ancestor", base, state.base], null) !== null) {
     return false;
   }
+  const wentOn = gitOr(repoRoot, ["merge-base", "--is-ancestor", state.head, change.head], null) !== null;
   const now = new Set(pathsOf(whole));
-  // Renamed since the last round it is the same file: R100, from, to.
-  const moves = git(repoRoot, ["diff", "--name-status", "--find-renames", "--diff-filter=R", "--no-ext-diff", "-z", state.commit, change.commit]).split("\0");
-  for (let index = 0; index + 2 < moves.length; index += 3) {
-    if (now.has(moves[index + 2])) {
-      now.add(moves[index + 1]);
-    }
-  }
-  if (!state.files.some((path) => now.has(path))) {
+  if (!wentOn && !state.files.some((path) => now.has(path))) {
     return false;
   }
   const differs = new Set(git(repoRoot, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", state.commit, base]).split("\0"));
@@ -296,9 +290,22 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
     return failed("the reviewer changed files in its checkout, so its answer does not count");
   }
   try {
-    return { ms: result.ms, answer: readAnswer(reviewer, { answerPath: paths.answerPath, said: result.said, again, root: cwd }) };
+    const answer = readAnswer(reviewer, { answerPath: paths.answerPath, said: result.said, again, root: cwd, clean: config?.clean });
+    const files = pathsOf(whole);
+    const code = (found) => (files.includes(found.file) ? lineOf(cwd, found, config?.clean) : null);
+    return { ms: result.ms, answer: { ...answer, mustFix: answer.mustFix.map((found) => ({ ...found, code: code(found) })) } };
   } catch (error) {
     return failed(error.message);
+  }
+}
+
+// The line a finding points at, as it reads: its number changes with every
+// line added above it.
+function lineOf(root, { file, line }, clean = (text) => text) {
+  try {
+    return clean(readFileSync(join(root, file), "utf8").split("\n")[line - 1].trim());
+  } catch {
+    return null;
   }
 }
 
@@ -319,7 +326,7 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
   });
   // What was ruled on stays ruled on, also when the answer repeats it. The
   // same words about another line are another finding.
-  const ruledOn = (found) => earlier.some((item) => item.status === "dismissed" && ["file", "line", "problem"].every((field) => item[field] === found[field]));
+  const ruledOn = (found) => earlier.some((item) => item.status === "dismissed" && ["file", "code", "problem"].every((field) => item[field] === found[field]));
   items.push(...answer.mustFix.filter((found) => !ruledOn(found)).map((found, index) => ({ id: last + index + 1, round, status: "open", ...found })));
   const open = items.filter((item) => item.status === "open").length;
   return {
@@ -335,6 +342,7 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
 
 const reviewedNow = (change, whole) => ({
   base: change.base,
+  head: change.head,
   commit: change.commit,
   tree: change.tree,
   files: whole.reviewable.map((file) => file.path),
@@ -358,7 +366,7 @@ export async function selfReview(options, { say, repoLabel }) {
     const kept = options.base ? null : rememberedStart(repoRoot, earlier);
     const change = captureChange(where, { base: options.base ?? kept?.commit, name: options.base ?? kept?.name });
     const named = options.base ? { name: options.base, commit: change.base, mainline: mainlineBase(repoRoot) } : kept;
-    const whole = readableDiff(repoRoot, change.base, change.commit, { alone: true });
+    const whole = readableDiff(repoRoot, change.base, change.commit);
     if (whole.files.length === 0) {
       say(`nothing to review: this branch changes nothing since ${change.baseName} ${change.base.slice(0, 7)}; to count from an earlier commit: ${again} --base <ref>`);
       sayLeftOut(say, change);
@@ -382,8 +390,6 @@ export async function selfReview(options, { say, repoLabel }) {
     const delta = state && !sameCode
       ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, {
           only: new Set([...state.files, ...pathsOf(whole), ...openItems(state).map((item) => item.file)]),
-          // A lock file brought up to date may be all that had to be fixed.
-          alone: whole.onlyGenerated || openItems(state).length > 0,
         })
       : null;
     const nothingNew = sameCode || delta?.reviewable.length === 0;
@@ -441,6 +447,7 @@ export async function selfReview(options, { say, repoLabel }) {
       base: change.base,
       commit: change.commit,
       requirement: goal?.name ?? null,
+      requirementCut: goal?.cut ?? false,
       leftOut: change.leftOut,
       review: review ? { ms: review.ms, problem: review.failed ?? null } : null,
       mustFix: open,
