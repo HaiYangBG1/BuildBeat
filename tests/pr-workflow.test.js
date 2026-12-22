@@ -788,7 +788,14 @@ test("status on mainline shows approval on PR cleanly for unmerged PR-mode work 
 
   // After merging the PR branch into main -> MERGED!
   git(root, ["merge", "-q", "--no-ff", "--no-edit", "feat/pr"]);
-  assert.equal(statusRow(root, WORK, ["--work", WORK]).stage, "MERGED");
+  const merged = statusRow(root, WORK, ["--work", WORK]);
+  assert.equal(merged.stage, "MERGED");
+  assert.equal(merged.merged, true);
+  assert.equal(merged.next, `merged ${merged.latest.candidate.slice(0, 7)} (approval on PR)`);
+  const afterMerge = cli(["status", "--repo", root, "--work", WORK]);
+  assert.equal(afterMerge.status, 0, afterMerge.all);
+  assert.match(afterMerge.out, /^  next: merged \w{7} \(approval on PR\)$/m);
+  assert.doesNotMatch(afterMerge.out, /open or merge|result\.md|--action close/);
 
   // Staged merge: part 2 of the same work reviewed on a new feature branch stays MERGE_READY until merged!
   git(root, ["switch", "-q", "-c", "feat/pr-part-2"]);

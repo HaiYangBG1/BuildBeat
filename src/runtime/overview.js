@@ -475,12 +475,11 @@ export function computeOverview(
       stage = "MERGED";
       // After the merge: the person releases, the project's readback proves
       // it, and a work that declares a release closes on a passing readback
-      // and its result page. A work that declares none closes out with its
-      // result page alone.
+      // and its result page. Otherwise PR work is settled on mainline.
       next = !readback
         ? declaresRelease === false
           ? mergedRun.approval === "pr" && !mergedRun.approved
-            ? `reviewed ${mergedRun.candidate.slice(0, 7)} (approval on PR); open or merge the pull request, or close out: ${closeOut}`
+            ? `merged ${mergedRun.candidate.slice(0, 7)} (approval on PR)`
             : `merged; close out: ${closeOut}`
           : `candidate ${mergedRun.candidate.slice(0, 7)} (${mergedRun.id}) is on ${mainRef}; release it (a human action), then ${release}; then ${closeOut}`
         : readback.status === "passed"

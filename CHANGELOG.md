@@ -6,6 +6,7 @@ Earlier history: see tag v5.5.0.
 
 - Use the latest review’s finding scope in status and PR summaries while retaining escalation history for verify-only checks (#186).
 - List the historical findings that still require dismissal after successful verification without a reviewer, including their fingerprints in the PR summary (#187).
+- For merged PR work without a release readback, status now shows the merged commit instead of suggesting another PR or close-out (#188).
 
 ## v6.7.1 — 2026-12-21（维护模式口径收敛、PR 模式免结果文档与关窗、findings 账本升级与锚点去重修复）
 
