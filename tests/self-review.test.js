@@ -506,13 +506,14 @@ test("rounds follow the branch, not its name", () => {
   git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
   assert.match(review("--no-test").out, /round 3: codex, only what changed since the last round/);
   assert.match(calls()[2].prompt, /-export const other = 2;\n\+export const other = 1;/);
-  // An older Git cannot tell the two parts apart: the whole change again.
+  // An older Git cannot tell the two parts apart: the rounds go on, with the
+  // whole change to look at.
   git(root, ["switch", "-q", "main"]);
   commit(root, "somebody else once more", { "src/other.js": "export const other = 3;\n" });
   git(root, ["switch", "-q", "feature"]);
   git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
   script("git", readFileSync(join(bin, "git"), "utf8").replace("\n", '\ncase "$*" in *merge-tree*) exit 129;; esac\n'));
-  assert.match(review("--no-test").out, /round 1: codex, everything again: the mainline moved, and Git before 2\.40 cannot tell its part from yours/);
+  assert.match(review("--no-test").out, /round 4: codex, everything again: the mainline moved, and Git before 2\.40 cannot tell its part from yours/);
   assert.match(calls()[3].prompt, /-export const other = 3;\n\+export const other = 1;/);
 
   // It landed, squashed, and the name is used for something else.

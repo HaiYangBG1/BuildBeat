@@ -89,7 +89,7 @@ function stillApplies(state, change, whole) {
 
 // What makes the earlier rounds answer another question than this one asks.
 // The whole change is reviewed again then; what was ruled on stays ruled on.
-function whyEverythingAgain({ state, change, goal, options, seen }) {
+function whyEverythingAgain({ state, change, goal, options }) {
   if (options.base && options.base !== state.named?.name && change.base !== state.base) {
     return "another start";
   }
@@ -99,10 +99,7 @@ function whyEverythingAgain({ state, change, goal, options, seen }) {
   if (goal && goal.digest !== state.goal.digest) {
     return "the requirement changed";
   }
-  if (options.reviewer && options.reviewer !== state.rounds.at(-1).reviewer) {
-    return "another reviewer";
-  }
-  return seen === null ? "the mainline moved, and Git before 2.40 cannot tell its part from yours" : null;
+  return options.reviewer && options.reviewer !== state.rounds.at(-1).reviewer ? "another reviewer" : null;
 }
 
 function planTests({ options, config, known, change, waiting }) {
@@ -381,8 +378,7 @@ export async function selfReview(options, { say, repoLabel }) {
       ? readGoal({ repoRoot, issue: options.issue, remembered: state?.goal, branch: change.branch })
       : {};
     const dismissed = (state?.items ?? []).filter((item) => item.status === "dismissed");
-    const seen = state && carriedOver(repoRoot, state, change.base);
-    const why = state ? whyEverythingAgain({ state, change, goal, options, seen }) : null;
+    let why = state ? whyEverythingAgain({ state, change, goal, options }) : null;
     const last = state?.rounds.at(-1);
     if (why) {
       state = null;
@@ -391,8 +387,13 @@ export async function selfReview(options, { say, repoLabel }) {
     // What there is for a reviewer to do. The same code on another start can
     // be another change: a merge may have thrown the mainline's part away.
     const sameCode = state?.tree === change.tree && state.base === change.base;
+    const seen = state && !sameCode ? carriedOver(repoRoot, state, change.base) : null;
+    if (state && !sameCode && !seen) {
+      // The rounds go on, with the whole change to look at.
+      why = "the mainline moved, and Git before 2.40 cannot tell its part from yours";
+    }
     const delta = state && !sameCode
-      ? readableDiff(repoRoot, seen, change.commit, {
+      ? readableDiff(repoRoot, seen ?? change.base, change.commit, {
           only: new Set([...state.files, ...pathsOf(whole), ...openItems(state).map((item) => item.file)]),
         })
       : null;
