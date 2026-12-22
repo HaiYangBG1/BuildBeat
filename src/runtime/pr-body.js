@@ -263,9 +263,7 @@ export function renderPrBody(repoRoot, workId) {
   const latestReviewedRun = runs.filter((run) => run.reviewed).at(-1) ?? null;
   const latestReviewFingerprints = Array.isArray(latestReviewEvidence?.findings)
     ? new Set(latestReviewEvidence.findings.map(fingerprintFinding))
-    : latestReviewedRun
-      ? new Set(latestReviewedRun.reviewed)
-      : null;
+    : latestReviewedRun?.reviewed ?? null;
   const newerFindings = findingRows.filter(
     (item) => item.kind === "finding" && isNewerRun(item.run),
   );
