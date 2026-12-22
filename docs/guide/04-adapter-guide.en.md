@@ -19,11 +19,13 @@ A timeout, a crash, an unreadable report and exit 75 are all recorded as tool tr
 
 Which tools really work has to be verified for each one; a scripted reviewer only proves that the flow connects, not what a real model can do.
 
+A self review (`buildbeat review` without `--work`) uses these two commands as well, and runs without them too: it then reviews with the Codex or Claude Code on this machine. See [Review the current branch yourself](14-self-review.en.md).
+
 ## Only one AI tool, or no review yet
 
 A review needs a separate read-only session that did not write the code, not a product from another vendor. The tool you already use, run once headless, is a new session and can be the reviewer.
 
-**No review yet is fine.** Leave `workers.reviewer` out of the config and `buildbeat review` runs only the verification, then stops for the person's decision as usual; approving works as usual. The round records the verify-only flow (`verify-only`); the review output, `status`, the approval and `history --path` all say "verified, not reviewed", so it is never shown as reviewed. Every P0 or P1 an earlier review of the work raised holds the approval of a verify-only commit until a person dismisses it, fixed ones included: nobody reviewed this commit, so a person checks each and dismisses it; removing the reviewer does not get past it. Add `workers.reviewer` when you want reviews.
+**No review yet is fine.** Leave `workers.reviewer` out of the config and `buildbeat review --repo . --work <ID>` runs only the verification, then stops for the person's decision as usual; approving works as usual. The round records the verify-only flow (`verify-only`); the review output, `status`, the approval and `history --path` all say "verified, not reviewed", so it is never shown as reviewed. Every P0 or P1 an earlier review of the work raised holds the approval of a verify-only commit until a person dismisses it, fixed ones included: nobody reviewed this commit, so a person checks each and dismisses it; removing the reviewer does not get past it. Add `workers.reviewer` when you want reviews.
 
 **Setting up any tool as the reviewer:**
 
@@ -37,7 +39,7 @@ Some common forms; each tool's current `--help` is what counts:
 | Tool | After `--` | Tested |
 |---|---|---|
 | Codex | `codex exec -s read-only` | used by this repository |
-| Claude Code | `claude -p --tools Read,Grep,Glob,Bash --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(printenv:*)" --permission-mode dontAsk` | not tested |
+| Claude Code | `claude -p --tools Read,Grep,Glob,Bash --allowedTools Read Grep Glob "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(printenv:*)" --permission-mode dontAsk` | self review tested, full review not |
 | WorkBuddy | its bundled `codebuddy` (full path above), with the Claude Code arguments | not tested |
 | Cursor | `cursor-agent -p --mode ask` | not tested |
 | Gemini CLI | `gemini --approval-mode plan -p` | not tested |

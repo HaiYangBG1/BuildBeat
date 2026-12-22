@@ -4,8 +4,8 @@
 
 <h1 align="center">BuildBeat</h1>
 
-<h3 align="center">Real verification and independent read-only review for AI-written commits</h3>
-<p align="center">Run your project's real tests on an isolated checkout, have another read-only AI review the diff, and leave CI-verifiable evidence in Git</p>
+<h3 align="center">After changing code, have another AI review it first</h3>
+<p align="center">An AI that did not write the change reviews it read-only while your project's own tests run; in a few minutes you know what has to be fixed</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@haiyangbg/buildbeat"><img alt="npm version" src="https://img.shields.io/npm/v/@haiyangbg/buildbeat?color=d97706&amp;label=npm"></a>
@@ -16,66 +16,55 @@
 
 <p align="center"><a href="README.md">中文</a> · English</p>
 
-> **Maintenance mode**: BuildBeat has narrowed its focus to commit verification and independent read-only review. Maintenance covers substantive bugs affecting review and minor prompt refinements, with no new project-management or context-management features planned. All existing local-approval, close-out, tracing, reader-test, and release-readback commands remain intact and readable.
+BuildBeat is for humans and AI sessions: **it has an AI that did not write the change review it, and runs the project's own tests at the same time**. The session that wrote the code saying "done, all tests pass" does not count.
 
-BuildBeat is for humans and AI sessions. In projects that track requirements, decisions, and acceptance in Issues and merge approvals in Pull Requests, BuildBeat focuses on the step easiest to skip: **running real project tests on a committed change, having a separate read-only AI review it, and committing verifiable review evidence for CI or a human reviewer**. Teams without a hosted PR platform can keep using the default pure-local approval mode.
+Requirements, decisions and progress belong in Issues and pull requests. The commands earlier versions had for managing a project and its context still work; they get no new features.
 
-## What it solves
+## Review a change
 
-<table>
-<tr>
-<td>
+After changing code in a project, tell your AI "review this", or run one command yourself. No configuration, and nothing has to be committed first:
 
-### ① Separate writer from reviewer, rely on evidence
+```
+$ buildbeat review --issue issue.md --test "npm test"
+reviewing 2 file(s) (+16 -8) since main 6949d58, 2 not committed
+round 1: codex
+requirement: issue.md
 
-An AI coding session saying "done, all tests pass" is not evidence. After the session commits its change, BuildBeat checks that commit out in isolation, runs the project's own test commands and reads the exit status itself, then invokes another read-only AI that did not write the code. The runtime checks the checkout before and after review and cancels the run if the reviewer modifies any file (enforced isolation depends on the host sandbox), and blocking findings must be fixed in a new commit or explicitly ruled on by a human.
+must fix: 1 (reviewed in 28s)
+1. src/export.js:26  The last row totals the entire ledger, including entries excluded by category or date filters.
+   when: Exporting only transport from the sample ledger shows one entry worth 12.00 but a total of 2547.50. A date range with no matching entries also shows 2547.50 instead of 0.00.
+   fix:  Save the filtered entries before formatting them as CSV rows and pass those same entries to total().
+minor: 1
+- tests/export.test.js:37  The filtered export tests never check the total, and the empty date range test was removed. Assert the final amount for category, date and zero-match exports.
+tests: passed in 2s (npm test)
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-en-dark-narrow.png">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-en-light-narrow.png">
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-en-dark.png">
-  <img src="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-en-light.png" width="100%" alt="The AI saying &quot;done, all tests pass&quot; doesn't count; BuildBeat checks: test results are read by BuildBeat from your project's own test commands; another read-only AI reviewed it over 2 rounds, 1 finding fixed and retested; then you decide, and who approved and when goes into decisions.jsonl">
-</picture>
+next: fix them and run buildbeat review; it looks only at what changed. To leave one as it is: buildbeat review --dismiss <number> --reason "<why>"
+```
 
-</td>
-</tr>
-</table>
+- **It reviews what the current branch changes against the mainline**, uncommitted changes included. Given an Issue, it checks the change against its acceptance criteria and what it leaves out.
+- **Another AI tool on this machine reviews, read-only.** Codex or Claude Code, whichever is installed; with only one, it gets a session of its own.
+- **The tests run at the same time.** With something to fix they stop at once, and run after the fix.
+- **After fixing, run it again.** It looks only at whether the last findings are fixed and whether what changed since brought anything new.
+- **What you will not fix, give one line of reason for**, and it is not brought up again. After 3 rounds in a row with something to fix, it stops and asks you to decide.
+- **It leaves no review files in the project.** This is a self check before the pull request, not a replacement for approving the merge.
 
-<table>
-<tr>
-<td>
-
-### ② Structured review loops, recorded rulings, and CI verification
-
-When review raises P0/P1 findings, the session fixes them in a new commit and runs review again, superseding the previous round; three blocking rounds in a row stop and escalate to a human; accepted or dismissed rulings stay anchored for subsequent reviewers. With `approval: pr`, a clean review immediately writes a `run-record.json` bound to that exact commit and `work.md` digest so CI can check it offline via `buildbeat check --ready` — no duplicate local merge approval, no `result.md`, and no close-out step required.
-
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-dark-narrow.png">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-light-narrow.png">
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-dark.png">
-  <img src="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-light.png" width="100%" alt="After work.md the session writes the code and commits, then come verify and review; when the review finds something, the session fixes it and sends the new commit; then it stops for you to decide, and the approval is bound to that commit; work.md, decisions, findings and each review's record stay in Git">
-</picture>
-
-</td>
-</tr>
-</table>
+How to read the result, who reviews and where the tests come from: [Review the current branch yourself](docs/guide/14-self-review.en.md).
 
 ## Get started
 
-Copy the text below into your AI coding tool (Claude Code, Codex, or Cursor) to install and configure it from the templates:
+Copy the text below into your AI coding tool (Claude Code, Codex, or Cursor):
 
 ```
-Please set up BuildBeat (https://github.com/HaiYangBG1/BuildBeat) in this project for commit verification and independent read-only review:
+Please install BuildBeat (https://github.com/HaiYangBG1/BuildBeat) and use it to review the change I have now:
 
 1. Check that this machine has Node 20 or later and Git; if anything is missing, tell me how to install it.
-2. Install or upgrade the BuildBeat runtime:
+2. Install or upgrade:
    npm view @haiyangbg/buildbeat@latest version
    npm install --global @haiyangbg/buildbeat@latest
    buildbeat --version
    If a version before 6 is installed and still has unfinished work, finish or cancel it with the old version before upgrading.
-3. Read SKILL.md and docs/guide/01-quickstart.en.md from the npm package (under $(npm root -g)/@haiyangbg/buildbeat/). If this project uses GitHub/GitLab pull requests and has not chosen an approval mode yet, read docs/guide/13-github-pr.en.md to confirm whether to enable approval: pr; keep any existing approval setting unchanged.
-4. Following the quickstart, put the templates into this project and update .gitignore. You write the code; the review runs in a separate read-only session of an AI command-line tool on this machine, and you yourself are fine if you are the only one (see docs/guide/04-adapter-guide.en.md). If you cannot set one up, verify without review for now and tell me.
-5. When you're done, tell me in a sentence or two that we can start, and follow SKILL.md for reviews from then on.
+3. Read SKILL.md from the npm package (under $(npm root -g)/@haiyangbg/buildbeat/) and review the current branch as its self-review section says. The review uses the Codex or Claude Code on this machine; if there is neither, tell me.
+4. Tell me in plain words what has to be fixed, and how ordinary use would run into it.
 ```
 
 <details>
@@ -89,13 +78,20 @@ Please set up BuildBeat (https://github.com/HaiYangBG1/BuildBeat) in this projec
 
 </details>
 
-- Manual setup steps: [Quickstart](docs/guide/01-quickstart.en.md).
-- Using BuildBeat with GitHub/GitLab Issues and PRs (`approval: pr`, pure-local PR summaries, optional Actions check): [GitHub Issues & Pull Requests](docs/guide/13-github-pr.en.md).
-- No Node or runtime? See [Skill and project files only](docs/guide/12-without-runtime.en.md).
+To install and configure it by hand, see [Quickstart](docs/guide/01-quickstart.en.md).
 
-## How it works in PR mode
+## When review evidence is needed
 
-With `approval: pr` configured, the default workflow is four steps (each project decides which changes require review; exempt edits go straight through Issues and PRs):
+Some projects ask every pull request to carry a review record that can be verified, or use no pull requests and approve locally. Then a commit goes through the full flow, its records go into Git with the code, and CI can check them offline.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-dark-narrow.png">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-light-narrow.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-dark.png">
+  <img src="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-en-light.png" width="100%" alt="After work.md the session writes the code and commits, then come verify and review; when the review finds something, the session fixes it and sends the new commit; then it stops for you to decide, and the approval is bound to that commit; work.md, decisions, findings and each review's record stay in Git">
+</picture>
+
+Projects that merge through GitHub or GitLab pull requests set `approval: pr` and take four steps (each project decides which changes need this):
 
 | Step | Action |
 | --- | --- |
@@ -119,17 +115,17 @@ WORK-CSV-EXPORT  MERGE_READY
 
 </details>
 
-## Local approval mode and other existing commands
+Projects without pull requests use the default `approval: local`, where a review stops for a person to approve locally. The other existing commands:
 
-Projects not using hosted pull requests can continue using the default `approval: local` workflow as well as close-out, release readback, code tracing, and reader tests (all existing commands and record formats remain supported):
-
+- Working with Issues and pull requests, and the optional Actions check: [GitHub Issues & Pull Requests](docs/guide/13-github-pr.en.md).
 - Local merge approval/rejection, close-out (`result.md` + `decide --action close`), release readback (`buildbeat release`), and reader tests (`buildbeat reader`): [Decisions & Evidence](docs/guide/07-approval-guide.en.md).
 - Session handoffs and code-to-work tracing (`buildbeat history --path`): [Session Handoffs](docs/guide/11-session-handoff.en.md).
+- Without Node or the runtime, only the Skill and project files: [Skill and project files only](docs/guide/12-without-runtime.en.md).
 - Offline guarantee and zero push/merge paths: [Security Boundaries](docs/guide/09-security-boundaries.en.md).
 
 ## Files in your project
 
-On first setup, copy these files from the templates:
+A self review needs none of these; it only keeps its notes in this machine's `.buildbeat/`. A project that needs review evidence copies these from the templates on first setup:
 
 ```
 your-project/

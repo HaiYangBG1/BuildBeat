@@ -59,6 +59,8 @@ ACTIVE_DOCS = (
     "docs/guide/12-without-runtime.en.md",
     "docs/guide/13-github-pr.md",
     "docs/guide/13-github-pr.en.md",
+    "docs/guide/14-self-review.md",
+    "docs/guide/14-self-review.en.md",
     "templates/AGENTS.md",
     "templates/指挥台.md",
     "templates/CLAUDE.md",

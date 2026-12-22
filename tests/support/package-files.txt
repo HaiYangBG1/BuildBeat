@@ -34,6 +34,8 @@ docs/guide/12-without-runtime.en.md
 docs/guide/12-without-runtime.md
 docs/guide/13-github-pr.en.md
 docs/guide/13-github-pr.md
+docs/guide/14-self-review.en.md
+docs/guide/14-self-review.md
 docs/guide/README.en.md
 docs/guide/README.md
 example/AGENTS.md
@@ -68,6 +70,18 @@ src/engine/yaml-subset.js
 src/evidence/collector.js
 src/evidence/image.js
 src/policy/policy.js
+src/review/change.js
+src/review/goal.js
+src/review/process.js
+src/review/prompt.js
+src/review/prompts/again.md
+src/review/prompts/first.md
+src/review/prompts/standard.md
+src/review/report.js
+src/review/reviewer.js
+src/review/self-review.js
+src/review/session.js
+src/review/state.js
 src/runtime/actor.js
 src/runtime/closeout.js
 src/runtime/code-trace.js

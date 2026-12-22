@@ -12,7 +12,7 @@ export class AdapterConfigError extends Error {
   }
 }
 
-function fillTemplate(text, context) {
+export function fillTemplate(text, context) {
   let out = text
     .replaceAll("{workspace}", context.workspacePath)
     .replaceAll("{step}", context.step)

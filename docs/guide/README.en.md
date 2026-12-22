@@ -2,6 +2,7 @@
 
 - [Talk to your session](00-how-to-talk.en.md)
 - [Quickstart](01-quickstart.en.md)
+- [Review the current branch yourself](14-self-review.en.md)
 - [A review round and configuration](02-workflow-guide.en.md)
 - [What is checked before an approval](03-policy-guide.en.md)
 - [Connecting the verification command and the review tool](04-adapter-guide.en.md)

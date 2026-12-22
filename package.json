@@ -1,7 +1,7 @@
 {
   "name": "@haiyangbg/buildbeat",
   "version": "6.7.1",
-  "description": "BuildBeat: independent read-only AI review and real test verification for committed changes, producing CI-verifiable evidence with human rulings on blocking findings. Maintenance mode.",
+  "description": "BuildBeat: an AI that did not write the change reviews the current branch read-only while the project's tests run, and says what has to be fixed; a human decides what stays and what merges. Can also leave CI-verifiable review evidence for a commit.",
   "type": "module",
   "bin": {
     "buildbeat": "bin/buildbeat.js"

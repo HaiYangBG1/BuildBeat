@@ -1,6 +1,20 @@
 # 快速开始
 
-安装运行时：`npm install --global @haiyangbg/buildbeat@latest`（Node ≥ 20）。从 6 以前的版本升级：先用旧版把在跑的工作跑完或取消；旧版本留下的记录不用动，已关窗的照常显示，没关的旧格式工作显示 `LEGACY`。
+安装运行时：`npm install --global @haiyangbg/buildbeat@latest`（Node ≥ 20）。
+
+## 自查，不用配置
+
+在项目里改完代码，跑一条命令：
+
+```bash
+buildbeat review
+```
+
+它请本机的 Codex 或 Claude Code 只读审查当前分支，告诉你必须改哪几条。要同时跑测试，加一次 `--test "<你的测试命令>"`，之后会记住。选项和结果怎么看，见[自查当前分支](14-self-review.md)。
+
+## 送审，要留凭证或本地批准时
+
+从 6 以前的版本升级：先用旧版把在跑的工作跑完或取消；旧版本留下的记录不用动，已关窗的照常显示，没关的旧格式工作显示 `LEGACY`。
 
 1. 检查 Node ≥20、Git、Bash 和已鉴权的 AI 工具；保留项目自己的规范。
 2. 模板随 npm 包安装在 `$(npm root -g)/@haiyangbg/buildbeat/templates/`。将其中 `AGENTS.md`、`CLAUDE.md` 按工具装载方式放入项目；从 `gitignore.template`（同在 `templates/` 下）复制运行时排除项。`delivery/` 要跟代码一起进 Git，不要在 `.gitignore` 或 `.git/info/exclude` 里排除它；其中的截图、压缩包和日志不进 Git，模板里已写好忽略规则。
