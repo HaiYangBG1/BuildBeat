@@ -201,7 +201,7 @@ function committedRunRecords(repoRoot, source, workId) {
   return { records, badReason: null };
 }
 
-function isNewerFindingRow(row, runId, finishedAt) {
+export function isNewerFindingRow(row, runId, finishedAt) {
   if (!row.run || row.run === runId) return false;
   const rowAttempt = attemptNumber(row.run);
   const runAttempt = attemptNumber(runId);
