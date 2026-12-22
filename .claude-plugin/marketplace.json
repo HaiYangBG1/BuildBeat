@@ -4,21 +4,20 @@
     "name": "HaiYangBG",
     "url": "https://github.com/HaiYangBG1"
   },
-  "description": "Official BuildBeat plugins: Git-based project context management, with each piece of work's context kept in Git next to the code.",
+  "description": "Official BuildBeat plugin (maintenance mode): real test verification and independent read-only AI review for committed changes, producing CI-verifiable evidence.",
   "plugins": [
     {
       "name": "buildbeat",
       "source": "./plugins/buildbeat",
-      "description": "Git-based project context management for people and AI sessions: each piece of work's goal, decisions and progress live in the project with the code, so any session, tool or person can carry on. The runtime is optional.",
+      "description": "Independent read-only AI review and real test verification for committed changes, producing CI-verifiable evidence with human rulings on blocking findings (maintenance mode). PR mode uses a 4-step review flow without result.md or close-out.",
       "category": "productivity",
       "tags": [
         "ai-coding",
+        "code-review",
         "delivery",
         "git-workflow",
-        "project-context",
-        "session-handoff",
         "human-in-the-loop",
-        "team-collaboration"
+        "ci-verification"
       ]
     }
   ]

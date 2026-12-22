@@ -1,9 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "buildbeat",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "displayName": "BuildBeat",
-  "description": "Git-based project context management for Claude Code: keeps why each piece of work was done, what was decided and where it stands in the project with the code. The runtime, which adds verification and independent review of a commit and approval bound to it, is optional.",
+  "description": "BuildBeat plugin for Claude Code (maintenance mode): guides sessions through commit verification, independent read-only AI review, and CI-verifiable review evidence with human rulings on blocking findings. PR mode requires no result.md or close-out.",
   "author": {
     "name": "HaiYangBG",
     "url": "https://github.com/HaiYangBG1"
@@ -13,11 +13,10 @@
   "license": "MIT",
   "keywords": [
     "ai-coding",
+    "code-review",
     "git-workflow",
-    "project-context",
-    "session-handoff",
     "human-in-the-loop",
     "software-delivery",
-    "team-collaboration"
+    "ci-verification"
   ]
 }

@@ -1,7 +1,7 @@
 {
   "name": "@haiyangbg/buildbeat",
-  "version": "6.7.0",
-  "description": "BuildBeat: Git-based project context management. Why each piece of work was done, what was decided and where it stands live in Git with the code, so any session, tool or person can pick it up; a commit is verified, reviewed read-only by another AI, and approved by a human.",
+  "version": "6.7.1",
+  "description": "BuildBeat: independent read-only AI review and real test verification for committed changes, producing CI-verifiable evidence with human rulings on blocking findings. Maintenance mode.",
   "type": "module",
   "bin": {
     "buildbeat": "bin/buildbeat.js"
@@ -49,14 +49,13 @@
   },
   "keywords": [
     "ai-coding",
+    "ai-agents",
+    "code-review",
     "git-workflow",
-    "project-context",
-    "session-handoff",
     "human-in-the-loop",
     "software-delivery",
-    "delivery-runtime",
-    "ai-agents",
-    "team-collaboration"
+    "ci-verification",
+    "delivery-runtime"
   ],
   "author": "HaiYangBG",
   "license": "MIT"
