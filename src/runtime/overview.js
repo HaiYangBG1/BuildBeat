@@ -21,6 +21,7 @@ import {
   readFindingsAccount,
 } from "./findings.js";
 import { nextReply } from "./hints.js";
+import { isNewerFindingRow } from "./ready.js";
 import { readReleases } from "./release.js";
 import { computeWorkCost, renderBlockingStreak, renderWorkCost } from "./work-cost.js";
 import { readerStanding, renderReaderStanding } from "./reader.js";
@@ -139,11 +140,19 @@ function headRef(repoRoot, context) {
   }
 }
 
-// The fingerprints a run's last review raised, or null when it never got to
-// a review (verify failed, a tool gave out).
+// A clean review has an empty map. A run that never reached review has none.
+// Within one report any in-scope occurrence wins, just as in reviewClear.
 function reviewedFindings(evidence) {
-  const review = (evidence ?? []).filter((item) => item.kind === "review").at(-1);
-  return review ? (review.findings ?? []).map(fingerprintFinding) : null;
+  const review = (evidence ?? []).findLast((item) => item.kind === "review");
+  if (!review) return null;
+  const scopes = new Map();
+  for (const finding of review.findings ?? []) {
+    const fp = fingerprintFinding(finding);
+    if (!scopes.has(fp) || !isPreExisting(finding)) {
+      scopes.set(fp, finding.scope ?? "new");
+    }
+  }
+  return scopes;
 }
 
 // Runs for a work: runtime ledgers first, run-records for the rest.
@@ -319,10 +328,19 @@ export function computeOverview(
     // has answered it; a later run that never reached review has not. With
     // no review on record at all there is nothing to answer it, so it stays
     // open. This is what an approval looks at: the review of that commit.
-    const raised = runs.filter((run) => run.reviewed).at(-1)?.reviewed ?? null;
+    const lastReview = runs.findLast((run) => run.reviewed);
+    const raised = lastReview?.reviewed;
     const standing = (row) =>
-      adjudicated.get(row.fingerprint)?.action ?? (!raised || raised.includes(row.fingerprint) ? "open" : "not raised again");
-    const uniqueFindings = latestFindingsByFingerprint(findingRows);
+      adjudicated.get(row.fingerprint)?.action ?? (!raised || raised.has(row.fingerprint) ? "open" : "not raised again");
+    // The account retains escalations for anchors and verify-only checks.
+    // Only the reviewed commit's display follows the report's current scope.
+    const reportScopes = runs.at(-1)?.workflow === VERIFY_ONLY_NAME ? null : raised;
+    const uniqueFindings = latestFindingsByFingerprint(findingRows).map((row) => {
+      const scope = reportScopes?.get(row.fingerprint);
+      if (!scope || scope === (row.scope ?? "new") || adjudicated.has(row.fingerprint)) return row;
+      if (isNewerFindingRow(row, lastReview.id, lastReview.lastAt)) return row;
+      return { ...row, scope };
+    });
     const openFindings = uniqueFindings.filter(
       (row) =>
         (row.severity === "P0" || row.severity === "P1") &&

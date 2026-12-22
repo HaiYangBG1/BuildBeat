@@ -677,3 +677,60 @@ test("issue #171 PR-mode check --ready verify-only path matches local mergeCheck
   assert.equal(ready.status, 0, ready.all);
   assert.match(ready.out, /^ready:/);
 });
+
+test("#186 status uses the scope of the last review without downgrading the account", () => {
+  const { root, work } = fixture({ prefix: "bb-current-scope-", projectConfig: PROJECT_CONFIG + "approval: pr\n" });
+  git(root, ["switch", "-q", "-c", "feat/current-scope"]);
+  const legacy = { severity: "P1", summary: "negative input unhandled", scope: "pre_existing" };
+  const current = { ...legacy, scope: "new" };
+  const run = (command, ...args) => cli([command, "--repo", root, "--work", work, ...args]);
+  const round = (name, findings) => {
+    commit(root, name, {
+      "src/feature.txt": name,
+      "findings.json": JSON.stringify({ findings }),
+    });
+    const result = review(root, work);
+    assert.equal(result.status, 0, result.all);
+    return statusRow(root, work);
+  };
+
+  assert.equal(round("first", [legacy]).openFindings, 0);
+  assert.equal(round("second", [current]).openFindings, 1);
+  const third = round("third", [legacy]);
+  assert.equal(third.latest.status, "SUCCEEDED");
+  commit(root, "commit records");
+  const checkThird = (row) => {
+    assert.equal(row.findings.length, 1);
+    assert.equal(row.openFindings, 0);
+    assert.equal(row.findings[0].scope, "pre_existing");
+    const body = run("status", "--pr-body");
+    assert.equal(body.status, 0, body.all);
+    assert.match(body.out, /Independent review\*\*: passed/);
+    assert.match(body.out, /negative input unhandled \(pre-existing\)/);
+    assert.doesNotMatch(body.out, /Open blocking/);
+    const ready = run("check", "--ready", "--base", "main");
+    assert.equal(ready.status, 0, ready.all);
+    assert.equal(buildAnchor(root, work).findings[0].scope, "new");
+  };
+  checkThird(third);
+  rmSync(join(root, ".buildbeat", "runtime"), { recursive: true, force: true });
+  checkThird(statusRow(root, work));
+
+  // With no reviewer the account still governs, including the escalation.
+  commit(root, "drop reviewer", {
+    "delivery/run-config.yaml": PROJECT_CONFIG.split("  reviewer:")[0] + "approval: pr\n",
+  });
+  assert.equal(review(root, work).status, 0);
+  const verifyOnly = statusRow(root, work);
+  assert.equal(verifyOnly.latest.status, "WAITING_HUMAN");
+  assert.equal(verifyOnly.findings[0].scope, "new");
+  assert.equal(verifyOnly.openFindings, 1);
+  commit(root, "restore reviewer", { "delivery/run-config.yaml": PROJECT_CONFIG + "approval: pr\n" });
+  for (const [name, findings] of [["new first", [current, legacy]], ["new last", [legacy, current]]]) {
+    const mixed = round(name, findings);
+    assert.equal(mixed.latest.status, "WAITING_HUMAN");
+    assert.equal(mixed.openFindings, 1);
+    assert.match(run("status", "--pr-body").out, /Open blocking \(1\)/);
+  }
+  assert.equal(readFindingsAccount(root, work).length, 2);
+});

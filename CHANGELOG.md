@@ -9,6 +9,7 @@ Earlier history: see tag v5.5.0.
 - On macOS the commands of a self review run with `DEVELOPER_DIR` set to the Command Line Tools when those are installed: inside a read-only sandbox each `git` call took 3.6 to 6.6 seconds, now 0.3.
 - `review --work` refuses the options of a self review instead of ignoring them.
 - The maintenance-mode wording is gone: only project and context management are frozen, review and tests go on being developed. `SKILL.md`, both READMEs, the package and plugin descriptions, the capability matrix and the guides say so, and a new guide covers self review (`docs/guide/14-self-review.md`, `docs/guide/14-self-review.en.md`).
+- Use the latest review’s finding scope in status and PR summaries while retaining escalation history for verify-only checks (#186).
 
 ## v6.7.1 — 2026-12-21（维护模式口径收敛、PR 模式免结果文档与关窗、findings 账本升级与锚点去重修复）
 
