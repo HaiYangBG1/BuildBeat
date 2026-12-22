@@ -1,0 +1,200 @@
+{
+  "run": "RUN-SELF-REVIEW-03",
+  "work": "WORK-SELF-REVIEW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-SELF-REVIEW-04 (same work WORK-SELF-REVIEW)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:d48b7f0ebe0d6837bc64135731a84c3e686fe389d8f0fa095f3704c6c5851a56"
+  },
+  "startedAt": "2026-12-22T15:37:10.086Z",
+  "finishedAt": "2026-12-22T16:01:03.536Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 1029705
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 403732,
+    "stepMs": {
+      "verify": 162067,
+      "review": 241665
+    }
+  },
+  "workspaces": {
+    "RUN-SELF-REVIEW-03": {
+      "repo": ".",
+      "branch": "run/RUN-SELF-REVIEW-03",
+      "worktreePath": ".buildbeat/worktrees/RUN-SELF-REVIEW-03",
+      "base": "c23381d0adc564f9631b60e5508319c031a47103",
+      "candidate": "58fb36ecf49ac9e0caf86f396bfbbba4ac2de1ee"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-03/logs/verify-1.log",
+      "kind": "command",
+      "subject": "58fb36ecf49ac9e0caf86f396bfbbba4ac2de1ee",
+      "digest": "sha256:1a39d789ea807cc92c27d2c794bce980b06f0b984e13bb3dfb69f5026eecc3fb",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-03/logs/review-1.log",
+      "kind": "command",
+      "subject": "58fb36ecf49ac9e0caf86f396bfbbba4ac2de1ee",
+      "digest": "sha256:0aa635d2701613b21d1403a4d0792097a7bab174f3f0ddd8abd91f17ba1e9337",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-03/outputs/review-1.json",
+      "kind": "review",
+      "subject": "58fb36ecf49ac9e0caf86f396bfbbba4ac2de1ee",
+      "digest": "sha256:03821ec747146d925ff3b9a381c267228284261d9ac94981abc6917fe11b8421",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "使用 --test 运行会生成报告或更新快照的项目测试时，命令仍直接写入作者工作目录，结束后不会恢复，新增报告还会进入下一轮审查，未满足仓库状态保持不变的验收要求。",
+          "file": "src/review/self-review.js",
+          "line": 163,
+          "category": "workspace-isolation",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "项目将 Codex 审查命令配置为 --sandbox workspace-write 或 --full-auto 时，运行 buildbeat review 仍会启动具有写权限的审查者，新增测试还明确保留了这一行为，事后比对检出无法保证审查者只读。",
+          "file": "src/review/reviewer.js",
+          "line": 51,
+          "category": "readonly",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "首轮修改 package.json 并审查通过后，第二轮运行包管理器只更新锁文件，因整个分支还包含 package.json 且没有待修问题，锁文件增量仍被排除，程序直接报告没有新改动并将这份未经审查的代码记为已审。",
+          "file": "src/review/change.js",
+          "line": 225,
+          "category": "review-coverage",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "首轮只新增一个短文件，按意见改文件名并同步修改其中的导出名称时，Git 可能将其识别为删除和新增，路径交集仍为空，复审会丢失之前给过的需求、待复核问题、驳回理由和连续阻断轮数。",
+          "file": "src/review/self-review.js",
+          "line": 89,
+          "category": "state",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "驳回一条带行号的意见后，在同一文件顶部新增 import 再自查，兼容审查命令返回的同一问题仅因行号后移就无法匹配驳回记录，会被重新编号为 open 并再次阻断测试。",
+          "file": "src/review/self-review.js",
+          "line": 322,
+          "category": "dismissal",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "新增对比报告的盲判误报为自查 2 条、现有审查 0 条，已触发工作说明的停止条件，需交所有者决定是否继续；已知问题检出数的对照组只有最多 20 条的上界，也不能据此断定恰好少检出 2 条。",
+          "file": "delivery/work/WORK-SELF-REVIEW/work.md",
+          "line": 45,
+          "category": "test-gap",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "宿主强制终止自查进程后，下一次运行仍只回收检出和锁，不回收已脱离父进程的审查及测试进程，强制中断测试仍在第 321 行手动终止审查者。",
+          "file": "src/review/session.js",
+          "line": 96,
+          "category": "process-cleanup",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "临时检出的创建与写入归属锁分成两条 Git 命令，若进程在创建成功后、加锁前被强制终止，后续清理会因缺少归属锁而永久跳过这个遗留检出。",
+          "file": "src/review/session.js",
+          "line": 89,
+          "category": "cleanup",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "在不支持 merge-tree --merge-base 的 Git 环境中，carriedOver 仍退回上一轮提交，合并主线并保留分支原树时增量为空，覆盖上游改动的差异仍会被判为无需复审。",
+          "file": "src/review/self-review.js",
+          "line": 383,
+          "category": "incremental-review",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "Claude 的原始标准输出绕过脱敏后直接用于生成审查结果，意见中引用的命中项目 redact 规则的原文会被打印、写入 state.json 并带进后续提示词，新增测试还要求输出该原文。",
+          "file": "src/review/reviewer.js",
+          "line": 205,
+          "category": "redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "失败状态检查仅覆盖 findings 兼容格式，返回 status 为 failed 且含空 must_fix 和 minor 数组的自查报告仍会被解析为审查通过并记入有效轮次。",
+          "file": "src/review/reviewer.js",
+          "line": 253,
+          "category": "output-validation",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "使用 --json 配合超过长度上限的需求文件时，新增的截断告知只通过已关闭的终端输出发送，JSON 仅返回需求名称，调用方无法得知审查者没有收到后半段需求。",
+          "file": "src/review/self-review.js",
+          "line": 443,
+          "category": "contract",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "Skill 仍要求低于 6.8 就升级，但本次明确不发版且随代码提供的运行时版本仍为 6.7.1，按指引使用当前构建也会被要求升级到尚未提供的版本。",
+          "file": "SKILL.md",
+          "line": 13,
+          "category": "version",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
