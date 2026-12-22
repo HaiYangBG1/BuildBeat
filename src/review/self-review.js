@@ -381,7 +381,7 @@ export async function selfReview(options, { say, repoLabel }) {
     const sameCode = state?.tree === change.tree && state.base === change.base;
     const delta = state && !sameCode
       ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, {
-          only: new Set([...state.files, ...pathsOf(whole)]),
+          only: new Set([...state.files, ...pathsOf(whole), ...openItems(state).map((item) => item.file)]),
           // A lock file brought up to date may be all that had to be fixed.
           alone: whole.onlyGenerated || openItems(state).length > 0,
         })

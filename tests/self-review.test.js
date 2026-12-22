@@ -554,12 +554,18 @@ test("lock files are read when nothing else changed, and a file that became a li
   // file brought up to date may be what fixes it.
   write("package-lock.json", '{ "left-pad": "1.3.1" }\n');
   assert.match(review("--no-test").out, /nothing new to review/);
-  plan({}, {}, { answer: answer({ mustFix: [finding("the lock file is behind", { file: "package.json" })] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) });
+  plan({}, {}, { answer: answer({ mustFix: [finding("the lock file is behind", { file: "package.json" })] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) },
+    { answer: answer({ mustFix: [finding("it holds the wrong version", { file: "package-lock.json" })] }) }, { answer: answer({ previous: [{ id: 2, fixed: true, note: "" }] }) });
   write("package.json", '{ "dependencies": { "left-pad": "1.4.0" } }\n');
   assert.match(review("--no-test").out, /round 3: [\s\S]*must fix: 1/);
   write("package-lock.json", '{ "left-pad": "1.4.0" }\n');
   assert.match(review("--no-test").out, /round 4: [\s\S]*fixed: 1/);
   assert.match(calls()[3].prompt, /\+\{ "left-pad": "1\.4\.0" \}/);
+  // Also when fixing it takes the file out of the change.
+  write("package.json", '{ "dependencies": { "left-pad": "1.0.0" } }\n');
+  assert.match(review("--no-test").out, /round 5: [\s\S]*must fix: 1/);
+  write("package-lock.json", '{ "left-pad": "1.0.0" }\n');
+  assert.match(review("--no-test").out, /round 6: [\s\S]*fixed: 2/);
 });
 
 test("nothing to review, only records, no tool: each says so", () => {
