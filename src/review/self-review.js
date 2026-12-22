@@ -6,7 +6,7 @@
 // repository's files, index, branches or records, and the result approves
 // nothing.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { loadReviewConfig } from "../cli/review-config.js";
@@ -291,9 +291,8 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
   }
   try {
     const answer = readAnswer(reviewer, { answerPath: paths.answerPath, said: result.said, again, root: cwd, clean: config?.clean });
-    const files = pathsOf(whole);
-    const code = (found) => (files.includes(found.file) ? lineOf(cwd, found, config?.clean) : null);
-    return { ms: result.ms, answer: { ...answer, mustFix: answer.mustFix.map((found) => ({ ...found, code: code(found) })) } };
+    const clean = config?.clean ?? ((text) => text);
+    return { ms: result.ms, answer: { ...answer, mustFix: answer.mustFix.map((found) => ({ ...found, code: clean(lineOf(change, found)) })) } };
   } catch (error) {
     return failed(error.message);
   }
@@ -301,12 +300,9 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
 
 // The line a finding points at, as it reads: its number changes with every
 // line added above it.
-function lineOf(root, { file, line }, clean = (text) => text) {
-  try {
-    return clean(readFileSync(join(root, file), "utf8").split("\n")[line - 1].trim());
-  } catch {
-    return null;
-  }
+function lineOf({ repoRoot, commit }, { file, line }) {
+  const lines = line === null ? [] : gitOr(repoRoot, ["show", `${commit}:${file}`], "").split("\n");
+  return (lines[line - 1] ?? "").trim();
 }
 
 // Folds an answer into what is known about the branch.
@@ -324,9 +320,13 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
     const verdict = answer.previous.get(item.id);
     return verdict?.fixed ? { ...item, status: "fixed", fixedIn: round } : { ...item, note: verdict?.note ?? "" };
   });
-  // What was ruled on stays ruled on, also when the answer repeats it. The
-  // same words about another line are another finding.
-  const ruledOn = (found) => earlier.some((item) => item.status === "dismissed" && ["file", "code", "problem"].every((field) => item[field] === found[field]));
+  // What was ruled on stays ruled on, also when the answer repeats it: one
+  // ruling for one finding. The same words about another line are another.
+  const rulings = earlier.filter((item) => item.status === "dismissed");
+  const ruledOn = (found) => {
+    const at = rulings.findIndex((item) => ["file", "code", "problem"].every((field) => item[field] === found[field]));
+    return at !== -1 && rulings.splice(at, 1).length > 0;
+  };
   items.push(...answer.mustFix.filter((found) => !ruledOn(found)).map((found, index) => ({ id: last + index + 1, round, status: "open", ...found })));
   const open = items.filter((item) => item.status === "open").length;
   return {

@@ -23,6 +23,7 @@ const WHY = {
 };
 
 const fileList = (diff) => diff.files.map(describeFile).join("\n");
+const namesOf = (diff) => fileList({ files: diff.files.map((file) => ({ ...file, why: null })) });
 const shownText = (diff) => diff.files.filter((file) => !file.why).map((file) => file.text).join("");
 const tooLong = (diff) => diff.files.filter((file) => file.why === "too long to show");
 
@@ -68,7 +69,7 @@ export function buildPrompt({ round, goal, rules, subjects, change, delta = null
     sections.push(`## 提交说明\n\n${subjects.map((subject) => `- ${subject}`).join("\n")}`);
   }
   if (again) {
-    sections.push(`## 整个改动涉及的文件\n\n${fileList(change)}`);
+    sections.push(`## 整个改动涉及的文件\n\n${namesOf(change)}`);
   }
   sections.push(`## ${again ? "这一轮新改的" : "改动"}\n\n${fileList(diff)}`);
   if (tooLong(diff).length > 0) {

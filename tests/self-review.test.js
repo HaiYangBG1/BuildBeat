@@ -425,6 +425,7 @@ test("a project's reviewer is used as it is configured", () => {
     { answer: { findings: [{ severity: "P1", summary: "new", file: "src/b.js" }, { severity: "P1", summary: "wrong", file: "src/a.js" }] } },
     { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js" }, { severity: "P1", summary: "wrong", file: "src/a.js", line: 1 }] } },
     { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js", line: 2 }] } },
+    { answer: { findings: [2, 3].map((line) => ({ severity: "P1", summary: "wrong", file: "src/a.js", line })) } },
     { answer: { status: "failed", findings: [] } },
     { answer: { ...answer(), status: "failed" } },
     { print: true, answer: { findings: [] } },
@@ -451,6 +452,9 @@ test("a project's reviewer is used as it is configured", () => {
   own.review("--dismiss", "4", "--reason", "as agreed too");
   own.write("src/a.js", "// a\nexport const a = 4;\n");
   assert.match(own.review("--no-test").out, /\n\nmust fix: 0/);
+  // Another line that reads the same is not: one ruling for one finding.
+  own.write("src/a.js", "// a\nexport const a = 4;\nexport const a = 4;\n");
+  assert.match(own.review("--no-test").out, /\n\nmust fix: 1 .*\n5\. src\/a\.js:3 {2}wrong\n/);
   own.write("src/a.js", "export const a = 5;\n");
   for (const shape of ["findings", "must_fix"]) {
     assert.match(own.review("--no-test").out, /not reviewed: the reviewer answered: failed\. This is the tool/, shape);
@@ -502,14 +506,13 @@ test("rounds follow the branch, not its name", () => {
   git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
   assert.match(review("--no-test").out, /round 3: codex, only what changed since the last round/);
   assert.match(calls()[2].prompt, /-export const other = 2;\n\+export const other = 1;/);
-  // An older Git cannot tell the two parts apart: the whole change is new.
+  // An older Git, which cannot do this, has nothing reviewed again either.
   git(root, ["switch", "-q", "main"]);
-  commit(root, "somebody else once more", { "src/other.js": "export const other = 3;\n" });
+  commit(root, "somebody else once more", { "src/third.js": "export const third = 3;\n" });
   git(root, ["switch", "-q", "feature"]);
-  git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
+  git(root, ["merge", "-q", "--no-edit", "main"]);
   script("git", readFileSync(join(bin, "git"), "utf8").replace("\n", '\ncase "$*" in *merge-tree*) exit 129;; esac\n'));
-  assert.match(review("--no-test").out, /round 4: codex, only what changed since the last round/);
-  assert.match(calls()[3].prompt, /-export const other = 3;\n\+export const other = 1;/);
+  assert.match(review("--no-test").out, /nothing new to review since the last round/);
 
   // It landed, squashed, and the name is used for something else.
   git(root, ["switch", "-q", "main"]);
@@ -570,6 +573,7 @@ test("lock files are read when nothing else changed, and a file that became a li
   write("package-lock.json", '{ "left-pad": "1.3.1" }\n');
   assert.match(review("--no-test").out, /round 3: /);
   assert.match(calls()[2].prompt, /\+\{ "left-pad": "1\.3\.1" \}/);
+  assert.doesNotMatch(calls()[2].prompt, /不用审/);
   plan({}, {}, {}, { answer: answer({ mustFix: [finding("the lock file is behind", { file: "package.json" })] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) },
     { answer: answer({ mustFix: [finding("it holds the wrong version", { file: "package-lock.json" })] }) }, { answer: answer({ previous: [{ id: 2, fixed: true, note: "" }] }) });
   write("package.json", '{ "dependencies": { "left-pad": "1.4.0" } }\n');
