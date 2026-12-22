@@ -507,6 +507,67 @@ test("check --ready --base reads trusted approval mode from base, discovers chan
   assert.equal(cli(["check", "--repo", root, "--ready", "--work", "WORK-B", "--allow-no-work"]).status, 1);
 });
 
+test("#187 verify-only lists the historical blockers until each is dismissed", () => {
+  const config = "maxReviewSeverity: P3\n";
+  const { root } = fixture({ prefix: "bb-pr-verify-history-", projectConfig: PR_CONFIG + config });
+  git(root, ["switch", "-q", "-c", "feat/verify-history"]);
+  const p1 = { severity: "P1", summary: "lost header" };
+  const p2 = { severity: "P2", summary: "bad delimiter", scope: "pre_existing" };
+  const legacy = { severity: "P1", summary: "old note", scope: "pre_existing" };
+  const fp = fingerprintFinding;
+  const status = (...args) => cli(["status", "--repo", root, "--work", WORK, ...args]).out;
+  const rule = (finding, action) => {
+    const result = decide(root, WORK, ["--action", action, "--fingerprint", fp(finding), "--note", "checked"]);
+    assert.equal(result.status, 0, result.all);
+  };
+  commit(root, "report issues", {
+    "src/feature.txt": "first",
+    "findings.json": JSON.stringify({ findings: [{ ...p1, scope: "pre_existing" }, p1, p2, legacy] }),
+  });
+  assert.equal(review(root).status, 0);
+  rule(p2, "accept");
+  commit(root, "fix and review", { "src/feature.txt": "fixed", "findings.json": null });
+  assert.equal(review(root).status, 0);
+  assert.equal(statusRow(root, WORK).openFindings, 0);
+  assert.doesNotMatch(status("--pr-body"), /Open blocking/);
+
+  commit(root, "verify-only with failed verification", {
+    "delivery/run-config.yaml": VERIFY_ONLY_PR_CONFIG + config,
+    "src/feature.txt": null,
+  });
+  assert.equal(review(root).status, 1);
+  assert.equal(statusRow(root, WORK).openFindings, 0);
+  assert.doesNotMatch(status("--pr-body"), /Open blocking/);
+
+  commit(root, "verification passes", { "src/feature.txt": "verified" });
+  assert.equal(review(root).status, 0);
+  const waiting = statusRow(root, WORK);
+  assert.equal(waiting.latest.status, "WAITING_HUMAN");
+  assert.equal(waiting.openFindings, 2);
+  assert.deepEqual(waiting.findings.filter((item) => item.requiresDismissal).map((item) => item.fingerprint), [fp(p1), fp(p2)]);
+  assert.match(status(), /not raised again.*dismissal required/);
+  const body = status("--pr-body");
+  assert.match(body, /Open blocking \(2\)/);
+  assert.ok(body.includes(`[P1 ${fp(p1)}]`));
+  assert.ok(body.includes(`[P2 ${fp(p2)}]`));
+  assert.ok(!body.includes(fp(legacy)));
+
+  rule(p1, "dismiss");
+  assert.equal(statusRow(root, WORK).openFindings, 1);
+  const remaining = status("--pr-body").split("**Adjudicated")[0];
+  assert.match(remaining, /Open blocking \(1\)/);
+  assert.ok(remaining.includes(fp(p2)));
+  assert.ok(!remaining.includes(fp(p1)));
+  rule(p2, "dismiss");
+  const settled = statusRow(root, WORK);
+  assert.equal(settled.latest.status, "SUCCEEDED");
+  assert.equal(settled.openFindings, 0);
+  assert.doesNotMatch(status("--pr-body"), /Open blocking/);
+  commit(root, "commit records");
+  const ready = cli(["check", "--repo", root, "--work", WORK, "--ready"]);
+  assert.equal(ready.status, 0, ready.all);
+});
+
 test("verify-only in approval: pr labels verified, not reviewed and blocks on un-dismissed earlier findings", () => {
   const { root } = fixture({ prefix: "bb-pr-vo-", projectConfig: VERIFY_ONLY_PR_CONFIG });
   commit(root, "add feature\n\nWork: WORK-A", { "src/feature.txt": "hello\n" });

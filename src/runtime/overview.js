@@ -21,12 +21,14 @@ import {
   readFindingsAccount,
 } from "./findings.js";
 import { nextReply } from "./hints.js";
+import { isNewerFindingRow } from "./ready.js";
 import { readReleases } from "./release.js";
 import { computeWorkCost, renderBlockingStreak, renderWorkCost } from "./work-cost.js";
 import { readerStanding, renderReaderStanding } from "./reader.js";
 import { codeCommitsOf } from "./work-commits.js";
 import { mainlineOf } from "./work-start.js";
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
+import { verifyOnlyBlockers } from "../policy/policy.js";
 
 function sha256File(path) {
   return `sha256:${createHash("sha256").update(readFileSync(path, "utf8"), "utf8").digest("hex")}`;
@@ -139,11 +141,19 @@ function headRef(repoRoot, context) {
   }
 }
 
-// The fingerprints a run's last review raised, or null when it never got to
-// a review (verify failed, a tool gave out).
+// A clean review has an empty map. A run that never reached review has none.
+// Within one report any in-scope occurrence wins, just as in reviewClear.
 function reviewedFindings(evidence) {
-  const review = (evidence ?? []).filter((item) => item.kind === "review").at(-1);
-  return review ? (review.findings ?? []).map(fingerprintFinding) : null;
+  const review = (evidence ?? []).findLast((item) => item.kind === "review");
+  if (!review) return null;
+  const scopes = new Map();
+  for (const finding of review.findings ?? []) {
+    const fp = fingerprintFinding(finding);
+    if (!scopes.has(fp) || !isPreExisting(finding)) {
+      scopes.set(fp, finding.scope ?? "new");
+    }
+  }
+  return scopes;
 }
 
 // Runs for a work: runtime ledgers first, run-records for the rest.
@@ -167,6 +177,7 @@ export function runsFor(repoRoot, workId, ledgers = null) {
       workflow: state.run.workflowRef ?? null,
       pass: state.run.pass === true,
       approval: state.run.deliveryChecks?.approval ?? null,
+      maxSeverity: state.run.deliveryChecks?.maxSeverity ?? "P2",
       approved: (state.approvals ?? []).length > 0,
       steps: Object.keys(state.steps),
       reviewed: reviewedFindings(state.evidence),
@@ -197,6 +208,7 @@ export function runsFor(repoRoot, workId, ledgers = null) {
           workflow: record.workflow ?? null,
           pass: record.pass === true,
           approval: record.deliveryChecks?.approval ?? null,
+          maxSeverity: record.deliveryChecks?.maxSeverity ?? "P2",
           approved: (record.approvals ?? []).length > 0,
           steps: Object.keys(record.attempts ?? {}),
           reviewed: reviewedFindings(record.evidence),
@@ -319,10 +331,19 @@ export function computeOverview(
     // has answered it; a later run that never reached review has not. With
     // no review on record at all there is nothing to answer it, so it stays
     // open. This is what an approval looks at: the review of that commit.
-    const raised = runs.filter((run) => run.reviewed).at(-1)?.reviewed ?? null;
+    const lastReview = runs.findLast((run) => run.reviewed);
+    const raised = lastReview?.reviewed;
     const standing = (row) =>
-      adjudicated.get(row.fingerprint)?.action ?? (!raised || raised.includes(row.fingerprint) ? "open" : "not raised again");
-    const uniqueFindings = latestFindingsByFingerprint(findingRows);
+      adjudicated.get(row.fingerprint)?.action ?? (!raised || raised.has(row.fingerprint) ? "open" : "not raised again");
+    // The account retains escalations for anchors and verify-only checks.
+    // Only the reviewed commit's display follows the report's current scope.
+    const reportScopes = runs.at(-1)?.workflow === VERIFY_ONLY_NAME ? null : raised;
+    const uniqueFindings = latestFindingsByFingerprint(findingRows).map((row) => {
+      const scope = reportScopes?.get(row.fingerprint);
+      if (!scope || scope === (row.scope ?? "new") || adjudicated.has(row.fingerprint)) return row;
+      if (isNewerFindingRow(row, lastReview.id, lastReview.lastAt)) return row;
+      return { ...row, scope };
+    });
     const openFindings = uniqueFindings.filter(
       (row) =>
         (row.severity === "P0" || row.severity === "P1") &&
@@ -331,6 +352,12 @@ export function computeOverview(
     ).length;
     const live = runs.filter((run) => run.status !== "SUPERSEDED");
     const latest = live[live.length - 1] ?? null;
+    // A passing verification without a reviewer needs a human ruling even on
+    // findings that a prior review stopped raising. Keep that history visible.
+    const pendingDismissals =
+      latest?.workflow === VERIFY_ONLY_NAME && ["WAITING_HUMAN", "SUCCEEDED"].includes(latest.status)
+        ? verifyOnlyBlockers(findingRows, latest.maxSeverity)
+        : null;
     // "Merged" is a fact about any approved commit of the work, not only the
     // latest run's. A reviewed commit is on its branch before anyone decided
     // on it, so only an approved one counts; a run an earlier version made
@@ -488,12 +515,13 @@ export function computeOverview(
       plan: description,
       ...(description.exists ? { workArtifact: "work" } : {}),
       envFacts,
-      openFindings,
+      openFindings: pendingDismissals?.size ?? openFindings,
       findings: uniqueFindings.map((item) => {
         const verdict = adjudicated.get(item.fingerprint);
         return {
           ...item,
           adjudication: standing(item),
+          ...(pendingDismissals?.has(item.fingerprint) ? { requiresDismissal: true } : {}),
           ...(verdict ? { adjudicatedBy: describeActor(verdict) } : {}),
         };
       }),
@@ -616,14 +644,16 @@ export function renderOverview(rows, { decisions = false, extra = null } = {}) {
     ];
     const settled = ["MERGED", "CLOSED", "CANCELLED"].includes(row.stage);
     if (row.openFindings > 0 && !settled) {
-      // Raised by the latest review and ruled on by nobody.
-      parts.push(`unadjudicated P0/P1 findings ${row.openFindings}`);
+      parts.push(row.findings?.some((item) => item.requiresDismissal)
+        ? `verify-only findings requiring dismissal ${row.openFindings}`
+        : `unadjudicated P0/P1 findings ${row.openFindings}`);
     }
     if (!settled && row.findings?.length) {
       const renderFindingLine = (finding, indent) => {
         const loc = formatFindingLocation(finding);
         const by = finding.adjudicatedBy ? ` by ${finding.adjudicatedBy}` : "";
-        return `${indent}[${finding.severity} ${finding.fingerprint}] (${finding.adjudication}${by})${loc ? ` ${loc}` : ""} ${finding.summary}`;
+        const pending = finding.requiresDismissal ? ", dismissal required" : "";
+        return `${indent}[${finding.severity} ${finding.fingerprint}] (${finding.adjudication}${by}${pending})${loc ? ` ${loc}` : ""} ${finding.summary}`;
       };
       const scoped = row.findings.filter(
         (finding) => !isPreExisting(finding) || finding.adjudication === "accept",

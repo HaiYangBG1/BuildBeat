@@ -25,6 +25,8 @@ A review needs a separate read-only session that did not write the code, not a p
 
 **No review yet is fine.** Leave `workers.reviewer` out of the config and `buildbeat review` runs only the verification, then stops for the person's decision as usual; approving works as usual. The round records the verify-only flow (`verify-only`); the review output, `status`, the approval and `history --path` all say "verified, not reviewed", so it is never shown as reviewed. Every P0 or P1 an earlier review of the work raised holds the approval of a verify-only commit until a person dismisses it, fixed ones included: nobody reviewed this commit, so a person checks each and dismisses it; removing the reviewer does not get past it. Add `workers.reviewer` when you want reviews.
 
+After verification passes without a reviewer, `status --work <ID>` marks each outstanding fingerprint with `dismissal required`. In `--json`, these entries carry `requiresDismissal: true` and `openFindings` counts them. The label `not raised again` describes the last review only. The PR body lists the same findings under `Open blocking`.
+
 **Setting up any tool as the reviewer:**
 
 1. Find its command-line program. Some tools ship it inside the desktop app, off PATH (WorkBuddy has it at `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy`); write the full path in the config. If the command line needs its own sign-in, sign in once in a terminal.
