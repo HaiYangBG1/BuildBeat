@@ -89,7 +89,7 @@ function stillApplies(state, change, whole) {
 
 // What makes the earlier rounds answer another question than this one asks.
 // The whole change is reviewed again then; what was ruled on stays ruled on.
-function whyEverythingAgain({ state, change, goal, options }) {
+function whyEverythingAgain({ state, change, goal, options, seen }) {
   if (options.base && options.base !== state.named?.name && change.base !== state.base) {
     return "another start";
   }
@@ -99,7 +99,10 @@ function whyEverythingAgain({ state, change, goal, options }) {
   if (goal && goal.digest !== state.goal.digest) {
     return "the requirement changed";
   }
-  return options.reviewer && options.reviewer !== state.rounds.at(-1).reviewer ? "another reviewer" : null;
+  if (options.reviewer && options.reviewer !== state.rounds.at(-1).reviewer) {
+    return "another reviewer";
+  }
+  return seen === null ? "the mainline moved, and Git before 2.40 cannot tell its part from yours" : null;
 }
 
 function planTests({ options, config, known, change, waiting }) {
@@ -320,9 +323,9 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
     const verdict = answer.previous.get(item.id);
     return verdict?.fixed ? { ...item, status: "fixed", fixedIn: round } : { ...item, note: verdict?.note ?? "" };
   });
-  // What was ruled on stays ruled on, also when the answer repeats it: one
-  // ruling for one finding. The same words about another line are another.
-  const rulings = earlier.filter((item) => item.status === "dismissed");
+  // Such a list also repeats what was ruled on: one ruling takes one finding
+  // out of it, and the same words about another line are another finding.
+  const rulings = answer.previous ? [] : earlier.filter((item) => item.status === "dismissed");
   const ruledOn = (found) => {
     const at = rulings.findIndex((item) => ["file", "code", "problem"].every((field) => item[field] === found[field]));
     return at !== -1 && rulings.splice(at, 1).length > 0;
@@ -378,7 +381,8 @@ export async function selfReview(options, { say, repoLabel }) {
       ? readGoal({ repoRoot, issue: options.issue, remembered: state?.goal, branch: change.branch })
       : {};
     const dismissed = (state?.items ?? []).filter((item) => item.status === "dismissed");
-    const why = state ? whyEverythingAgain({ state, change, goal, options }) : null;
+    const seen = state && carriedOver(repoRoot, state, change.base);
+    const why = state ? whyEverythingAgain({ state, change, goal, options, seen }) : null;
     const last = state?.rounds.at(-1);
     if (why) {
       state = null;
@@ -388,7 +392,7 @@ export async function selfReview(options, { say, repoLabel }) {
     // be another change: a merge may have thrown the mainline's part away.
     const sameCode = state?.tree === change.tree && state.base === change.base;
     const delta = state && !sameCode
-      ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, {
+      ? readableDiff(repoRoot, seen, change.commit, {
           only: new Set([...state.files, ...pathsOf(whole), ...openItems(state).map((item) => item.file)]),
         })
       : null;

@@ -164,8 +164,8 @@ export function captureChange({ repoRoot, branch }, { base: named = null, name =
 
 // What was reviewed last, moved to where the branch starts now: what the
 // mainline brought in between is not this branch's doing. A conflict stays in
-// the text, so resolving it shows as the change it is. Git before 2.40 cannot
-// do this, and the mainline's part of a shared file is shown along then.
+// the text, so resolving it shows as the change it is. Null: this Git cannot
+// do it (before 2.40).
 export function carriedOver(repoRoot, { commit, base }, now) {
   if (base === now) {
     return commit;
@@ -174,7 +174,7 @@ export function carriedOver(repoRoot, { commit, base }, now) {
   try {
     return firstLine(git(repoRoot, ["merge-tree", "--write-tree", `--merge-base=${base}`, now, commit]));
   } catch (error) {
-    return error.status === 1 && error.stdout ? firstLine(String(error.stdout)) : commit;
+    return error.status === 1 && error.stdout ? firstLine(String(error.stdout)) : null;
   }
 }
 

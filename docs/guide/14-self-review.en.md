@@ -23,7 +23,7 @@ Exit code 0 means nothing has to be fixed and the tests are not broken; 1 means 
 - **must fix**: ordinary use runs into it, or the requirement asked for it and it is not there; what destroys data for good counts even when it is rare. Each says where, how ordinary use gets there, and what to change.
 - **minor**: rare cases, missing tests, style and wording, one line each. Yours to take or leave.
 
-Fix, then run the same command. From round 2 it looks at two things: whether what had to be fixed is fixed, and whether what changed since brought anything new. An unchanged change is not reviewed again (committing, merging the mainline or rebasing does not change it), and tests that passed on the same code do not run again. Once nothing has to be fixed, small changes need no other review.
+Fix, then run the same command. From round 2 it looks at two things: whether what had to be fixed is fixed, and whether what changed since brought anything new. An unchanged change is not reviewed again (committing, merging the mainline or rebasing does not change it; with Git before 2.40 all of it is reviewed again once the mainline was merged in), and tests that passed on the same code do not run again. Once nothing has to be fixed, small changes need no other review.
 
 What you will not fix, give a reason for. Later rounds are told, and it is not brought up again:
 
