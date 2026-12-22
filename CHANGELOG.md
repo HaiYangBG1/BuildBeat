@@ -10,6 +10,8 @@ Earlier history: see tag v5.5.0.
 - `review --work` refuses the options that came with the self review (`--issue`, `--reviewer`, `--test`, `--no-test`, `--fresh`, `--dismiss`) instead of ignoring them.
 - The maintenance-mode wording is gone: only project and context management are frozen, review and tests go on being developed. `SKILL.md`, both READMEs, the package and plugin descriptions, the capability matrix and the guides say so, and a new guide covers self review (`docs/guide/14-self-review.md`, `docs/guide/14-self-review.en.md`).
 - Use the latest review’s finding scope in status and PR summaries while retaining escalation history for verify-only checks (#186).
+- List the historical findings that still require dismissal after successful verification without a reviewer, including their fingerprints in the PR summary (#187).
+- For merged PR work without a release readback, status now shows the merged commit instead of suggesting another PR or close-out (#188).
 
 ## v6.7.1 — 2026-12-21（维护模式口径收敛、PR 模式免结果文档与关窗、findings 账本升级与锚点去重修复）
 

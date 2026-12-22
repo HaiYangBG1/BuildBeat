@@ -28,6 +28,7 @@ import { readerStanding, renderReaderStanding } from "./reader.js";
 import { codeCommitsOf } from "./work-commits.js";
 import { mainlineOf } from "./work-start.js";
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
+import { verifyOnlyBlockers } from "../policy/policy.js";
 
 function sha256File(path) {
   return `sha256:${createHash("sha256").update(readFileSync(path, "utf8"), "utf8").digest("hex")}`;
@@ -176,6 +177,7 @@ export function runsFor(repoRoot, workId, ledgers = null) {
       workflow: state.run.workflowRef ?? null,
       pass: state.run.pass === true,
       approval: state.run.deliveryChecks?.approval ?? null,
+      maxSeverity: state.run.deliveryChecks?.maxSeverity ?? "P2",
       approved: (state.approvals ?? []).length > 0,
       steps: Object.keys(state.steps),
       reviewed: reviewedFindings(state.evidence),
@@ -206,6 +208,7 @@ export function runsFor(repoRoot, workId, ledgers = null) {
           workflow: record.workflow ?? null,
           pass: record.pass === true,
           approval: record.deliveryChecks?.approval ?? null,
+          maxSeverity: record.deliveryChecks?.maxSeverity ?? "P2",
           approved: (record.approvals ?? []).length > 0,
           steps: Object.keys(record.attempts ?? {}),
           reviewed: reviewedFindings(record.evidence),
@@ -349,6 +352,12 @@ export function computeOverview(
     ).length;
     const live = runs.filter((run) => run.status !== "SUPERSEDED");
     const latest = live[live.length - 1] ?? null;
+    // A passing verification without a reviewer needs a human ruling even on
+    // findings that a prior review stopped raising. Keep that history visible.
+    const pendingDismissals =
+      latest?.workflow === VERIFY_ONLY_NAME && ["WAITING_HUMAN", "SUCCEEDED"].includes(latest.status)
+        ? verifyOnlyBlockers(findingRows, latest.maxSeverity)
+        : null;
     // "Merged" is a fact about any approved commit of the work, not only the
     // latest run's. A reviewed commit is on its branch before anyone decided
     // on it, so only an approved one counts; a run an earlier version made
@@ -466,12 +475,11 @@ export function computeOverview(
       stage = "MERGED";
       // After the merge: the person releases, the project's readback proves
       // it, and a work that declares a release closes on a passing readback
-      // and its result page. A work that declares none closes out with its
-      // result page alone.
+      // and its result page. Otherwise PR work is settled on mainline.
       next = !readback
         ? declaresRelease === false
           ? mergedRun.approval === "pr" && !mergedRun.approved
-            ? `reviewed ${mergedRun.candidate.slice(0, 7)} (approval on PR); open or merge the pull request, or close out: ${closeOut}`
+            ? `merged ${mergedRun.candidate.slice(0, 7)} (approval on PR)`
             : `merged; close out: ${closeOut}`
           : `candidate ${mergedRun.candidate.slice(0, 7)} (${mergedRun.id}) is on ${mainRef}; release it (a human action), then ${release}; then ${closeOut}`
         : readback.status === "passed"
@@ -507,12 +515,13 @@ export function computeOverview(
       plan: description,
       ...(description.exists ? { workArtifact: "work" } : {}),
       envFacts,
-      openFindings,
+      openFindings: pendingDismissals?.size ?? openFindings,
       findings: uniqueFindings.map((item) => {
         const verdict = adjudicated.get(item.fingerprint);
         return {
           ...item,
           adjudication: standing(item),
+          ...(pendingDismissals?.has(item.fingerprint) ? { requiresDismissal: true } : {}),
           ...(verdict ? { adjudicatedBy: describeActor(verdict) } : {}),
         };
       }),
@@ -635,14 +644,16 @@ export function renderOverview(rows, { decisions = false, extra = null } = {}) {
     ];
     const settled = ["MERGED", "CLOSED", "CANCELLED"].includes(row.stage);
     if (row.openFindings > 0 && !settled) {
-      // Raised by the latest review and ruled on by nobody.
-      parts.push(`unadjudicated P0/P1 findings ${row.openFindings}`);
+      parts.push(row.findings?.some((item) => item.requiresDismissal)
+        ? `verify-only findings requiring dismissal ${row.openFindings}`
+        : `unadjudicated P0/P1 findings ${row.openFindings}`);
     }
     if (!settled && row.findings?.length) {
       const renderFindingLine = (finding, indent) => {
         const loc = formatFindingLocation(finding);
         const by = finding.adjudicatedBy ? ` by ${finding.adjudicatedBy}` : "";
-        return `${indent}[${finding.severity} ${finding.fingerprint}] (${finding.adjudication}${by})${loc ? ` ${loc}` : ""} ${finding.summary}`;
+        const pending = finding.requiresDismissal ? ", dismissal required" : "";
+        return `${indent}[${finding.severity} ${finding.fingerprint}] (${finding.adjudication}${by}${pending})${loc ? ` ${loc}` : ""} ${finding.summary}`;
       };
       const scoped = row.findings.filter(
         (finding) => !isPreExisting(finding) || finding.adjudication === "accept",

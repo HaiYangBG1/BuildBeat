@@ -161,11 +161,10 @@ export function reviewClear(atMost, ctx) {
 }
 // Nobody reviewed a verify-only commit, so every finding of the work above the
 // floor, fixed or not, holds it until a person dismisses it (owner's choice).
-function earlierFindings(atMost, ctx) {
-  const rows = ctx.workDir ? readFindingsFile(join(ctx.workDir, "review-findings.jsonl")) : [];
+export function verifyOnlyBlockers(rows, atMost) {
   const ruled = latestAdjudications(rows);
   const above = (row) => row.kind === "finding" && (SEVERITY[row.severity] ?? 0) < SEVERITY[atMost];
-  const open = new Set(
+  return new Set(
     rows
       .filter((row) => {
         if (!above(row)) return false;
@@ -175,6 +174,11 @@ function earlierFindings(atMost, ctx) {
       })
       .map((row) => row.fingerprint),
   );
+}
+
+function earlierFindings(atMost, ctx) {
+  const rows = ctx.workDir ? readFindingsFile(join(ctx.workDir, "review-findings.jsonl")) : [];
+  const open = verifyOnlyBlockers(rows, atMost);
   return open.size
     ? { ok: false, why: `${open.size} finding(s) of this work more severe than ${atMost} not dismissed, and nobody reviewed this commit; dismiss each once checked` }
     : { ok: true, why: "verified, not reviewed: no reviewer was configured" };

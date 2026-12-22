@@ -27,6 +27,8 @@
 
 **先不配审查也行。** 配置里不写 `workers.reviewer`，`buildbeat review --repo . --work <ID>` 只跑验证，过了照常停下等人决定，批准照常能做。这一轮记的是只验证的流程（`verify-only`）；送审输出、`status`、批准结果和 `history --path` 都标着"verified, not reviewed"，不会被说成审过了。这项工作以前的审查提出过的 P0、P1，只要还没被人驳回，都拦着只验证提交的批准，已经修好的也一样：没人审过这个提交，就由人逐条看过再驳回，不会因为去掉审查者就放过。以后想审，补上 `workers.reviewer` 就行。
 
+仅验证通过后，`status --work <ID>` 用 `dismissal required` 标出仍需逐条裁决的指纹，`--json` 中对应条目带 `requiresDismissal: true`，`openFindings` 统计这些指纹。`not raised again` 只表示上一次审查没有再报告该项。`--pr-body` 在 `Open blocking` 下列出同一批问题。
+
 **给任意工具配审查命令：**
 
 1. 找到它的命令行。有的工具把命令行装在桌面应用里，不在 PATH 上（比如 WorkBuddy 在 `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy`），配置里写完整路径就行。命令行要单独登录的，先在终端里登录一次。

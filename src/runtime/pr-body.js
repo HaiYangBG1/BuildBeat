@@ -291,6 +291,7 @@ export function renderPrBody(repoRoot, workId) {
     return true;
   };
   const openBlocking = uniqueFindings.filter((item) => {
+    if (item.requiresDismissal) return true;
     if (!isBlockingSeverity(item.severity)) return false;
     const verdict = adjudications.get(item.fingerprint);
     if (verdict?.action === "dismiss") return false;
@@ -301,6 +302,7 @@ export function renderPrBody(repoRoot, workId) {
   const ruled = uniqueFindings.filter((item) => adjudications.has(item.fingerprint));
   const nonBlocking = uniqueFindings.filter(
     (item) =>
+      !item.requiresDismissal &&
       !adjudications.has(item.fingerprint) &&
       (item.adjudication === "open" || newerFingerprints.has(item.fingerprint)) &&
       (isPreExisting(item) || !isBlockingSeverity(item.severity)),
