@@ -2,8 +2,7 @@
 // stand-ins for the AI tools.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
@@ -12,6 +11,7 @@ import { chooseReviewer, reviewCommand } from "../src/review/reviewer.js";
 import { lockPathFor } from "../src/workspace/workspace-manager.js";
 import { cli, commit, git, yaml } from "./support/review.js";
 import { answer, branchFixture, finding } from "./support/self-review.js";
+import { tempDir } from "./support/tmp.js";
 
 const verifier = (script, more = []) => yaml(["workers:", "  verifier:", "    command: sh", "    args:", "      - -c", `      - ${script}`, ...more]);
 const inside = (root) => join(root, ".buildbeat", "worktrees");
@@ -281,7 +281,7 @@ test("every third round in a row with something to fix, a person is asked", () =
   assert.doesNotMatch(outs[3], /stop:/);
 });
 
-test("an interrupted review leaves no process, checkout or lock behind", async (t) => {
+test("an interrupted review leaves no process, checkout or lock behind", async () => {
   const { root, home, plan, calls, review, startReview, write } = branchFixture({ config: verifier('echo $$ > "$HOME/pid"; sleep 60') });
   write("src/a.js", "export const a = 2;\n");
   plan({ delay: 60_000 });
@@ -304,8 +304,7 @@ test("an interrupted review leaves no process, checkout or lock behind", async (
 
   // Killed outright it cleans up nothing; the next one does, and takes no
   // worktree of the author's for one of its own.
-  const theirs = [1, 2].map(() => realpathSync(mkdtempSync(join(tmpdir(), "buildbeat-self-999999-"))));
-  t.after(() => theirs.forEach((path) => rmSync(path, { recursive: true, force: true })));
+  const theirs = [1, 2].map(() => realpathSync(tempDir("buildbeat-self-999999-")));
   for (const path of theirs) {
     git(root, ["worktree", "add", "-q", "--detach", path]);
   }
