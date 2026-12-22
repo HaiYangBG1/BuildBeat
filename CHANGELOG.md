@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- List the historical findings that still require dismissal after successful verification without a reviewer, including their fingerprints in the PR summary (#187).
+
 ## v6.7.1 — 2026-12-21（维护模式口径收敛、PR 模式免结果文档与关窗、findings 账本升级与锚点去重修复）
 
 > **Published.** `@haiyangbg/buildbeat@6.7.1` was published on 2026-12-21 from `main` (release PR #184, merge commit `93a9c82`, annotated tag `v6.7.1`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.7.1` (run 50840483173; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.7.1, integrity `sha512-fApSDF36HFx64dcBcWKw5jIZpH7JGWjDrbtCHC4cFMlzquYpDL/80cmOZhCkbaEoggPOzYrRqxpuuDRFBgqJ4g==`, shasum `2b5b4f0275e5c8592e848cba3ec964fe29de47ee`, 109 files, byte-identical to the tagged source (decompressed tarball SHA-256 `67e0425e2deacc303f0a61712b77341fbdecd67eaad8acd503c87e2ad579214c`); an isolated install prints `6.7.1` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified. The Claude Code plugin is 0.14.1.

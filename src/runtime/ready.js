@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
+import { verifyOnlyBlockers } from "../policy/policy.js";
 import { parseYamlSubset } from "../engine/yaml-subset.js";
 import { waitingReview } from "./decisions.js";
 import { fingerprintFinding, isPreExisting, latestAdjudications } from "./findings.js";
@@ -330,11 +331,7 @@ function verifyRunEvidence({
     return notReady(`newer review ${newerRunRow.run} recorded findings in ${folder}/review-findings.jsonl without a passing committed run record; finish that review and commit its records, or ${review}`);
   }
   if (record.workflow === VERIFY_ONLY_NAME) {
-    const open = new Set(
-      findingRows
-        .filter((row) => row.kind === "finding" && blocksRow(row))
-        .map((row) => row.fingerprint),
-    );
+    const open = verifyOnlyBlockers(findingRows, maxSeverity);
     if (open.size > 0) {
       return notReady(`${runId} is verify-only and ${open.size} finding(s) of ${workId} more severe than ${maxSeverity} are not dismissed; dismiss them and commit ${folder}/review-findings.jsonl`);
     }
