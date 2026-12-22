@@ -8,8 +8,8 @@ acceptance condition; intermediate commits are progress, not completion.
 Check your own change with `buildbeat review` before a pull request: another AI
 reviews the current branch read-only while the tests run. It approves nothing.
 
-Use accept once the user has accepted the scope, review --work <ID> to send a
-commit for verification and an independent read-only review, status to inspect
+Use accept once the user has accepted the scope, review --repo . --work <ID> to
+send a commit for verification and an independent read-only review, status to inspect
 (add --all-repos in a main repository to include the repositories inside it),
 decide for a real human decision, and check for diagnostics. Keep the binding
 of approval to one commit and its evidence, allowedPaths and the read-only

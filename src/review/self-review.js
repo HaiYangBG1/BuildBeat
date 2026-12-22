@@ -69,7 +69,7 @@ function rememberedStart(repoRoot, state) {
 
 // Earlier rounds speak about this change unless what they saw has reached
 // the mainline, the change now starts further back, or the two share no file
-// worth reviewing (another piece of work under the same branch name).
+// (another piece of work under the same branch name).
 function stillApplies(state, change, whole) {
   const { repoRoot, base } = change;
   if (gitOr(repoRoot, ["cat-file", "-t", state.commit], "").trim() !== "commit") {
@@ -78,7 +78,14 @@ function stillApplies(state, change, whole) {
   if (base !== state.base && gitOr(repoRoot, ["merge-base", "--is-ancestor", base, state.base], null) !== null) {
     return false;
   }
-  const now = new Set(whole.reviewable.map((file) => file.path));
+  const now = new Set(pathsOf(whole));
+  // Renamed since the last round it is the same file: R100, from, to.
+  const moves = git(repoRoot, ["diff", "--name-status", "--find-renames", "--diff-filter=R", "--no-ext-diff", "-z", state.commit, change.commit]).split("\0");
+  for (let index = 0; index + 2 < moves.length; index += 3) {
+    if (now.has(moves[index + 2])) {
+      now.add(moves[index + 1]);
+    }
+  }
   if (!state.files.some((path) => now.has(path))) {
     return false;
   }
@@ -272,6 +279,7 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
     timeoutMs: reviewer.spec.timeoutMs ?? REVIEW_TIMEOUT_MS,
     logPath: paths.logPath,
     clean: config?.clean,
+    keep: true,
   }).done;
   const failed = (reason) => ({ ms: result.ms, failed: reason, logPath: paths.logPath });
   if (result.error) {
@@ -288,7 +296,7 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
     return failed("the reviewer changed files in its checkout, so its answer does not count");
   }
   try {
-    return { ms: result.ms, answer: readAnswer(reviewer, { ...paths, again, root: cwd }) };
+    return { ms: result.ms, answer: readAnswer(reviewer, { answerPath: paths.answerPath, said: result.said, again, root: cwd }) };
   } catch (error) {
     return failed(error.message);
   }
@@ -309,7 +317,9 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
     const verdict = answer.previous.get(item.id);
     return verdict?.fixed ? { ...item, status: "fixed", fixedIn: round } : { ...item, note: verdict?.note ?? "" };
   });
-  items.push(...answer.mustFix.map((found, index) => ({ id: last + index + 1, round, status: "open", ...found })));
+  // What was ruled on stays ruled on, also when the answer repeats it.
+  const ruledOn = (found) => earlier.some((item) => item.status === "dismissed" && item.file === found.file && item.problem === found.problem);
+  items.push(...answer.mustFix.filter((found) => !ruledOn(found)).map((found, index) => ({ id: last + index + 1, round, status: "open", ...found })));
   const open = items.filter((item) => item.status === "open").length;
   return {
     branch: change.branch,
@@ -347,11 +357,16 @@ export async function selfReview(options, { say, repoLabel }) {
     const kept = options.base ? null : rememberedStart(repoRoot, earlier);
     const change = captureChange(where, { base: options.base ?? kept?.commit, name: options.base ?? kept?.name });
     const named = options.base ? { name: options.base, commit: change.base, mainline: mainlineBase(repoRoot) } : kept;
-    const whole = readableDiff(repoRoot, change.base, change.commit);
+    let whole = readableDiff(repoRoot, change.base, change.commit);
     if (whole.files.length === 0) {
       say(`nothing to review: this branch changes nothing since ${change.baseName} ${change.base.slice(0, 7)}; to count from an earlier commit: ${again} --base <ref>`);
       sayLeftOut(say, change);
       return { status: "nothing", exitCode: 0, leftOut: change.leftOut };
+    }
+    // With nothing else in the change, a lock file is what there is to read.
+    const generated = whole.reviewable.length === 0;
+    if (generated) {
+      whole = readableDiff(repoRoot, change.base, change.commit, { generated });
     }
     const reviewable = whole.reviewable.length > 0;
     let state = earlier && stillApplies(earlier, change, whole) ? earlier : null;
@@ -365,10 +380,11 @@ export async function selfReview(options, { say, repoLabel }) {
       state = null;
     }
 
-    // What there is for a reviewer to do.
-    const sameCode = state?.tree === change.tree;
+    // What there is for a reviewer to do. The same code on another start can
+    // be another change: a merge may have thrown the mainline's part away.
+    const sameCode = state?.tree === change.tree && state.base === change.base;
     const delta = state && !sameCode
-      ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, { only: new Set([...state.files, ...pathsOf(whole)]) })
+      ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, { only: new Set([...state.files, ...pathsOf(whole)]), generated })
       : null;
     const nothingNew = sameCode || delta?.reviewable.length === 0;
     const toReview = !nothingNew && reviewable;

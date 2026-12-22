@@ -578,6 +578,9 @@ const NO_REVIEWER =
 
 const SELF_REVIEW_FLAGS = ["repo", "base", "issue", "reviewer", "test", "no-test", "fresh", "json"];
 const DISMISS_FLAGS = ["repo", "dismiss", "reason", "by", "as", "json"];
+// `review --work` refuses these: they came with the self review. Others it
+// has no use for it ignored before, and still does.
+const ONLY_SELF_REVIEW = ["issue", "reviewer", "test", "no-test", "fresh", "dismiss"];
 
 // The branch as it is now, for its author (WORK-SELF-REVIEW). A flag that
 // would be ignored is refused: a review that silently skipped --isue 12 looks
@@ -1046,8 +1049,9 @@ async function main() {
   const commands = {
     accept: commandAccept,
     review: (flags) => {
-      if (!flags.work) return commandSelfReview(flags);
-      const other = SELF_REVIEW_FLAGS.find((name) => name !== "repo" && flags[name] !== undefined);
+      // An empty --work, from an unset variable, is not a self review.
+      if (flags.work === undefined) return commandSelfReview(flags);
+      const other = ONLY_SELF_REVIEW.find((name) => flags[name] !== undefined);
       if (other) throw new Error(`review --work does not take --${other}`);
       return commandReview(flags);
     },

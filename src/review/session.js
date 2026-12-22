@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 
 import { acquireLock, releaseLock, withRepoGitLock } from "../workspace/workspace-manager.js";
 import { killAll } from "./process.js";
@@ -22,6 +22,9 @@ export function gitOr(repoRoot, args, otherwise) {
 }
 
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+// Git keeps this with each checkout made here. Only a checkout that has it is
+// ever deleted: a name could be somebody else's.
+const OURS = "in use by buildbeat review";
 
 export function openSession(repoRoot, { say }) {
   const checkouts = new Set();
@@ -33,7 +36,7 @@ export function openSession(repoRoot, { say }) {
   // project takes far longer than another review would wait for it.
   const drop = (path) => {
     rmSync(path, { recursive: true, force: true, maxRetries: 3 });
-    withRepoGitLock(repoRoot, () => gitOr(repoRoot, ["worktree", "remove", "--force", path], ""));
+    withRepoGitLock(repoRoot, () => gitOr(repoRoot, ["worktree", "remove", "--force", "--force", path], ""));
   };
   const unlock = (id) => {
     if (locks.has(id)) {
@@ -81,19 +84,21 @@ export function openSession(repoRoot, { say }) {
       mkdirSync(homes[where], { recursive: true });
       const path = mkdtempSync(join(homes[where], `buildbeat-self-${process.pid}-`));
       checkouts.add(path);
-      withRepoGitLock(repoRoot, () =>
-        git(repoRoot, ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--no-checkout", "--detach", path, commit]),
-      );
-      git(path, ["reset", "--quiet", "--hard"]);
+      withRepoGitLock(repoRoot, () => {
+        git(repoRoot, ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--no-checkout", "--detach", path, commit]);
+        git(repoRoot, ["worktree", "lock", "--reason", OURS, path]);
+      });
+      // The one command here that overwrites files names its place itself.
+      git(path, ["--git-dir=.git", "--work-tree=.", "reset", "--quiet", "--hard"]);
       return path;
     },
     // Checkouts left by a self review whose process was killed.
     removeAbandoned() {
-      for (const row of gitOr(repoRoot, ["worktree", "list", "--porcelain"], "").split("\n")) {
-        // Name and place both have to be ours: this deletes a directory.
-        const path = row.startsWith("worktree ") ? row.slice("worktree ".length) : "";
+      for (const entry of gitOr(repoRoot, ["worktree", "list", "--porcelain"], "").split("\n\n")) {
+        const [first, ...facts] = entry.split("\n");
+        const path = first.slice("worktree ".length);
         const pid = Number(/^buildbeat-self-(\d+)-[A-Za-z0-9]{6}$/.exec(basename(path))?.[1]);
-        if (!pid || pid === process.pid || !Object.values(homes).includes(dirname(path))) {
+        if (!pid || pid === process.pid || !facts.includes(`locked ${OURS}`)) {
           continue;
         }
         try {

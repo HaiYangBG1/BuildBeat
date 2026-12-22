@@ -30,14 +30,16 @@ export function killAll() {
 }
 
 // Starts a command and returns { done, stop }. `done` never rejects: it says
-// what happened. Output goes to `logPath`; `clean` rewrites it first.
-export function start(command, args, { cwd, env, input = "", timeoutMs, logPath, clean = (text) => text, shell = false }) {
+// what happened. Output goes to `logPath`; `clean` rewrites it first. `keep`
+// returns what it printed as `said` too, as it was.
+export function start(command, args, { cwd, env, input = "", timeoutMs, logPath, clean = (text) => text, shell = false, keep = false }) {
   const log = openSync(logPath, "w");
   const startedAt = Date.now();
   let timer = null;
   let killer = null;
   let ended = null;
   let settled = false;
+  let said = "";
   const child = spawn(command, args, {
     cwd,
     env,
@@ -70,7 +72,7 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
       child.stdout?.destroy();
       child.stderr?.destroy();
       closeSync(log);
-      resolveDone({ code, signal, error, ended, ms: Date.now() - startedAt, logPath });
+      resolveDone({ code, signal, error, ended, ms: Date.now() - startedAt, logPath, said });
     };
     child.on("error", (problem) => {
       error = problem;
@@ -86,6 +88,9 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
       let rest = "";
       stream.setEncoding("utf8");
       stream.on("data", (chunk) => {
+        if (keep && stream === child.stdout) {
+          said += chunk;
+        }
         const at = (rest + chunk).lastIndexOf("\n") + 1;
         const text = rest + chunk;
         rest = text.slice(at);

@@ -9,11 +9,6 @@ import { basename, resolve } from "node:path";
 const MAX_TEXT = 24 * 1024;
 const ISSUE_URL = /^https?:\/\/[^/\s]+\/([^/\s]+\/[^/\s]+)\/issues\/(\d+)/;
 
-function clip(text) {
-  const clean = String(text ?? "").replaceAll("\r\n", "\n").trim();
-  return clean.length > MAX_TEXT ? `${clean.slice(0, MAX_TEXT)}\n(cut here)` : clean;
-}
-
 // The issue a branch name carries: fix/issue-12-title, or 12-title, the name
 // GitHub gives a branch created from an issue.
 export function issueOfBranch(branch) {
@@ -35,14 +30,16 @@ function readIssue(repoRoot, name) {
       stdio: ["ignore", "pipe", "pipe"],
     }),
   );
-  return goalOf({ ref: issue.url, name: issue.url, title: String(issue.title ?? ""), text: clip(issue.body) });
+  return goalOf({ ref: issue.url, name: issue.url, title: String(issue.title ?? ""), body: issue.body });
 }
 
 // `digest` tells whether it still asks for the same: ticking a box in it is
-// progress, not another requirement.
-function goalOf(goal) {
-  const asked = `${goal.title}\n${goal.text}`.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[xX]\]/gm, "$1[ ]").replace(/\s+/g, " ").trim();
-  return { ...goal, digest: createHash("sha256").update(asked, "utf8").digest("hex") };
+// progress, not another requirement. `cut`: the reviewer sees only the start.
+function goalOf({ ref, name, title, body }) {
+  const full = String(body ?? "").replaceAll("\r\n", "\n").trim();
+  const cut = full.length > MAX_TEXT;
+  const asked = `${title}\n${full}`.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[xX]\]/gm, "$1[ ]").replace(/\s+/g, " ").trim();
+  return { ref, name, title, text: cut ? `${full.slice(0, MAX_TEXT)}\n(cut here)` : full, cut, digest: createHash("sha256").update(asked, "utf8").digest("hex") };
 }
 
 // Returns { goal } or { goal: null, problem }. A requirement that was asked
@@ -56,7 +53,7 @@ export function readGoal({ repoRoot, issue = null, remembered = null, branch = n
   }
   const file = resolve(name);
   if ((issue || remembered) && existsSync(file) && statSync(file).isFile()) {
-    return { goal: goalOf({ ref: file, name: basename(file), title: "", text: clip(readFileSync(file, "utf8")) }) };
+    return { goal: goalOf({ ref: file, name: basename(file), title: "", body: readFileSync(file, "utf8") }) };
   }
   let problem = `${name} is neither an issue (12, owner/repo#12, a URL) nor a file`;
   try {

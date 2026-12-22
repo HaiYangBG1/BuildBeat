@@ -2,11 +2,13 @@
 // stand-ins for the AI tools.
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 
+import { chooseReviewer, reviewCommand } from "../src/review/reviewer.js";
 import { lockPathFor } from "../src/workspace/workspace-manager.js";
 import { cli, commit, git, yaml } from "./support/review.js";
 import { answer, branchFixture, finding } from "./support/self-review.js";
@@ -77,6 +79,22 @@ test("a change of the same size in the same second as the commit is seen", () =>
   plan();
   assert.match(review("--no-test").out, /reviewing 2 file\(s\)/);
   assert.match(calls()[0].prompt, /\+export const a = 9;/);
+});
+
+test("started from a Git hook, it leaves the author's files and index alone", () => {
+  const { root, env, plan, calls, review, write } = branchFixture();
+  write("src/a.js", "export const a = 2;\n");
+  write("src/new.js", "export const fresh = 1;\n");
+  git(root, ["add", "src/new.js"]);
+  const state = () => [git(root, ["status", "--porcelain=v1"]), readFileSync(join(root, "src/a.js"), "utf8")];
+  const before = state();
+  plan();
+  // What Git hands to a hook wins over the directory a command is run in.
+  Object.assign(env, { GIT_DIR: join(root, ".git"), GIT_WORK_TREE: root, GIT_INDEX_FILE: join(root, ".git/index") });
+  const reviewed = review("--test", 'test -z "$GIT_DIR$GIT_INDEX_FILE"');
+  assert.equal(reviewed.status, 0, reviewed.all);
+  assert.match(calls()[0].prompt, /\+export const fresh = 1;/);
+  assert.deepEqual(state(), before);
 });
 
 test("the next round is told the open findings and shown only what changed since", () => {
@@ -263,7 +281,7 @@ test("every third round in a row with something to fix, a person is asked", () =
   assert.doesNotMatch(outs[3], /stop:/);
 });
 
-test("an interrupted review leaves no process, checkout or lock behind", async () => {
+test("an interrupted review leaves no process, checkout or lock behind", async (t) => {
   const { root, home, plan, calls, review, startReview, write } = branchFixture({ config: verifier('echo $$ > "$HOME/pid"; sleep 60') });
   write("src/a.js", "export const a = 2;\n");
   plan({ delay: 60_000 });
@@ -286,8 +304,12 @@ test("an interrupted review leaves no process, checkout or lock behind", async (
 
   // Killed outright it cleans up nothing; the next one does, and takes no
   // worktree of the author's for one of its own.
-  const theirs = join(home, "buildbeat-self-999999-abcdef");
-  git(root, ["worktree", "add", "-q", "--detach", theirs]);
+  const theirs = ["buildbeat-self-999999-abcdef", "buildbeat-self-999998-abcdef"].map((name) => join(realpathSync(tmpdir()), name));
+  t.after(() => theirs.forEach((path) => rmSync(path, { recursive: true, force: true })));
+  for (const path of theirs) {
+    git(root, ["worktree", "add", "-q", "--detach", path]);
+  }
+  git(root, ["worktree", "lock", "--reason", "mine", theirs[1]]);
   write("src/a.js", "export const a = 3;\n");
   const killed = startReview("--no-test");
   const dead = new Promise((done) => killed.on("exit", done));
@@ -300,8 +322,8 @@ test("an interrupted review leaves no process, checkout or lock behind", async (
   process.kill(left.pid);
   assert.equal(existsSync(left.cwd), true);
   assert.equal(review("--no-test").status, 0);
-  assert.deepEqual([existsSync(left.cwd), existsSync(theirs)], [false, true]);
-  assert.equal(git(root, ["worktree", "list"]).split("\n").length, 2);
+  assert.deepEqual([left.cwd, ...theirs].map((path) => existsSync(path)), [false, true, true]);
+  assert.equal(git(root, ["worktree", "list"]).split("\n").length, 3);
 });
 
 test("the files of a checkout are written without holding the lock the whole repository shares", () => {
@@ -348,17 +370,26 @@ test("the requirement comes from a file, an issue or the branch name", () => {
   write("src/a.js", "export const a = 4;\n");
   assert.match(review("--no-test").out, /round 3: .*\nrequirement: goal\.md\n/);
 
+  // Only its start fits, and that is said; the rest still counts.
+  const long = (end) => writeFileSync(join(home, "goal.md"), `${"It must add up. ".repeat(2000)}${end}\n`);
+  long("In red.");
+  assert.match(review("--no-test").out, /round 1: .*the requirement changed\nrequirement: goal\.md \(too long: the reviewer is given its first 24 KB\)\n/);
+  long("In blue.");
+  assert.match(review("--no-test").out, /round 1: .*the requirement changed\n/);
+
   assert.match(review("--no-test", "--issue", "o/r#404").err, /--issue: issue o\/r#404 could not be read: no such issue/);
   assert.match(review("--no-test", "--issue", "what?").err, /neither an issue .* nor a file/);
 });
 
 test("a project's reviewer is used as it is configured", () => {
   const reviewer = (words) => yaml(["envelope:", "  prompts: envelope", "  vars:", "    component: shop", "workers:", "  reviewer:", "    command: bash", "    args:", ...words.map((word) => `      - "${word}"`)]);
-  const known = branchFixture({ tools: ["codex", "claude"], config: reviewer(["delivery/envelope/worker.sh", "reviewer", "--", "claude", "-p", "--model", "{vars.component}"]), files: { "delivery/envelope/reviewer.md": "old prompt\n", "delivery/envelope/worker.sh": readFileSync(new URL("../templates/envelope/worker.sh", import.meta.url), "utf8") } });
+  const redact = yaml(["redact:", '  - "token=\\\\S+"']);
+  const known = branchFixture({ tools: ["codex", "claude"], config: `${reviewer(["delivery/envelope/worker.sh", "reviewer", "--", "claude", "-p", "--model", "{vars.component}"])}${redact}`, files: { "delivery/envelope/reviewer.md": "old prompt\n", "delivery/envelope/worker.sh": readFileSync(new URL("../templates/envelope/worker.sh", import.meta.url), "utf8") } });
   known.write("src/a.js", "export const a = 2;\n");
-  known.plan({ answer: answer({ mustFix: [finding("wrong")] }) });
+  // What is taken out of the logs does not break the answer.
+  known.plan({ answer: answer({ mustFix: [finding("it prints token=abc")] }) });
   const reviewed = known.review("--no-test");
-  assert.match(reviewed.out, /round 1: claude\n[\s\S]*1\. src\/a\.js:1 {2}wrong/, reviewed.all);
+  assert.match(reviewed.out, /round 1: claude\n[\s\S]*1\. src\/a\.js:1 {2}it prints token=abc\n/, reviewed.all);
   // What it leaves open is filled in: reading only.
   assert.deepEqual(known.calls()[0].args.slice(0, 7), ["-p", "--model", "shop", "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk"]);
 
@@ -390,7 +421,10 @@ test("a project's reviewer is used as it is configured", () => {
   own.plan(
     { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js" }, { severity: "P1", summary: "older", scope: "pre_existing" }, { severity: "P2", summary: "small" }] } },
     { answer: { findings: [{ severity: "P1", summary: "new", file: "src/b.js" }, { severity: "P1", summary: "wrong", file: "src/a.js" }] } },
-    { answer: { findings: [] } },
+    { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js" }, { severity: "P1", summary: "new", file: "src/b.js" }] } },
+    { answer: { status: "failed", findings: [] } },
+    { print: true, answer: { findings: [] } },
+    { answer: { status: "succeeded", findings: [] } },
   );
   const first = own.review("--no-test");
   assert.match(first.out, /must fix: 1 .*\n1\. src\/a\.js {2}wrong\nminor: 2\n- older\n- small\n/, first.all);
@@ -404,8 +438,34 @@ test("a project's reviewer is used as it is configured", () => {
   const next = own.review("--no-test").out;
   assert.match(next, /\n\nmust fix: 2 .*\n2\. src\/b\.js {2}new\n3\. src\/a\.js {2}wrong\n/);
   assert.doesNotMatch(next, /fixed:/);
+  // What was ruled on is not open again because the list repeats it.
+  own.review("--dismiss", "3", "--reason", "as agreed");
   own.write("src/a.js", "export const a = 4;\n");
+  assert.match(own.review("--no-test").out, /\n\nmust fix: 1 .*\n4\. src\/b\.js {2}new\n/);
+  own.write("src/a.js", "export const a = 5;\n");
+  assert.match(own.review("--no-test").out, /not reviewed: the reviewer answered: failed\. This is the tool/);
+  assert.match(own.review("--no-test").out, /not reviewed: the command wrote no answer to BUILDBEAT_OUTPUT\. This is the tool/);
   assert.match(own.review("--no-test").out, /\n\nmust fix: 0/);
+});
+
+test("a review only reads unless the project says otherwise, whatever else it sets", () => {
+  const args = (name, ...own) => {
+    const spec = { command: name, args: own };
+    const reviewer = { spec, ...chooseReviewer({ repoRoot: "/", spec, env: {} }) };
+    return reviewCommand(reviewer, { change: {}, prompt: "", schema: {}, schemaPath: "/schema", answerPath: "/answer", dir: "/dir" }).args;
+  };
+  const has = (list, ...words) => list.join("\n").includes(words.join("\n"));
+  assert.equal(has(args("codex", "exec", "-c", "sandbox_workspace_write.network_access=true"), "-s", "read-only"), true);
+  for (const own of [["--sandbox=workspace-write"], ["-c", 'sandbox_mode="workspace-write"'], ["--dangerously-bypass-approvals-and-sandbox"]]) {
+    assert.equal(has(args("codex", "exec", ...own), "-s", "read-only"), false, own.join(" "));
+  }
+  assert.equal(has(args("claude", "-p", "--permission-mode", "plan"), "--tools", "Read,Grep,Glob"), true);
+  assert.equal(has(args("claude", "-p", "--permission-mode", "plan"), "dontAsk"), false);
+  assert.equal(has(args("claude", "-p", "--allowedTools", "Read"), "--permission-mode", "dontAsk"), true);
+
+  // Codex refuses an option given twice, and a second prompt.
+  const twice = args("codex", "exec", "--color", "always", "-o", "/theirs", "--output-schema=/theirs", "--model", "m", "-");
+  assert.equal(twice.join(" "), 'exec --model m - -s read-only -c model_reasoning_effort="high" --color never --output-schema /schema -o /answer');
 });
 
 test("rounds follow the branch, not its name", () => {
@@ -428,6 +488,15 @@ test("rounds follow the branch, not its name", () => {
   assert.match(calls()[1].prompt, /\+export const a = 3;/);
   assert.doesNotMatch(calls()[1].prompt, /other|theirs/);
 
+  // The mainline moved again and the merge threw its part away: the code is
+  // the same as before, the change is not.
+  git(root, ["switch", "-q", "main"]);
+  commit(root, "somebody else again", { "src/other.js": "export const other = 2;\n" });
+  git(root, ["switch", "-q", "feature"]);
+  git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
+  assert.match(review("--no-test").out, /round 3: codex, only what changed since the last round/);
+  assert.match(calls()[2].prompt, /-export const other = 2;\n\+export const other = 1;/);
+
   // It landed, squashed, and the name is used for something else.
   git(root, ["switch", "-q", "main"]);
   git(root, ["merge", "-q", "--squash", "feature"]);
@@ -435,6 +504,15 @@ test("rounds follow the branch, not its name", () => {
   git(root, ["switch", "-q", "-C", "feature"]);
   write("src/a.js", "export const a = 30;\n");
   assert.match(review("--no-test").out, /round 1: codex\n/);
+
+  // The only file of a change is renamed: the same change still.
+  const single = branchFixture();
+  single.plan({ answer: answer({ mustFix: [finding("a poor name", { file: "src/b.js" })] }) });
+  single.write("src/b.js", "export const b = 1;\nexport const c = 2;\n");
+  single.review("--no-test");
+  renameSync(join(single.root, "src/b.js"), join(single.root, "src/better.js"));
+  assert.match(single.review("--no-test").out, /round 2: /);
+  assert.match(single.calls()[1].prompt, /a poor name/);
 });
 
 test("a start named with --base holds until the mainline has caught up", () => {
@@ -458,7 +536,25 @@ test("a start named with --base holds until the mainline has caught up", () => {
   assert.match(narrowed.out, /reviewing 1 file\(s\) .* since feature .*\nround 1: codex, everything again: another start\n[\s\S]*must fix: 0/);
 });
 
-test("nothing to review, only generated files, no tool: each says so", () => {
+test("lock files are read when nothing else changed, and a file that became a link is one file", () => {
+  const { root, plan, calls, review, write } = branchFixture({ files: { "package-lock.json": '{ "left-pad": "1.0.0" }\n' } });
+  plan();
+  write("package-lock.json", '{ "left-pad": "1.3.0" }\n');
+  assert.match(review("--no-test").out, /reviewing 1 file\(s\)[\s\S]*round 1: codex\n/);
+  assert.match(calls()[0].prompt, /\+\{ "left-pad": "1\.3\.0" \}/);
+
+  rmSync(join(root, "src/a.js"));
+  symlinkSync("old.js", join(root, "src/a.js"));
+  const linked = review("--no-test");
+  assert.match(linked.out, /reviewing 2 file\(s\)[\s\S]*round 2: /, linked.all);
+  assert.match(calls()[1].prompt, /deleted file mode 100644[\s\S]*new file mode 120000/);
+  assert.doesNotMatch(calls()[1].prompt, /left-pad": "1\.3\.0/);
+  // Beside other files they are only named.
+  write("package-lock.json", '{ "left-pad": "1.3.1" }\n');
+  assert.match(review("--no-test").out, /nothing new to review/);
+});
+
+test("nothing to review, only records, no tool: each says so", () => {
   const { root, plan, calls, review, write } = branchFixture({ tools: [] });
   plan();
   const nothing = review("--no-test");
@@ -467,17 +563,17 @@ test("nothing to review, only generated files, no tool: each says so", () => {
   write(".env", "SECRET=1\n");
   assert.deepEqual(JSON.parse(review("--no-test", "--json").out), { status: "nothing", leftOut: [{ path: ".env", why: "may hold a secret" }] });
   rmSync(join(root, ".env"));
-  write("package-lock.json", "{}\n");
-  const generated = review("--no-test");
-  assert.equal(generated.status, 0, generated.all);
-  assert.match(generated.out, /nothing to review: only generated files or records changed/);
+  write("delivery/work/WORK-A/notes.md", "a record\n");
+  const records = review("--no-test");
+  assert.equal(records.status, 0, records.all);
+  assert.match(records.out, /nothing to review: only the records under delivery\/work changed/);
   write("src/a.js", "export const a = 2;\n");
   const none = review("--test", "true");
   assert.equal(none.status, 1);
   assert.match(none.out, /not reviewed: neither codex nor claude is installed here[\s\S]*tests: passed/);
   assert.match(review("--no-test", "--reviewer", "claude").err, /claude is not installed on this machine/);
   assert.equal(calls().length, 0);
-  assert.equal(git(root, ["status", "--porcelain=v1"]), "M src/a.js\n?? package-lock.json");
+  assert.equal(git(root, ["status", "--porcelain=v1"]), "M src/a.js\n?? delivery/");
 });
 
 test("--json prints one object and nothing else", () => {
@@ -499,5 +595,10 @@ test("a flag that would do nothing is refused", () => {
   assert.match(review("--commit", "HEAD").err, /review --commit needs --work/);
   assert.match(review("--reason", "x").err, /review --reason needs --dismiss/);
   assert.match(review("--dismiss", "1", "--reason", "x", "--issue", "12").err, /review --dismiss does not take --issue/);
-  assert.match(cli(["review", "--repo", root, "--work", "WORK-A", "--no-test"]).err, /review --work does not take --no-test/);
+  for (const name of ["--no-test", "--dismiss"]) {
+    assert.match(cli(["review", "--repo", root, "--work", "WORK-A", name, ...(name === "--dismiss" ? ["1"] : [])]).err, new RegExp(`review --work does not take ${name}`));
+  }
+  assert.match(cli(["review", "--repo", root, "--work", ""]).err, /review requires --repo and --work/);
+  // The others did nothing there before and still do not get in the way.
+  assert.match(cli(["review", "--repo", root, "--work", "WORK-A", "--json"]).err, /no delivery\/run-config\.yaml/);
 });

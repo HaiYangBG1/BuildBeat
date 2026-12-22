@@ -16,13 +16,14 @@ const SECRET_NAME = /^(\.env(\..+)?|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|e
 const SECRET_EXAMPLE = /\.(example|sample|template|dist|pub)$/i;
 const MAX_NEW_FILE = 2 * 1024 * 1024;
 
-// Not worth a reviewer's time: lock files, bundles, BuildBeat's own records.
-const NOISE = [
+// Not worth a reviewer's time beside other files: lock files and bundles.
+const GENERATED = [
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock)$/,
   /\.min\.(js|css)$/,
   /\.map$/,
-  /^delivery\/work\//,
 ];
+// BuildBeat's own records never are.
+const RECORDS = /^delivery\/work\//;
 // Shown last when a change is too big to show whole.
 const SECONDARY = /(^|\/)(tests?|__tests__|spec|fixtures|e2e|docs)\/|\.(test|spec)\.[a-z]+$|_test\.[a-z]+$|\.(md|mdx|txt|snap)$/i;
 const MAX_FILE_DIFF = 60 * 1024;
@@ -109,8 +110,16 @@ export function captureWorkingTree(repoRoot) {
   }
 }
 
-// The checkout a path lies in, and the branch it is on (null: none).
+// Git hands these to a hook, and they win over -C: a command meant for a
+// temporary checkout would then overwrite the author's files.
+const REPOSITORY_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX"];
+
+// The checkout a path lies in, and the branch it is on (null: none). From
+// here on the path alone says which repository is meant, for every command.
 export function locate(repo) {
+  for (const name of REPOSITORY_ENV) {
+    delete process.env[name];
+  }
   const repoRoot = ask(resolve(repo), ["rev-parse", "--show-toplevel"]);
   if (!repoRoot) {
     throw new Error("not inside a Git checkout; name one with --repo <path>");
@@ -171,8 +180,8 @@ export function carriedOver(repoRoot, { commit, base }, now) {
 
 // The difference between two commits as a reviewer should read it: every
 // changed file by name, and the text of those worth reading, within a size
-// one prompt can hold.
-export function readableDiff(repoRoot, from, to, { only = null } = {}) {
+// one prompt can hold. `generated`: lock files and bundles are worth it too.
+export function readableDiff(repoRoot, from, to, { only = null, generated = false } = {}) {
   const args = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", from, to];
   const fields = git(repoRoot, ["diff", "--numstat", "-z", ...args]).split("\0");
   const files = [];
@@ -196,7 +205,16 @@ export function readableDiff(repoRoot, from, to, { only = null } = {}) {
   // No line inside a hunk starts with "diff --git": content lines carry a
   // leading space, plus, minus or backslash.
   const text = git(repoRoot, ["-c", "core.quotePath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", ...args]);
-  const parts = text.split(/^(?=diff --git )/m).filter(Boolean);
+  const parts = [];
+  for (const part of text.split(/^(?=diff --git )/m).filter(Boolean)) {
+    // A file that became a link, or a link that became a file, takes two.
+    const header = part.slice(0, part.indexOf("\n") + 1);
+    if (parts.at(-1)?.startsWith(header)) {
+      parts.push(parts.pop() + part);
+    } else {
+      parts.push(part);
+    }
+  }
   if (parts.length !== files.length) {
     throw new Error("git listed a different number of files than it showed");
   }
@@ -205,7 +223,7 @@ export function readableDiff(repoRoot, from, to, { only = null } = {}) {
     .filter((file) => !only || only.has(file.path) || only.has(file.from))
     .map((file) => ({
       ...file,
-      why: NOISE.some((pattern) => pattern.test(file.path))
+      why: RECORDS.test(file.path) || (!generated && GENERATED.some((pattern) => pattern.test(file.path)))
         ? "generated or records"
         : file.binary
           ? "binary"
@@ -229,7 +247,6 @@ export function readableDiff(repoRoot, from, to, { only = null } = {}) {
   shown = shown.map(({ index, ...file }) => file);
   return {
     files: shown,
-    // What there is to review at all: a change of lock files alone is not.
     reviewable: shown.filter((file) => file.why !== "generated or records"),
     added: shown.reduce((sum, file) => sum + file.added, 0),
     removed: shown.reduce((sum, file) => sum + file.removed, 0),

@@ -8,7 +8,7 @@ import { delimiter, join } from "node:path";
 import { CLI, commit, emptyRepo, git, write } from "./review.js";
 import { tempDir } from "./tmp.js";
 
-// Reads the next entry of $HOME/plan.json: { answer, delay, exit, say, touch }.
+// Reads the next entry of $HOME/plan.json: { answer, delay, exit, print, say, touch }.
 const TOOL = `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
@@ -25,6 +25,7 @@ setTimeout(() => {
   if (step.touch) fs.writeFileSync(step.touch, "written by the reviewer");
   if (step.say) console.error(step.say);
   if (step.exit) process.exit(step.exit);
+  if (step.print) return console.log(JSON.stringify(answer));
   if (path.basename(process.argv[1]) === "claude") console.log(JSON.stringify({ type: "result", is_error: false, structured_output: answer }));
   else fs.writeFileSync(args.includes("-o") ? args[args.indexOf("-o") + 1] : process.env.BUILDBEAT_OUTPUT, JSON.stringify(answer));
 }, step.delay ?? 0);

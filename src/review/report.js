@@ -42,7 +42,7 @@ export function sayStart(say, { change, whole, round, reviewer, delta, goal, pro
   }
   say(`round ${round}: ${reviewer.name}${reviewer.sameAsAuthor ? " (the tool that writes the code, in a session of its own)" : ""}${delta ? ", only what changed since the last round" : why ? `, everything again: ${why}` : ""}`);
   say(goal
-    ? `requirement: ${[goal.name, goal.title].filter(Boolean).join(" ")}${problem ? ` (as last read; ${problem})` : ""}`
+    ? `requirement: ${[goal.name, goal.title].filter(Boolean).join(" ")}${goal.cut ? " (too long: the reviewer is given its first 24 KB)" : ""}${problem ? ` (as last read; ${problem})` : ""}`
     : `requirement: none given${problem ? ` (${problem})` : ""}; --issue <issue or file> has it checked`);
 }
 
@@ -57,7 +57,7 @@ export function sayReview(say, { review, reviewer, toReview, nothingNew, state, 
     return;
   }
   if (!toReview && !nothingNew) {
-    say("\nnothing to review: only generated files or records changed");
+    say("\nnothing to review: only the records under delivery/work changed");
     return;
   }
   if (nothingNew) {
