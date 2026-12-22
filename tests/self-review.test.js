@@ -2,7 +2,7 @@
 // stand-ins for the AI tools.
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -304,7 +304,7 @@ test("an interrupted review leaves no process, checkout or lock behind", async (
 
   // Killed outright it cleans up nothing; the next one does, and takes no
   // worktree of the author's for one of its own.
-  const theirs = ["buildbeat-self-999999-abcdef", "buildbeat-self-999998-abcdef"].map((name) => join(realpathSync(tmpdir()), name));
+  const theirs = [1, 2].map(() => realpathSync(mkdtempSync(join(tmpdir(), "buildbeat-self-999999-"))));
   t.after(() => theirs.forEach((path) => rmSync(path, { recursive: true, force: true })));
   for (const path of theirs) {
     git(root, ["worktree", "add", "-q", "--detach", path]);
@@ -373,7 +373,7 @@ test("the requirement comes from a file, an issue or the branch name", () => {
   // Only its start fits, and that is said; the rest still counts.
   const long = (end) => writeFileSync(join(home, "goal.md"), `${"It must add up. ".repeat(2000)}${end}\n`);
   long("In red.");
-  assert.match(review("--no-test").out, /round 1: .*the requirement changed\nrequirement: goal\.md \(too long: the reviewer is given its first 24 KB\)\n/);
+  assert.match(review("--no-test").out, /round 1: .*the requirement changed\nrequirement: goal\.md \(too long: only its first 24,576 characters are given to the reviewer\)\n/);
   long("In blue.");
   assert.match(review("--no-test").out, /round 1: .*the requirement changed\n/);
 
@@ -421,7 +421,7 @@ test("a project's reviewer is used as it is configured", () => {
   own.plan(
     { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js" }, { severity: "P1", summary: "older", scope: "pre_existing" }, { severity: "P2", summary: "small" }] } },
     { answer: { findings: [{ severity: "P1", summary: "new", file: "src/b.js" }, { severity: "P1", summary: "wrong", file: "src/a.js" }] } },
-    { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js" }, { severity: "P1", summary: "new", file: "src/b.js" }] } },
+    { answer: { findings: [{ severity: "P1", summary: "wrong", file: "src/a.js" }, { severity: "P1", summary: "wrong", file: "src/a.js", line: 1 }] } },
     { answer: { status: "failed", findings: [] } },
     { print: true, answer: { findings: [] } },
     { answer: { status: "succeeded", findings: [] } },
@@ -441,7 +441,8 @@ test("a project's reviewer is used as it is configured", () => {
   // What was ruled on is not open again because the list repeats it.
   own.review("--dismiss", "3", "--reason", "as agreed");
   own.write("src/a.js", "export const a = 4;\n");
-  assert.match(own.review("--no-test").out, /\n\nmust fix: 1 .*\n4\. src\/b\.js {2}new\n/);
+  // The same words about another place are another finding.
+  assert.match(own.review("--no-test").out, /\n\nmust fix: 1 .*\n4\. src\/a\.js:1 {2}wrong\n/);
   own.write("src/a.js", "export const a = 5;\n");
   assert.match(own.review("--no-test").out, /not reviewed: the reviewer answered: failed\. This is the tool/);
   assert.match(own.review("--no-test").out, /not reviewed: the command wrote no answer to BUILDBEAT_OUTPUT\. This is the tool/);
@@ -549,9 +550,16 @@ test("lock files are read when nothing else changed, and a file that became a li
   assert.match(linked.out, /reviewing 2 file\(s\)[\s\S]*round 2: /, linked.all);
   assert.match(calls()[1].prompt, /deleted file mode 100644[\s\S]*new file mode 120000/);
   assert.doesNotMatch(calls()[1].prompt, /left-pad": "1\.3\.0/);
-  // Beside other files they are only named.
+  // Beside other files they are only named, unless something is open: a lock
+  // file brought up to date may be what fixes it.
   write("package-lock.json", '{ "left-pad": "1.3.1" }\n');
   assert.match(review("--no-test").out, /nothing new to review/);
+  plan({}, {}, { answer: answer({ mustFix: [finding("the lock file is behind", { file: "package.json" })] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) });
+  write("package.json", '{ "dependencies": { "left-pad": "1.4.0" } }\n');
+  assert.match(review("--no-test").out, /round 3: [\s\S]*must fix: 1/);
+  write("package-lock.json", '{ "left-pad": "1.4.0" }\n');
+  assert.match(review("--no-test").out, /round 4: [\s\S]*fixed: 1/);
+  assert.match(calls()[3].prompt, /\+\{ "left-pad": "1\.4\.0" \}/);
 });
 
 test("nothing to review, only records, no tool: each says so", () => {

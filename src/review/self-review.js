@@ -279,7 +279,7 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
     timeoutMs: reviewer.spec.timeoutMs ?? REVIEW_TIMEOUT_MS,
     logPath: paths.logPath,
     clean: config?.clean,
-    keep: true,
+    keep: Boolean(reviewer.known),
   }).done;
   const failed = (reason) => ({ ms: result.ms, failed: reason, logPath: paths.logPath });
   if (result.error) {
@@ -317,8 +317,9 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
     const verdict = answer.previous.get(item.id);
     return verdict?.fixed ? { ...item, status: "fixed", fixedIn: round } : { ...item, note: verdict?.note ?? "" };
   });
-  // What was ruled on stays ruled on, also when the answer repeats it.
-  const ruledOn = (found) => earlier.some((item) => item.status === "dismissed" && item.file === found.file && item.problem === found.problem);
+  // What was ruled on stays ruled on, also when the answer repeats it. The
+  // same words about another line are another finding.
+  const ruledOn = (found) => earlier.some((item) => item.status === "dismissed" && ["file", "line", "problem"].every((field) => item[field] === found[field]));
   items.push(...answer.mustFix.filter((found) => !ruledOn(found)).map((found, index) => ({ id: last + index + 1, round, status: "open", ...found })));
   const open = items.filter((item) => item.status === "open").length;
   return {
@@ -357,16 +358,11 @@ export async function selfReview(options, { say, repoLabel }) {
     const kept = options.base ? null : rememberedStart(repoRoot, earlier);
     const change = captureChange(where, { base: options.base ?? kept?.commit, name: options.base ?? kept?.name });
     const named = options.base ? { name: options.base, commit: change.base, mainline: mainlineBase(repoRoot) } : kept;
-    let whole = readableDiff(repoRoot, change.base, change.commit);
+    const whole = readableDiff(repoRoot, change.base, change.commit, { alone: true });
     if (whole.files.length === 0) {
       say(`nothing to review: this branch changes nothing since ${change.baseName} ${change.base.slice(0, 7)}; to count from an earlier commit: ${again} --base <ref>`);
       sayLeftOut(say, change);
       return { status: "nothing", exitCode: 0, leftOut: change.leftOut };
-    }
-    // With nothing else in the change, a lock file is what there is to read.
-    const generated = whole.reviewable.length === 0;
-    if (generated) {
-      whole = readableDiff(repoRoot, change.base, change.commit, { generated });
     }
     const reviewable = whole.reviewable.length > 0;
     let state = earlier && stillApplies(earlier, change, whole) ? earlier : null;
@@ -384,7 +380,11 @@ export async function selfReview(options, { say, repoLabel }) {
     // be another change: a merge may have thrown the mainline's part away.
     const sameCode = state?.tree === change.tree && state.base === change.base;
     const delta = state && !sameCode
-      ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, { only: new Set([...state.files, ...pathsOf(whole)]), generated })
+      ? readableDiff(repoRoot, carriedOver(repoRoot, state, change.base), change.commit, {
+          only: new Set([...state.files, ...pathsOf(whole)]),
+          // A lock file brought up to date may be all that had to be fixed.
+          alone: whole.onlyGenerated || openItems(state).length > 0,
+        })
       : null;
     const nothingNew = sameCode || delta?.reviewable.length === 0;
     const toReview = !nothingNew && reviewable;

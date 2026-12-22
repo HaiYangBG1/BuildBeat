@@ -70,4 +70,4 @@ A repository runs one set of tests at a time; another one, in any of its worktre
 
 ## What it leaves on this machine
 
-Prompts, logs and what earlier rounds concluded are in `.buildbeat/runtime/self-review/`, outside Git. Temporary checkouts are deleted afterwards; Ctrl+C also stops the review and the tests and cleans up. Your files, index, branches and commits are not touched.
+Prompts, logs and what earlier rounds concluded are in `.buildbeat/runtime/self-review/`, outside Git. Temporary checkouts are deleted afterwards; Ctrl+C also stops the review and the tests and cleans up. Your files, index, branches and commits are not touched; only a `--test` command runs in your directory, as if you had run it yourself.

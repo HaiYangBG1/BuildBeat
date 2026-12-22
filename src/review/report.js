@@ -42,7 +42,7 @@ export function sayStart(say, { change, whole, round, reviewer, delta, goal, pro
   }
   say(`round ${round}: ${reviewer.name}${reviewer.sameAsAuthor ? " (the tool that writes the code, in a session of its own)" : ""}${delta ? ", only what changed since the last round" : why ? `, everything again: ${why}` : ""}`);
   say(goal
-    ? `requirement: ${[goal.name, goal.title].filter(Boolean).join(" ")}${goal.cut ? " (too long: the reviewer is given its first 24 KB)" : ""}${problem ? ` (as last read; ${problem})` : ""}`
+    ? `requirement: ${[goal.name, goal.title].filter(Boolean).join(" ")}${goal.cut ? " (too long: only its first 24,576 characters are given to the reviewer)" : ""}${problem ? ` (as last read; ${problem})` : ""}`
     : `requirement: none given${problem ? ` (${problem})` : ""}; --issue <issue or file> has it checked`);
 }
 

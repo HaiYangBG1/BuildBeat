@@ -16,7 +16,7 @@ const SECRET_NAME = /^(\.env(\..+)?|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|e
 const SECRET_EXAMPLE = /\.(example|sample|template|dist|pub)$/i;
 const MAX_NEW_FILE = 2 * 1024 * 1024;
 
-// Not worth a reviewer's time beside other files: lock files and bundles.
+// Lock files and bundles: not worth a reviewer's time beside other files.
 const GENERATED = [
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock)$/,
   /\.min\.(js|css)$/,
@@ -180,8 +180,9 @@ export function carriedOver(repoRoot, { commit, base }, now) {
 
 // The difference between two commits as a reviewer should read it: every
 // changed file by name, and the text of those worth reading, within a size
-// one prompt can hold. `generated`: lock files and bundles are worth it too.
-export function readableDiff(repoRoot, from, to, { only = null, generated = false } = {}) {
+// one prompt can hold. `alone`: lock files and bundles are worth reading when
+// nothing else changed.
+export function readableDiff(repoRoot, from, to, { only = null, alone = false } = {}) {
   const args = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", from, to];
   const fields = git(repoRoot, ["diff", "--numstat", "-z", ...args]).split("\0");
   const files = [];
@@ -219,11 +220,13 @@ export function readableDiff(repoRoot, from, to, { only = null, generated = fals
     throw new Error("git listed a different number of files than it showed");
   }
   let shown = files
-    .map((file, index) => ({ ...file, index, text: parts[index] }))
-    .filter((file) => !only || only.has(file.path) || only.has(file.from))
-    .map((file) => ({
+    .map((file, index) => ({ ...file, index, text: parts[index], generated: GENERATED.some((pattern) => pattern.test(file.path)) }))
+    .filter((file) => !only || only.has(file.path) || only.has(file.from));
+  const onlyGenerated = alone && shown.length > 0 && shown.every((file) => file.generated || RECORDS.test(file.path));
+  shown = shown
+    .map(({ generated, ...file }) => ({
       ...file,
-      why: RECORDS.test(file.path) || (!generated && GENERATED.some((pattern) => pattern.test(file.path)))
+      why: RECORDS.test(file.path) || (generated && !onlyGenerated)
         ? "generated or records"
         : file.binary
           ? "binary"
@@ -247,6 +250,7 @@ export function readableDiff(repoRoot, from, to, { only = null, generated = fals
   shown = shown.map(({ index, ...file }) => file);
   return {
     files: shown,
+    onlyGenerated,
     reviewable: shown.filter((file) => file.why !== "generated or records"),
     added: shown.reduce((sum, file) => sum + file.added, 0),
     removed: shown.reduce((sum, file) => sum + file.removed, 0),

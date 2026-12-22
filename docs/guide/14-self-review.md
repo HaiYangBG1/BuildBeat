@@ -70,4 +70,4 @@ Codex 和 Claude Code 用真实工具测过。别的工具写进 `workers.review
 
 ## 它在本机留下什么
 
-提示词、日志和上几轮的结论在 `.buildbeat/runtime/self-review/`，不进 Git。临时检出审完就删，中途按 Ctrl+C 也会停掉审查和测试并清理干净。你的文件、暂存区、分支和提交都不会动。
+提示词、日志和上几轮的结论在 `.buildbeat/runtime/self-review/`，不进 Git。临时检出审完就删，中途按 Ctrl+C 也会停掉审查和测试并清理干净。你的文件、暂存区、分支和提交都不会动；只有 `--test` 给的命令在你的目录里跑，和你自己跑一样。
