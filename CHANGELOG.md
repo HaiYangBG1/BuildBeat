@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.8.1 — 2026-12-23（正式送审有了默认时限，到点连卡住的进程一起停）
 
 - A review with `--work` has time limits (#195): 60 minutes for the verifier, 20 for the reviewer and the reader, the same as in a self review, unless `timeoutMs` says otherwise. Without them one test that hung kept the repository's review lock, and every other review was refused until somebody ended the process. `check` prints the limits, and a round that ends at one says which step and what the limit was.
 - A command stopped at its limit, or whose review is interrupted or killed, takes along everything it started. Only its outermost process was stopped before, so the test that hung stayed. What a finished command leaves in the background is stopped too.
