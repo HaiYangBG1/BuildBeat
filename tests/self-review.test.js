@@ -550,7 +550,8 @@ test("rounds go on when the mainline moves", { skip: oldGit }, () => {
   // An older Git cannot tell the two parts apart: the rounds go on, with the
   // whole change to look at.
   merge("somebody else once more", { "src/other.js": "export const other = 3;\n" }, "-s", "ours");
-  script("git", readFileSync(join(bin, "git"), "utf8").replace("\n", '\ncase "$*" in *merge-tree*) exit 129;; esac\n'));
+  const [first, ...rest] = readFileSync(join(bin, "git"), "utf8").split("\n");
+  script("git", [first, 'case "$*" in *merge-tree*) exit 129;; esac', ...rest].join("\n"));
   assert.match(review("--no-test").out, /round 5: codex, everything again: the mainline moved, and Git before 2\.40 cannot tell its part from yours/);
   assert.match(calls()[4].prompt, /-export const other = 3;\n\+export const other = 1;/);
 });
