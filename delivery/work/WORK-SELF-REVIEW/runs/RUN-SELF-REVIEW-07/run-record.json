@@ -1,0 +1,123 @@
+{
+  "run": "RUN-SELF-REVIEW-07",
+  "work": "WORK-SELF-REVIEW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUCCEEDED",
+    "reason": "final decision approved; the external action (merge) stays manual"
+  },
+  "events": {
+    "from": 1,
+    "to": 17,
+    "lastDigest": "sha256:4f8af124513ed76c613dc6fcc1a2e8e9346f398f13228e932c61a771f7e532d3"
+  },
+  "startedAt": "2026-12-23T03:41:04.658Z",
+  "finishedAt": "2026-12-23T03:50:30.324Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 1,
+        "ms": 227429
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 338232,
+    "stepMs": {
+      "verify": 279802,
+      "review": 58430
+    }
+  },
+  "workspaces": {
+    "RUN-SELF-REVIEW-07": {
+      "repo": ".",
+      "branch": "run/RUN-SELF-REVIEW-07",
+      "worktreePath": ".buildbeat/worktrees/RUN-SELF-REVIEW-07",
+      "base": "c23381d0adc564f9631b60e5508319c031a47103",
+      "candidate": "815f7987da762485d0797dfbc73a5aaf246c8da0"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-07/logs/verify-1.log",
+      "kind": "command",
+      "subject": "815f7987da762485d0797dfbc73a5aaf246c8da0",
+      "digest": "sha256:820e2a16481ff8fc6f7716469adc8f05970476cc9b5f2cf24a4f7b4a91ed319d",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-07/logs/review-1.log",
+      "kind": "command",
+      "subject": "815f7987da762485d0797dfbc73a5aaf246c8da0",
+      "digest": "sha256:a547ef2bbbe146af10c1423637497991ead02dc0536788cb85500e6ec3b75cd0",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-07/outputs/review-1.json",
+      "kind": "review",
+      "subject": "815f7987da762485d0797dfbc73a5aaf246c8da0",
+      "digest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75",
+      "status": "passed",
+      "grade": "L2",
+      "findings": []
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "approved",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "815f7987da762485d0797dfbc73a5aaf246c8da0",
+        "planDigest": "sha256:ae97785ab7778e9e7cd0558c318225c7641964c525de005fc8c8766d88512461",
+        "evidenceDigest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75"
+      },
+      "decisionRef": "D-RUN-SELF-REVIEW-07-1",
+      "actor": {
+        "kind": "human",
+        "id": "HaiYangBG1",
+        "source": "flag",
+        "via": "agent-session"
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "decisionRef": "D-RUN-SELF-REVIEW-07-1",
+      "transition": "enter-wait-merge",
+      "subject": {
+        "candidate": "815f7987da762485d0797dfbc73a5aaf246c8da0",
+        "planDigest": "sha256:ae97785ab7778e9e7cd0558c318225c7641964c525de005fc8c8766d88512461",
+        "evidenceDigest": "sha256:739263d05a36f48e3c4b206eb44d6faf85ae4a172437a6bba99e3388a7839b75"
+      },
+      "stale": false
+    }
+  ],
+  "unverified": []
+}

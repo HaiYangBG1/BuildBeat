@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "buildbeat",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "displayName": "BuildBeat",
   "description": "BuildBeat plugin for Claude Code: has another AI review the current branch read-only while the project's tests run, and tells you what has to be fixed. Also guides sessions through a full review of a commit with CI-verifiable evidence where a project asks for it.",
   "author": {
