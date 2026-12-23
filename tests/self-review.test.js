@@ -133,6 +133,9 @@ test("the next round is told the open findings and shown only what changed since
   const again = review("--no-test");
   assert.match(again.out, /nothing new to review since the last round/);
   assert.equal(again.status, 1);
+  // Nor does a record.
+  write("delivery/work/WORK-A/notes.md", "a record\n");
+  assert.match(review("--no-test").out, /nothing new to review since the last round/);
   assert.equal(calls().length, 3);
 });
 

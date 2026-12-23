@@ -387,7 +387,7 @@ export async function selfReview(options, { say, repoLabel }) {
       ? readableDiff(repoRoot, seen ?? change.base, change.commit)
       : null;
     // What the mainline brought may have settled what is still open.
-    const nothingNew = sameCode || (delta?.reviewable.length === 0 && openItems(state).length === 0);
+    const nothingNew = sameCode || (delta?.reviewable.length === 0 && (state.base === change.base || openItems(state).length === 0));
     const toReview = !nothingNew && reviewable;
     const reviewer = toReview
       ? chooseReviewer({ repoRoot, asked: options.reviewer, spec: config?.reviewer ?? null })
