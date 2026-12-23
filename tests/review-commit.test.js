@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { lockPathFor } from "../src/workspace/workspace-manager.js";
 import { PROJECT_CONFIG, ROOT, cli, commit, decide as decideWork, fixture, git, jsonl as rows, record as runRecord, review as reviewWork, statusRow, write, yaml } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
 
@@ -315,6 +316,10 @@ test("a tooling failure ends the run CANCELLED, which is no verdict on the commi
       config: ["workers:", "  verifier:", "    command: bash", "    args:", "      - -lc", "      - exit 75"],
       reason: /worker infrastructure failure at verify: exit 75/,
     },
+    "the verifier hangs": {
+      config: ["workers:", "  verifier:", "    command: bash", "    args:", "      - -c", "      - sleep 600", "    timeoutMs: 1000"],
+      reason: /worker infrastructure failure at verify: timeout after 1s \(workers\.verifier\.timeoutMs sets the limit\); not a candidate defect/,
+    },
     "the reviewer writes into the checkout": {
       config: ["workers:", "  reviewer:", "    command: sh", "    args:", "      - -c", "      - echo scribble > note.txt"],
       reason: /read-only step review modified the workspace/,
@@ -341,6 +346,7 @@ test("a tooling failure ends the run CANCELLED, which is no verdict on the commi
       assert.match(run.terminal.reason, reason);
       assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01")), false);
       assert.equal(git(root, ["status", "--porcelain", "--", "note.txt"]), "");
+      assert.equal(existsSync(lockPathFor(root, "active-run", { repository: true })), false);
     });
   }
 });
@@ -370,12 +376,27 @@ test("a verifier that moves the checkout off the commit under review fails the r
   assert.match(approve.err, /no reviewed commit of WORK-A waits for a decision/);
 });
 
-test("a review whose process died is ended by the next review of the work", () => {
-  // The verifier kills the CLI that runs it while the commit carries kill-me.
+test("status says how long the step of a running review has taken", () => {
+  // Asked from inside the verifier, which runs in the review's checkout.
   const { root } = fixture({
     workConfig: yaml([
       "workers:", "  verifier:", "    command: bash", "    args:", "      - -c",
-      "      - 'if [ -f kill-me ]; then kill -9 $PPID; sleep 5; fi; test -f src/feature.txt'",
+      `      - 'node "${join(ROOT, "bin", "buildbeat.js")}" status --repo ../../.. --work ${WORK} > ../../status.txt'`,
+    ]),
+  });
+  const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  assert.equal(review(root).status, 0);
+  const status = readFileSync(join(root, ".buildbeat", "status.txt"), "utf8");
+  assert.match(status, new RegExp(`latest RUN-A-01 RUNNING candidate ${sha.slice(0, 7)} @ \\S+ — verify for \\d+[sm]$`, "m"));
+});
+
+test("a review whose process died is ended by the next review of the work", () => {
+  // The verifier kills the CLI that runs it (its parent's parent) while the
+  // commit carries kill-me.
+  const { root } = fixture({
+    workConfig: yaml([
+      "workers:", "  verifier:", "    command: bash", "    args:", "      - -c",
+      "      - 'if [ -f kill-me ]; then kill -9 $(ps -o ppid= -p $PPID); sleep 600; fi; test -f src/feature.txt'",
     ]),
   });
   const first = commit(root, "add the feature", { "src/feature.txt": "hello\n", "kill-me": "x\n" });
@@ -384,6 +405,9 @@ test("a review whose process died is ended by the next review of the work", () =
   // Left as it fell: recorded as running, with its checkout.
   assert.equal(stage(root).stage, "RUNNING");
   assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01")), true);
+  const lost = "the process that ran it is gone; the next review of this work ends it";
+  assert.match(cli(["status", "--repo", root, "--work", WORK]).out, new RegExp(`latest RUN-A-01 RUNNING candidate ${first.slice(0, 7)} @ \\S+ — ${lost}`));
+  assert.match(cli(["status", "--repo", root, "--run", "RUN-A-01"]).out, new RegExp(`in flight: verify since \\S+ \\(${lost}\\)`));
 
   commit(root, "drop the trap", { "kill-me": null });
   const reviewed = review(root);

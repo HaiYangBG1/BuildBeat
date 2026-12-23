@@ -32,6 +32,7 @@ import {
 } from "../workspace/workspace-manager.js";
 import { writeRunRecord } from "./run-record.js";
 import { assertRequires } from "./env-contract.js";
+import { formatMs } from "./hints.js";
 import { materialisePrompt } from "./envelope.js";
 import {
   buildAnchor,
@@ -573,7 +574,9 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   });
   if (infra) {
     let cause = stepStatus;
-    if (stepStatus === "invalid-output") {
+    if (stepStatus === "timeout" && exec.limitMs) {
+      cause = `timeout after ${formatMs(exec.limitMs)} (workers.${stepDef.worker}.timeoutMs sets the limit)`;
+    } else if (stepStatus === "invalid-output") {
       cause = outputProblem ?? "output is not a worker envelope";
     } else if (stepStatus === "failed") {
       cause =

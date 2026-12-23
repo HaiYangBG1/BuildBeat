@@ -94,6 +94,11 @@ function suggest(name, known) {
 }
 
 const WORKER_KEYS = ["command", "args", "timeoutMs", "inheritEnv", "env"];
+// How long a worker may take when its timeoutMs is not set. Without a limit
+// one test that hangs keeps the repository's review lock for good (#195).
+// The self review goes by the same numbers.
+const MINUTE = 60 * 1000;
+export const TIME_LIMITS = { verifier: 60 * MINUTE, reviewer: 20 * MINUTE, reader: 20 * MINUTE };
 // The verifier may also name the checks the project deliberately leaves out
 // of it and runs elsewhere (WORK-VERIFY-DEFERRED): the reviewer is told, so
 // a skipped check is not a finding.
@@ -345,7 +350,8 @@ export function loadReviewConfig(repoRoot, workId = null, { workers: needWorkers
   const adapters = {};
   const workerEnv = {};
   for (const name of KNOWN_WORKERS.filter((worker) => config.workers[worker])) {
-    const spec = config.workers[name];
+    const spec = { timeoutMs: TIME_LIMITS[name], ...config.workers[name] };
+    config.workers[name] = spec;
     adapters[name] = createShellAdapter({
       name: `shell:${name}`,
       command: spec.command,

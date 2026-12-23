@@ -10,6 +10,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { chooseReviewer, reviewCommand } from "../src/review/reviewer.js";
 import { lockPathFor } from "../src/workspace/workspace-manager.js";
 import { cli, commit, git, yaml } from "./support/review.js";
+import { gone } from "./support/process.js";
 import { answer, branchFixture, finding } from "./support/self-review.js";
 import { tempDir } from "./support/tmp.js";
 
@@ -18,14 +19,6 @@ const inside = (root) => join(root, ".buildbeat", "worktrees");
 const leftovers = (root) => (existsSync(inside(root)) ? readdirSync(inside(root)).filter((name) => name.startsWith("buildbeat-self-")) : []);
 const [major, minor] = git(".", ["--version"]).match(/\d+/g).map(Number);
 const oldGit = major < 2 || (major === 2 && minor < 40) ? "telling a merge from the change takes Git 2.40" : false;
-const gone = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch {
-    return true;
-  }
-};
 
 test("the branch is reviewed as it is now, and the repository stays as it was", () => {
   const { root, plan, calls, review, write } = branchFixture({ files: { "REVIEW.md": "Money is counted in cents.\n" } });

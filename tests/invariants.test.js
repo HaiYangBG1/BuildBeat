@@ -33,11 +33,11 @@ function reviewed({ verifier, allowedPaths = null, files = { "src/feature.txt": 
 
 test("a verifier that times out is recorded as timeout and ends the run without a verdict", () => {
   const { state } = reviewed({
-    verifier: createShellAdapter({ name: "shell:verifier", command: "bash", args: ["-c", "sleep 5"], timeoutMs: 300 }),
+    verifier: createShellAdapter({ name: "shell:verifier", command: "bash", args: ["-c", "sleep 60"], timeoutMs: 1000 }),
   });
   assert.equal(state.steps.verify.detail, "timeout");
   assert.equal(state.terminal.status, "CANCELLED");
-  assert.match(state.terminal.reason, /worker infrastructure failure at verify: timeout; not a candidate defect/);
+  assert.match(state.terminal.reason, /worker infrastructure failure at verify: timeout after 1s \(workers\.verifier\.timeoutMs sets the limit\); not a candidate defect/);
   assert.equal(state.steps.review, undefined, "nothing was reviewed");
   assert.equal(state.evidence[0].status, "failed");
 });

@@ -23,6 +23,7 @@ import {
   descriptionStatus,
   readJsonl,
   renderOverview,
+  RUNNER_GONE,
   runsFor,
 } from "../runtime/overview.js";
 import { discoverRepos, extraFilesWarning, heavyRecordsWarning, ignoredRecordsWarning, pathLabel, shellArg, workConfigRef } from "../runtime/overview-repos.js";
@@ -48,6 +49,7 @@ import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from ".
 import { createShellAdapter } from "../adapters/shell.js";
 import { describeActor, selfMergeApproval } from "../runtime/actor.js";
 import { EventLedger } from "../storage/event-ledger.js";
+import { runnerGone } from "../workspace/workspace-manager.js";
 import { dismissItems, selfReview } from "../review/self-review.js";
 import { configNotIn, loadReviewConfig } from "./review-config.js";
 
@@ -197,7 +199,7 @@ function printState(state, ledger, view = {}) {
       .find((event) => event.type === "STEP_STARTED");
     if (started) {
       console.log(
-        `in flight: ${state.currentStep} since ${started.ts} (${formatMs(Date.now() - Date.parse(started.ts))})`,
+        `in flight: ${state.currentStep} since ${started.ts} (${view.gone ? RUNNER_GONE : formatMs(Date.now() - Date.parse(started.ts))})`,
       );
     }
   }
@@ -513,7 +515,7 @@ function commandStatus(flags) {
     if (flags.json === "true")
       console.log(JSON.stringify({ state: ledger.state, corruption: ledger.corruption }, null, 2));
     else
-      printState(ledger.state, ledger, { repoLabel: repoLabelFor(repoRoot, flags.repo) });
+      printState(ledger.state, ledger, { repoLabel: repoLabelFor(repoRoot, flags.repo), gone: runnerGone(repoRoot, flags.run) });
     return;
   }
   const allRepos = flags["all-repos"] === "true";

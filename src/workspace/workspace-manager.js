@@ -117,6 +117,13 @@ export function inspectLock(lockPath, { host = hostname(), isAlive = pidAlive } 
   return { state: isAlive(owner.pid) ? "alive" : "dead", owner };
 }
 
+// Whether the process that runs a run is known to be gone: killed, or the
+// host was shut down. Such a run stays RUNNING until the next review of its
+// work ends it.
+export function runnerGone(repoRoot, runId) {
+  return inspectLock(lockPathFor(repoRoot, runId)).state === "dead";
+}
+
 function ownerRecord() {
   return {
     pid: process.pid,

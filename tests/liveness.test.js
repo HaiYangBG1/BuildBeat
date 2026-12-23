@@ -2,14 +2,19 @@
 // review ends CANCELLED, which is no verdict on the commit.
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
 import { createShellAdapter } from "../src/adapters/shell.js";
 import { formatMs } from "../src/runtime/hints.js";
+import { gone, until } from "./support/process.js";
 import { commit, fixture, record, reviewWith, statusRow, worker } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
+
+const step = (workspacePath) => ({ step: "verify", worker: "verifier", workspacePath, input: {} });
+const pidIn = (path) => (existsSync(path) ? Number(readFileSync(path, "utf8")) : 0);
 
 test("the shell adapter returns the worker's exit code, stdout and stderr", () => {
   const root = tempDir("bb-live-");
@@ -32,6 +37,61 @@ test("the shell adapter reports a worker that outlives its timeout, and one that
   const failed = missing.execute({ step: "verify", worker: "verifier", workspacePath: root, input: {} });
   assert.equal(failed.timedOut, false);
   assert.match(failed.spawnError, /ENOENT/);
+});
+
+test("a command stopped at its time limit takes along everything it started", () => {
+  // One of its processes cleans up when asked to stop; the other never listens.
+  const script = [
+    `sh -c 'trap "echo bye > bye; exit" TERM; echo $$ > polite; while :; do sleep 0.1; done' &`,
+    `sh -c 'trap "" TERM; echo $$ > deaf; while :; do sleep 0.1; done'`,
+  ].join("\n");
+  let root;
+  let result;
+  // A machine too busy to have both up in time gets a longer limit.
+  for (let timeoutMs = 1000; timeoutMs <= 32_000 && !(root && pidIn(join(root, "polite")) && pidIn(join(root, "deaf"))); timeoutMs *= 2) {
+    root = tempDir("bb-live-");
+    result = createShellAdapter({ command: "sh", args: ["-c", script], timeoutMs }).execute(step(root));
+  }
+  assert.deepEqual([result.timedOut, result.exitCode, result.spawnError], [true, null, null]);
+  assert.equal(readFileSync(join(root, "bye"), "utf8"), "bye\n");
+  assert.deepEqual(["polite", "deaf"].map((name) => gone(pidIn(join(root, name)))), [true, true]);
+});
+
+test("a command stopped from outside has no result, however it exits", () => {
+  const root = tempDir("bb-live-");
+  // It ends the process that runs it, and exits 0 when asked to stop.
+  const script = 'trap "exit 0" TERM; kill -TERM $PPID; while :; do sleep 0.1; done';
+  const result = createShellAdapter({ command: "sh", args: ["-c", script], timeoutMs: 60_000 }).execute(step(root));
+  assert.deepEqual([result.timedOut, result.exitCode, result.signal], [false, null, "SIGTERM"]);
+});
+
+test("what a finished command leaves running is stopped, and the step does not wait for it", () => {
+  // Both hold the command's output open.
+  const left = tempDir("bb-live-");
+  const result = createShellAdapter({ command: "sh", args: ["-c", "sleep 600 & echo $! > left; echo done"], timeoutMs: 60_000 }).execute(step(left));
+  assert.deepEqual([result.timedOut, result.exitCode, result.stdout], [false, 0, "done\n"]);
+  assert.equal(gone(pidIn(join(left, "left"))), true);
+
+  // A daemon in a session of its own is out of reach, and not waited for.
+  const daemon = tempDir("bb-live-");
+  const start = 'const c = require("node:child_process").spawn("sleep", ["600"], { detached: true, stdio: "inherit" }); require("node:fs").writeFileSync("left", String(c.pid)); c.unref(); console.log("done");';
+  const besides = createShellAdapter({ command: process.execPath, args: ["-e", start], timeoutMs: 60_000 }).execute(step(daemon));
+  process.kill(pidIn(join(daemon, "left")));
+  assert.deepEqual([besides.timedOut, besides.exitCode, besides.stdout], [false, 0, "done\n"]);
+});
+
+test("a command does not outlive the buildbeat process that waits for it", async () => {
+  const root = tempDir("bb-live-");
+  const script = join(root, "wait.mjs");
+  writeFileSync(script, [
+    `import { createShellAdapter } from ${JSON.stringify(new URL("../src/adapters/shell.js", import.meta.url).href)};`,
+    `createShellAdapter({ command: "sh", args: ["-c", "sleep 600 & echo $! > left; wait"] }).execute(${JSON.stringify(step(root))});`,
+  ].join("\n"));
+  const waiting = spawn(process.execPath, [script], { detached: true, stdio: "ignore" });
+  assert.equal(await until(() => pidIn(join(root, "left")) > 0), true);
+  // Its whole process group at once, as some hosts do at their own limit.
+  process.kill(-waiting.pid, "SIGKILL");
+  assert.equal(await until(() => gone(pidIn(join(root, "left")))), true);
 });
 
 test("a worker that times out or crashes ends the review CANCELLED, not FAILED", async (t) => {
