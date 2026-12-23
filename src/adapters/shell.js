@@ -4,6 +4,7 @@
 // they only return what actually happened, and the caller writes the events.
 
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 export class AdapterConfigError extends Error {
   constructor(message) {
@@ -28,6 +29,29 @@ export function fillTemplate(text, context) {
 // env vars never reach a worker process unless the adapter explicitly opts
 // in with inheritEnv (which doctor reports as ADVISORY-only isolation).
 const DEFAULT_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TERM", "USER", "SHELL"];
+
+const SUPERVISOR = fileURLToPath(new URL("./supervise.js", import.meta.url));
+const OUTPUT_LIMIT_MB = 16;
+// The supervisor keeps the time limit and needs a few seconds to stop the
+// command. Should it not come back at all, it is ended this much later.
+const SUPERVISOR_MARGIN_MS = 30_000;
+
+// How the command ended, as the supervisor saw it; null when it did not say.
+function readOutcome(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// Why there is no exit code to go by, or null.
+function troubleOf(error, outcome) {
+  if (error) {
+    return error.code === "ENOBUFS" ? `it printed more than ${OUTPUT_LIMIT_MB} MB` : error.message;
+  }
+  return outcome ? (outcome.error ?? null) : "it ended without saying how";
+}
 
 export function createShellAdapter(config) {
   if (!config || typeof config.command !== "string" || config.command.length === 0) {
@@ -65,23 +89,31 @@ export function createShellAdapter(config) {
       // Step-specific variables the kernel sets (BUILDBEAT_SCREENSHOT_DIR).
       Object.assign(env, extraEnv ?? {});
 
-      const result = spawnSync(config.command, args, {
+      const limitMs = timeoutMs ?? config.timeoutMs ?? null;
+      const result = spawnSync(process.execPath, [SUPERVISOR], {
         cwd: workspacePath,
         encoding: "utf8",
-        timeout: timeoutMs ?? config.timeoutMs,
-        env,
-        maxBuffer: 16 * 1024 * 1024,
+        input: JSON.stringify({ command: config.command, args, env, limitMs, parent: process.pid }),
+        stdio: ["pipe", "pipe", "pipe", "pipe"],
+        timeout: limitMs === null ? undefined : Math.ceil(limitMs) + SUPERVISOR_MARGIN_MS,
+        maxBuffer: OUTPUT_LIMIT_MB * 1024 * 1024,
+        // Not in buildbeat's process group: a host that kills that group
+        // would take the supervisor too, and leave the command running.
+        detached: process.platform !== "win32",
       });
       const finishedAt = new Date().toISOString();
+      const outcome = readOutcome(result.output?.[3]);
+      const timedOut = outcome?.timedOut === true || result.error?.code === "ETIMEDOUT";
       return {
         adapter: name,
         command,
-        exitCode: result.status,
-        signal: result.signal ?? null,
+        exitCode: outcome?.code ?? null,
+        signal: outcome?.signal ?? null,
         stdout: result.stdout ?? "",
         stderr: result.stderr ?? "",
-        timedOut: result.error?.code === "ETIMEDOUT",
-        spawnError: result.error && result.error.code !== "ETIMEDOUT" ? result.error.message : null,
+        timedOut,
+        limitMs,
+        spawnError: timedOut ? null : troubleOf(result.error, outcome),
         startedAt,
         finishedAt,
       };

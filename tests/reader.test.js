@@ -130,7 +130,7 @@ test("a work nobody reviewed and a result page without write-back lines are not 
 test("tool trouble and unusable reports record nothing", () => {
   const { root } = fixture({ prefix: "bb-reader-" });
   const fails = (adapter, pattern) => assert.throws(() => runReaderTest({ repoRoot: root, workId: WORK, adapter }), pattern);
-  fails(worker({ timedOut: true, exitCode: null }), /the reader did not finish \(timeout\); nothing recorded/);
+  fails(worker({ timedOut: true, exitCode: null, limitMs: 1_200_000 }), /the reader did not finish \(timeout after 20m\); nothing recorded/);
   fails(worker({ exitCode: 75, stderr: "no backend\n" }), /exit 75 \(environment not ready\): no backend\); nothing recorded/);
   fails(worker({ exitCode: null, signal: "SIGKILL" }), /killed by SIGKILL/);
   fails(worker({ exitCode: null, spawnError: "spawn nope ENOENT" }), /could not start: spawn nope ENOENT/);
@@ -183,7 +183,7 @@ test("workers.reader is used when configured; a failing reader exits 1 and recor
   const read = call(own.root, ["reader", "--repo", ".", "--work", WORK, "--doc", "work"]);
   assert.equal(read.status, 0, read.all);
   assert.equal(rows(own.root)[0].reader, "shell:reader");
-  assert.match(call(own.root, ["check", "--repo", "."]).out, /^ {2}reader: tools\/reader\.sh \{vars\.component\}$/m);
+  assert.match(call(own.root, ["check", "--repo", "."]).out, /^ {2}reader: tools\/reader\.sh \{vars\.component\} \(timeout 20m\)$/m);
 
   for (const broken of [scripted({ exit: 75 }), scripted({ answers: "not json" })]) {
     const failed = call(broken.root, ["reader", "--repo", ".", "--work", WORK]);

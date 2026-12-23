@@ -60,6 +60,7 @@ example/指挥台.md
 lessons.md
 package.json
 src/adapters/shell.js
+src/adapters/supervise.js
 src/cli/review-config.js
 src/cli/run.js
 src/domain/event-registry.js

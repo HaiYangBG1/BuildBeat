@@ -57,7 +57,7 @@ When the tool itself fails (not signed in, too old, timed out, an unreadable ans
 - Otherwise `workers.verifier` from the project's configuration, in a temporary checkout. A project without one gets the command last given on this branch.
 - With neither, no tests run, and it says so. `--no-test` skips them this once.
 
-A repository runs one set of tests at a time; another one, in any of its worktrees, is waited for.
+A repository runs one set of tests at a time; another one, in any of its worktrees, is waited for. Tests may run for 60 minutes and a review for 20; a command taken from the project's configuration goes by its own `timeoutMs`, if it has one.
 
 ## Other options
 

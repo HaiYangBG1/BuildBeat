@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { loadReviewConfig } from "../cli/review-config.js";
+import { loadReviewConfig, TIME_LIMITS } from "../cli/review-config.js";
 import { resolveActor } from "../runtime/actor.js";
 import { checkRequires } from "../runtime/env-contract.js";
 import { formatMs } from "../runtime/hints.js";
@@ -22,11 +22,10 @@ import { readGoal } from "./goal.js";
 import { start } from "./process.js";
 import { buildPrompt, restOfDiff } from "./prompt.js";
 import { sayItems, sayLeftOut, sayNext, sayReview, sayStart, sayTests } from "./report.js";
-import { answerSchema, chooseReviewer, commandArgs, commandEnv, readAnswer, REVIEW_TIMEOUT_MS, reviewCommand } from "./reviewer.js";
+import { answerSchema, chooseReviewer, commandArgs, commandEnv, readAnswer, reviewCommand } from "./reviewer.js";
 import { git, gitOr, openSession } from "./session.js";
 import { blockedInARow, openItems, readState, readTests, stateDir, writeState, writeTests } from "./state.js";
 
-const TEST_TIMEOUT_MS = 60 * 60 * 1000;
 const TEST_LOCK = "active-run";
 const TEST_LOCK_WAIT_MS = 30 * 60 * 1000;
 // After this many reviews in a row with something to fix, a person decides.
@@ -148,7 +147,7 @@ function startTests({ plan, change, config, dir, session, say }) {
   // The author's own command runs where the author runs it: a fresh checkout
   // has none of the installed dependencies.
   const inPlace = () =>
-    start(plan.command, [], { cwd: repoRoot, env: process.env, shell: true, timeoutMs: TEST_TIMEOUT_MS, logPath, clean: config?.clean });
+    start(plan.command, [], { cwd: repoRoot, env: process.env, shell: true, timeoutMs: TIME_LIMITS.verifier, logPath, clean: config?.clean });
   let checkout = null;
   const inCheckout = () => {
     checkout = session.checkout(change.commit, "inside");
@@ -167,7 +166,7 @@ function startTests({ plan, change, config, dir, session, say }) {
         BUILDBEAT_SCREENSHOT_DIR: shots,
         ...(promptPath ? { BUILDBEAT_PROMPT: promptPath } : {}),
       }),
-      timeoutMs: plan.spec.timeoutMs ?? TEST_TIMEOUT_MS,
+      timeoutMs: plan.spec.timeoutMs,
       logPath,
       clean: config.clean,
     });
@@ -264,7 +263,7 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
     cwd,
     env,
     input,
-    timeoutMs: reviewer.spec.timeoutMs ?? REVIEW_TIMEOUT_MS,
+    timeoutMs: reviewer.spec.timeoutMs ?? TIME_LIMITS.reviewer,
     logPath: paths.logPath,
     clean: config?.clean,
     keep: Boolean(reviewer.known),

@@ -56,6 +56,14 @@ export function nextReply({ repoLabel, state }) {
   return [approve, reject];
 }
 
+// A time limit as it was configured: 1h, 1m30s, 1.5s. formatMs rounds.
+export function formatLimit(ms) {
+  return [[Math.floor(ms / 3_600_000), "h"], [Math.floor(ms / 60_000) % 60, "m"], [(ms % 60_000) / 1000, "s"]]
+    .filter(([count]) => count > 0)
+    .map(([count, unit]) => `${count}${unit}`)
+    .join("");
+}
+
 export function formatMs(ms) {
   if (ms === null || ms === undefined || Number.isNaN(ms)) {
     return "?";

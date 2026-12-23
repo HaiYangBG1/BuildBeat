@@ -5,11 +5,13 @@
 import { spawn } from "node:child_process";
 import { closeSync, openSync, readFileSync, writeSync } from "node:fs";
 
-const KILL_AFTER_MS = 3_000;
-const DRAIN_MS = 2_000;
+export const KILL_AFTER_MS = 3_000;
+export const DRAIN_MS = 2_000;
+// A longer timer would fire at once.
+export const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const running = new Set();
 
-function signalGroup(child, signal) {
+export function signalGroup(child, signal) {
   try {
     if (process.platform === "win32") {
       child.kill(signal);
@@ -18,6 +20,16 @@ function signalGroup(child, signal) {
     }
   } catch {
     // already gone
+  }
+}
+
+// Whether anything of the command's group is left.
+export function groupAlive(child) {
+  try {
+    process.kill(process.platform === "win32" ? child.pid : -child.pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
   }
 }
 
@@ -107,7 +119,7 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
   });
   if (child.pid) {
     running.add(child);
-    timer = setTimeout(() => end("timeout"), timeoutMs);
+    timer = setTimeout(() => end("timeout"), Math.min(timeoutMs, LONGEST_TIMER_MS));
     // A command that does not read its input closes the pipe early.
     child.stdin.on("error", () => {});
     child.stdin.end(input);

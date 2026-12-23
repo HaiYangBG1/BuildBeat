@@ -10,8 +10,6 @@ import { fillTemplate } from "../adapters/shell.js";
 import { detectAgentSession } from "../runtime/actor.js";
 import { isPreExisting, normalizeFinding } from "../runtime/findings.js";
 
-export const REVIEW_TIMEOUT_MS = 20 * 60 * 1000;
-
 // Commands get only these from the environment, plus what a tool needs for
 // its own login and network.
 const BASE_ENV = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TERM", "USER", "SHELL"];

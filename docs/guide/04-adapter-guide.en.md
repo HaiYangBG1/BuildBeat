@@ -15,6 +15,8 @@ For the verifier only the exit code and the log count: 0 is a pass, 75 means the
 
 By default the environment carries only `PATH HOME LANG LC_ALL TMPDIR TERM USER SHELL`; `env` lists the extra variables to pass in, and `inheritEnv: true` inherits everything. `check` prints the environment each command actually gets. Files under HOME are outside this isolation.
 
+Without `timeoutMs` a verifier may run for 60 minutes and a reviewer for 20; set it, in milliseconds, for longer. At the limit, on Ctrl+C and when the review process is killed, the command stops together with everything it started: SIGTERM first, and what is still there after 3 seconds is killed. The same goes for processes a finished command leaves in the background; nothing stays for the next step. A process that turned itself into a daemon is out of reach.
+
 A timeout, a crash, an unreadable report and exit 75 are all recorded as tool trouble, and the round is `CANCELLED`.
 
 Which tools really work has to be verified for each one; a scripted reviewer only proves that the flow connects, not what a real model can do.

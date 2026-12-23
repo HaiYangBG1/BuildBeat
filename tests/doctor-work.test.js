@@ -56,8 +56,8 @@ test("check names the files it read and what a review of the work will use", () 
   const project = check(root, []);
   assert.equal(project.status, 0, project.all);
   assert.match(project.out, /^run config: delivery\/run-config\.yaml$/m);
-  assert.match(project.out, /^ {2}verifier: bash -lc test -f src\/feature\.txt$/m);
-  assert.match(project.out, /^ {2}reviewer: sh tools\/reviewer\.sh$/m);
+  assert.match(project.out, /^ {2}verifier: bash -lc test -f src\/feature\.txt \(timeout 1h\)$/m);
+  assert.match(project.out, /^ {2}reviewer: sh tools\/reviewer\.sh \(timeout 20m\)$/m);
   assert.match(project.out, /^ {4}environment: allowlist; host credentials withheld$/m);
   assert.match(project.out, /^ {2}merge checks: accepted work\.md, verify passed on the commit, no undismissed finding above P2$/m);
   assert.match(project.out, /^ {2}release readback: none$/m);
@@ -69,7 +69,7 @@ test("check names the files it read and what a review of the work will use", () 
   // The work swapped its verifier and kept the project's reviewer.
   assert.match(ofWork.out, /^ {2}verifier: bash -lc test -f src\/other\.txt \(timeout 2m\)$/m);
   assert.match(ofWork.out, /^ {4}environment: the host's \(inheritEnv: true\)$/m);
-  assert.match(ofWork.out, /^ {2}reviewer: sh tools\/reviewer\.sh$/m);
+  assert.match(ofWork.out, /^ {2}reviewer: sh tools\/reviewer\.sh \(timeout 20m\)$/m);
   assert.match(ofWork.out, /no undismissed finding above P3$/m);
   assert.match(ofWork.out, /^ {2}allowed paths: src \(the work's own folder is always allowed\)$/m);
 });

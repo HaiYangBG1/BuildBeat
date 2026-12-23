@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import { checkPromotions, parsePromotions } from "./closeout.js";
+import { formatLimit } from "./hints.js";
 import { parseEnvelope } from "./orchestrator.js";
 
 // The questions are fixed so results compare across works and projects. The
@@ -195,7 +196,7 @@ export function runReaderTest({ repoRoot, workId, doc: docName = null, adapter, 
       vars,
     });
     const trouble = result.timedOut
-      ? "timeout"
+      ? `timeout${result.limitMs ? ` after ${formatLimit(result.limitMs)}` : ""}`
       : result.spawnError
         ? `could not start: ${result.spawnError}`
         : result.signal

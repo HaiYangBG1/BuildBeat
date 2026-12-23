@@ -20,7 +20,7 @@ import {
   latestFindingsByFingerprint,
   readFindingsAccount,
 } from "./findings.js";
-import { nextReply } from "./hints.js";
+import { formatMs, nextReply } from "./hints.js";
 import { isNewerFindingRow } from "./ready.js";
 import { readReleases } from "./release.js";
 import { computeWorkCost, renderBlockingStreak, renderWorkCost } from "./work-cost.js";
@@ -29,6 +29,7 @@ import { codeCommitsOf } from "./work-commits.js";
 import { mainlineOf } from "./work-start.js";
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { verifyOnlyBlockers } from "../policy/policy.js";
+import { runnerGone } from "../workspace/workspace-manager.js";
 
 function sha256File(path) {
   return `sha256:${createHash("sha256").update(readFileSync(path, "utf8"), "utf8").digest("hex")}`;
@@ -155,6 +156,25 @@ function reviewedFindings(evidence) {
   }
   return scopes;
 }
+
+// What a run nobody has ended yet is doing: its step, since when that and
+// the whole round have been going, and whether the process that runs it is
+// gone.
+const runningNow = (repoRoot, run) => ({
+  step: run.state?.currentStep ?? null,
+  since: run.lastAt,
+  started: run.createdAt,
+  gone: runnerGone(repoRoot, run.id),
+});
+
+export const RUNNER_GONE = "the process that ran it is gone; the next review of this work ends it";
+// The time the step has taken and, after the first one, the round.
+export function runningFor({ since, started }) {
+  const [step, round] = [since, started].map((ts) => formatMs(Date.now() - Date.parse(ts)));
+  return step === round ? step : `${step}, ${round} in all`;
+}
+const renderRunning = (running) =>
+  running.gone ? RUNNER_GONE : `${running.step ?? "starting"} for ${runningFor(running)}`;
 
 // Runs for a work: runtime ledgers first, run-records for the rest.
 // ledgers: the repository's run ledgers already read for this call
@@ -461,7 +481,7 @@ export function computeOverview(
       }
     } else if (latest.status === "RUNNING") {
       stage = "RUNNING";
-      next = `buildbeat status --repo ${repoLabel} --run ${latest.id}`;
+      next = runnerGone(repoRoot, latest.id) ? review : `buildbeat status --repo ${repoLabel} --run ${latest.id}`;
     } else if (latest.status === "WAITING_HUMAN") {
       stage =
         latest.pendingHuman?.kind === "final-decision"
@@ -557,6 +577,7 @@ export function computeOverview(
             source: latest.source,
             terminalReason: latest.terminal?.reason ?? null,
             waiting: latest.terminal ? null : (latest.pendingHuman?.transition ?? null),
+            ...(latest.status === "RUNNING" ? { running: runningNow(repoRoot, latest) } : {}),
             ...(latest.workflow === VERIFY_ONLY_NAME ? { reviewed: false } : {}),
             ...(latest.approval === "pr" && !latest.approved ? { approval: "pr" } : {}),
           }
@@ -698,7 +719,9 @@ export function renderOverview(rows, { decisions = false, extra = null } = {}) {
       const wait = row.latest.waiting ? ` waiting ${row.latest.waiting}` : "";
       const why = row.latest.terminalReason
         ? ` — ${row.latest.terminalReason.slice(0, 100)}`
-        : "";
+        : row.latest.running
+          ? ` — ${renderRunning(row.latest.running)}`
+          : "";
       const unreviewed = row.latest.reviewed === false ? " (not reviewed)" : "";
       const prTag = row.latest.approval === "pr" ? " (approval on PR)" : "";
       lines.push(

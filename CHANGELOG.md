@@ -2,6 +2,12 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- A review with `--work` has time limits (#195): 60 minutes for the verifier, 20 for the reviewer and the reader, the same as in a self review, unless `timeoutMs` says otherwise. Without them one test that hung kept the repository's review lock, and every other review was refused until somebody ended the process. `check` prints the limits, and a round that ends at one says which step and what the limit was.
+- A command stopped at its limit, or whose review is interrupted or killed, takes along everything it started. Only its outermost process was stopped before, so the test that hung stayed. What a finished command leaves in the background is stopped too.
+- `status --work` says how long the current step of a running review has taken and how long the round, and both it and `status --run` say when the process that ran the review is gone.
+
 ## v6.8.0 — 2026-12-23（不写工作说明也能自查当前分支，状态和 PR 摘要按本轮审查展示）
 
 > **Published.** `@haiyangbg/buildbeat@6.8.0` was published on 2026-12-23 from `main` (release PR #193, merge commit `11c53b4`, annotated tag `v6.8.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.8.0` (run 51260592293; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.8.0, integrity `sha512-apdPBhGVRqSLOWxBDmfHzNvDn5i4Du4KaKQ7lCTUUWOpfCJ6W9Zv/4iVS/fddyJ9LGCnYcWseT97PBeHUVigpQ==`, shasum `a46b3990b8c5d2c3e06ab521d147b06c8cb27ea1`, 123 files, byte for byte the tarball packed from the tagged source with the workflow's toolchain; an isolated install prints `6.8.0` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified. Three times in a row GitHub had no macOS runner for the release PR's required check `Script behavior (macos-latest)`, so on the owner's word it was taken out of the branch protection for the nine seconds of the merge and put back; the same script had passed on a Mac for that commit, and the check passed on `main` afterwards. The Claude Code plugin is 0.15.0.
