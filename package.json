@@ -1,6 +1,6 @@
 {
   "name": "@haiyangbg/buildbeat",
-  "version": "6.8.0",
+  "version": "6.8.1",
   "description": "BuildBeat: an AI that did not write the change reviews the current branch read-only while the project's tests run, and says what has to be fixed; a human decides what stays and what merges. Can also leave CI-verifiable review evidence for a commit.",
   "type": "module",
   "bin": {
