@@ -45,7 +45,7 @@ buildbeat review --dismiss 2 --reason "业务就要这样显示"
 
 1. `--reviewer codex` 或 `--reviewer claude`，只管这一次。
 2. 项目配置里的 `workers.reviewer`（见[接入验证命令和审查工具](04-adapter-guide.md)）。哪个工具能看这个项目的代码，由项目定。
-3. 本机装了 Codex 就用它，没有再用 Claude Code。代码也是它写的，就另开一个会话。改动大时，Claude Code 挑出的问题比 Codex 少很多。
+3. 本机装了 Codex 就用它，没有再用 Claude Code。代码也是它写的，就另开一个会话。改动大时，Claude Code 报出的必须改的比 Codex 少很多。
 
 Codex 和 Claude Code 用真实工具测过。这两个不管项目配置里给了什么权限，自查时都只读。别的工具写进 `workers.reviewer`：提示词在 `BUILDBEAT_PROMPT` 指的文件里，结果写到 `BUILDBEAT_OUTPUT`。
 
