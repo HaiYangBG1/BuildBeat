@@ -396,7 +396,10 @@ test("status says how long the step and the round of a running review have taken
   const latest = `latest RUN-A-01 RUNNING candidate ${sha.slice(0, 7)} @ \\S+ —`;
   assert.match(said("verify"), new RegExp(`${latest} verify for \\d+[sm]`));
   assert.match(said("review"), new RegExp(`${latest} review for \\d+[sm], \\d+[sm] in all$`, "m"));
-  assert.match(said("review"), /^in flight: review since \S+ \(\d+[sm], \d+[sm] in all\)$/m);
+  // The verifier took a second at least, so the round has taken longer.
+  const [, step, round] = said("review").match(/^in flight: review since \S+ \((\d+[sm]), (\d+[sm]) in all\)$/m);
+  const seconds = (text) => Number.parseInt(text, 10) * (text.endsWith("m") ? 60 : 1);
+  assert.ok(seconds(round) > seconds(step), `${round} in all, ${step} for the step`);
 });
 
 test("a review whose process died is ended by the next review of the work", () => {
