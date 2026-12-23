@@ -4,6 +4,7 @@
 
 | You say | The session does |
 |---|---|
+| Review this | Has an AI that did not write it review the current branch while the tests run; tells you what has to be fixed, fixes it and looks again ([self review](14-self-review.en.md)) |
 | Continue this project | Reads the project entry file and the work records, looks at `status`, and says where each work stands and what is waiting for your decision |
 | Prepare this feature | Writes a work.md: goal, why now, facts checked, scope, decisions before starting, acceptance, plan, stop conditions |
 | Accept, start | Records your acceptance, then writes the code and commits it itself |

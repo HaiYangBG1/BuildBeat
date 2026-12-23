@@ -4,12 +4,12 @@
     "name": "HaiYangBG",
     "url": "https://github.com/HaiYangBG1"
   },
-  "description": "Official BuildBeat plugin (maintenance mode): real test verification and independent read-only AI review for committed changes, producing CI-verifiable evidence.",
+  "description": "Official BuildBeat plugin: independent read-only AI review and real test runs for the change you are about to propose.",
   "plugins": [
     {
       "name": "buildbeat",
       "source": "./plugins/buildbeat",
-      "description": "Independent read-only AI review and real test verification for committed changes, producing CI-verifiable evidence with human rulings on blocking findings (maintenance mode). PR mode uses a 4-step review flow without result.md or close-out.",
+      "description": "Has another AI review the current branch read-only while the project's tests run, and tells you what has to be fixed. Also a full review of a commit with CI-verifiable evidence where a project asks for it.",
       "category": "productivity",
       "tags": [
         "ai-coding",

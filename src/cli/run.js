@@ -48,6 +48,7 @@ import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from ".
 import { createShellAdapter } from "../adapters/shell.js";
 import { describeActor, selfMergeApproval } from "../runtime/actor.js";
 import { EventLedger } from "../storage/event-ledger.js";
+import { dismissItems, selfReview } from "../review/self-review.js";
 import { configNotIn, loadReviewConfig } from "./review-config.js";
 
 const USAGE = `BuildBeat runtime
@@ -55,6 +56,8 @@ const USAGE = `BuildBeat runtime
 Usage:
   buildbeat --version
   buildbeat accept --repo <path> --work <WORK-ID> [--by <name>] [--as human|agent] [--note <text>]
+  buildbeat review [--repo <path>] [--issue <issue|file>] [--test "<command>" | --no-test] [--base <ref>] [--reviewer codex|claude] [--fresh] [--json]
+  buildbeat review [--repo <path>] --dismiss <number> --reason <text>
   buildbeat review --repo <path> --work <WORK-ID> [--commit <sha>]
   buildbeat reader --repo <path> --work <WORK-ID> [--doc work|result]
   buildbeat decide --repo <path> --work <WORK-ID> --action approve --candidate <sha> [--by <name>] [--as human|agent]
@@ -74,7 +77,10 @@ Usage:
   buildbeat check --repo <path> --ready (--work <WORK-ID> | --base <ref> [--allow-no-work]) [--head <commit>] [--reviewed]
   buildbeat hooks install --repo <path>
 
-review verifies and reviews one existing commit (default HEAD) with the workers in
+review without --work is a self check of the current branch, uncommitted changes
+included: a read-only AI review and the project's tests at the same time. It keeps
+nothing in the repository and approves nothing.
+review --work verifies and reviews one existing commit (default HEAD) with the workers in
 delivery/run-config.yaml; a work overrides them in delivery/work/<WORK-ID>/run-config.yaml.
 Decisions record who made them: --by names the person or session (default:
 git user.name for a person, the detected tool for an AI session); --as says
@@ -92,6 +98,8 @@ const SWITCHES = new Set([
   "pr-body",
   "reviewed",
   "allow-no-work",
+  "no-test",
+  "fresh",
 ]);
 
 function parseFlags(argv) {
@@ -568,6 +576,36 @@ function workIdOf(flags, command) {
 const NO_REVIEWER =
   "note: no reviewer configured; commits are verified, not reviewed (docs/guide/04-adapter-guide.md)";
 
+const SELF_REVIEW_FLAGS = ["repo", "base", "issue", "reviewer", "test", "no-test", "fresh", "json"];
+const DISMISS_FLAGS = ["repo", "dismiss", "reason", "by", "as", "json"];
+// `review --work` refuses these: they came with the self review. Others it
+// has no use for it ignored before, and still does.
+const ONLY_SELF_REVIEW = ["issue", "reviewer", "test", "no-test", "fresh", "dismiss"];
+
+// The branch as it is now, for its author (WORK-SELF-REVIEW). A flag that
+// would be ignored is refused: a review that silently skipped --isue 12 looks
+// like one that checked it.
+async function commandSelfReview(flags) {
+  const taken = flags.dismiss ? DISMISS_FLAGS : SELF_REVIEW_FLAGS;
+  const unknown = Object.keys(flags).find((name) => !taken.includes(name));
+  if (unknown) {
+    const needs = unknown === "commit" ? "--work" : DISMISS_FLAGS.includes(unknown) ? "--dismiss" : null;
+    throw new Error(needs ? `review --${unknown} needs ${needs}` : `review ${flags.dismiss ? "--dismiss " : ""}does not take --${unknown}`);
+  }
+  if (flags.test && flags["no-test"] === "true") {
+    throw new Error("--test and --no-test exclude each other");
+  }
+  const json = flags.json === "true";
+  const repo = resolve(flags.repo ?? ".");
+  const options = { ...flags, repo, noTest: flags["no-test"] === "true", fresh: flags.fresh === "true" };
+  const context = { say: json ? () => {} : (line) => console.log(line), repoLabel: repoLabelFor(repo, flags.repo ?? ".") };
+  const { exitCode, ...result } = flags.dismiss ? dismissItems(options, context) : await selfReview(options, context);
+  if (json) {
+    console.log(JSON.stringify(result, null, 2));
+  }
+  process.exitCode = exitCode;
+}
+
 // Verify and review one existing commit of a work: the commit is checked out
 // by itself, the project's verifier runs on it and, when that passes, the
 // read-only reviewer. The change under review is what the commit adds after
@@ -1010,7 +1048,13 @@ async function main() {
   }
   const commands = {
     accept: commandAccept,
-    review: commandReview,
+    review: (flags) => {
+      // An empty --work, from an unset variable, is not a self review.
+      if (flags.work === undefined) return commandSelfReview(flags);
+      const other = ONLY_SELF_REVIEW.find((name) => flags[name] !== undefined);
+      if (other) throw new Error(`review --work does not take --${other}`);
+      return commandReview(flags);
+    },
     reader: commandReader,
     decide: commandDecide,
     release: commandRelease,

@@ -6,7 +6,7 @@ By default, BuildBeat is a pure-local Git workflow (`approval: local`) with no d
 
 If your team tracks work in GitHub Issues and reviews merges in Pull Requests (or GitLab / Gitea / other merge-request hosts), you can opt into **pull-request mode**: Issues hold the requirements, Pull Requests hold the server-side merge approval, and BuildBeat focuses on **real local verification, independent read-only review, and CI-verifiable commit records**.
 
-The BuildBeat runtime itself stays offline with no network, `push`, `merge`, or `gh` execution paths (see [Security boundaries](09-security-boundaries.en.md)). Pushing branches and opening pull requests stay human-authorized actions run by you or your AI session through your host CLI (such as `gh` or `glab`).
+The BuildBeat runtime itself stays offline and has no `push` or `merge` execution paths, with one exception: a [self review](14-self-review.en.md) that is given an issue, or finds its number in the branch name, reads it with your own `gh issue view` (see [Security boundaries](09-security-boundaries.en.md)). Pushing branches and opening pull requests stay human-authorized actions run by you or your AI session through your host CLI (such as `gh` or `glab`).
 
 ## 1. Opt into pull-request approval in project config
 
@@ -18,8 +18,8 @@ approval: pr
 
 What changes in `pr` mode:
 
-- **Clean reviews compact their record immediately**: when `buildbeat review` passes verification and independent review with no undismissed blocking finding, the run finishes `SUCCEEDED` with `approvals: []` and writes `delivery/work/<ID>/runs/<RUN>/run-record.json` so CI can verify it — without recording a fake local merge approval.
-- **Blocking findings still stop for a person**: any undismissed P0/P1 (or finding above `maxReviewSeverity`) leaves the run in `WAITING_HUMAN`. Fix in a new commit and run `buildbeat review` again, or dismiss the blocking findings with `buildbeat decide --action dismiss`; once every blocking finding is dismissed, the waiting run settles cleanly for the PR.
+- **Clean reviews compact their record immediately**: when `buildbeat review --repo . --work <ID>` passes verification and independent review with no undismissed blocking finding, the run finishes `SUCCEEDED` with `approvals: []` and writes `delivery/work/<ID>/runs/<RUN>/run-record.json` so CI can verify it — without recording a fake local merge approval.
+- **Blocking findings still stop for a person**: any undismissed P0/P1 (or finding above `maxReviewSeverity`) leaves the run in `WAITING_HUMAN`. Fix in a new commit and run it again, or dismiss the blocking findings with `buildbeat decide --action dismiss`; once every blocking finding is dismissed, the waiting run settles cleanly for the PR.
 - **No `result.md` or close-out required by default**: when Issues and PRs hold requirements, outcomes, and status, `check --ready` does not require `result.md` or `decide --action close`. Works that explicitly declare `release:` must still close only after release and a passing readback; works without `release:` that a project still chooses to close may write `result.md` and close on the PR branch (`check --ready` continues to allow post-candidate commits touching only `delivery/work/<ID>/`).
 
 ## 2. Keep `work.md` lean alongside an Issue

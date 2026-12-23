@@ -4,8 +4,8 @@
 
 <h1 align="center">BuildBeat</h1>
 
-<h3 align="center">给 AI 写的提交跑真实验证和独立只读审查</h3>
-<p align="center">在隔离检出里跑项目真实测试，请另一个没参与写的只读 AI 审查，留下 CI 或人能核验的送审凭证</p>
+<h3 align="center">改完代码，先请另一个 AI 审一遍</h3>
+<p align="center">没参与写的 AI 只读审查，项目自己的测试同时跑，几分钟告诉你必须改哪几条</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@haiyangbg/buildbeat"><img alt="npm 版本" src="https://img.shields.io/npm/v/@haiyangbg/buildbeat?color=d97706&amp;label=npm"></a>
@@ -16,66 +16,55 @@
 
 <p align="center">中文 · <a href="README.en.md">English</a></p>
 
-> **维护模式**：BuildBeat 已收敛为专注提交验证与独立只读审查的工具，目前仅修复影响审查的实质问题与小幅提示词调整，不再新增项目管理或上下文管理特性。已有的本地审批、关窗、溯源、读者测试与上线回读命令继续保留可用。
+BuildBeat 面向人和 AI 会话：**请一个没参与写的 AI 审查改动，同时跑项目自己的测试**。写代码的会话说“改好了，测试都过了”不算数。
 
-BuildBeat 面向人和 AI 会话。在已采用 Issue 和 Pull Request 协作的项目里，Issue 管需求、决定与验收，PR 管代码变更与合并审批，BuildBeat 专注做其中最容易被跳过的一步：**对提交跑项目真实测试、让没参与写的只读 AI 独立审查，并把可核验的送审凭证提交进 Git 供 CI 或人核对**。不使用托管 PR 平台时，也可继续使用纯本地审批模式。
+需求、决定和进度放在 Issue 和 PR 里。早先版本管项目和上下文的命令照样能用，不再加新功能。
 
-## 解决什么问题
+## 审一下
 
-<table>
-<tr>
-<td>
+在项目里改完代码，对 AI 说“审一下”，或者自己跑一条命令。不用配置，也不用先提交：
 
-### ① 写的不审，结果看证据
+```
+$ buildbeat review --issue issue.md --test "npm test"
+reviewing 2 file(s) (+16 -8) since main c613a90, 2 not committed
+round 1: codex
+requirement: issue.md
 
-写代码的会话自己说「改好了，测试都过了」不算证据。AI 提交改动后，BuildBeat 在该提交的独立临时检出里跑项目自己的测试命令并自己读结果，再调用另一个没参与写的只读 AI 审查；运行时在审查前后比对检出状态，审查者若动了文件该轮直接作废（强隔离依赖宿主沙箱），阻断项必须在新提交里修好或由人显式裁决。
+must fix: 1 (reviewed in 28s)
+1. src/export.js:26  合计始终按全部流水计算，包含了被类别或日期筛选排除的金额。
+   when: 用现有测试数据只导出「交通」，明细只有 12.00 元，合计却是 2547.50 元。筛选后没有任何明细时，合计也仍是 2547.50 元。
+   fix:  先保存第 24 行筛选后的流水，再用这批流水生成明细并调用 total，确保没有匹配记录时合计为 0.00。
+minor: 1
+- tests/export.test.js:37  类别和日期筛选测试都没有核对合计金额，且删除了无匹配记录的用例，建议补上这三种情况下的合计断言。
+tests: passed in 1s (npm test)
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-zh-dark-narrow.png">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-zh-light-narrow.png">
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-zh-dark.png">
-  <img src="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/evidence-zh-light.png" width="100%" alt="AI 说“改好了，测试都过了”不算数；BuildBeat 去核对：测试结果由 BuildBeat 自己读，跑的是项目自己的测试命令；另一个只读的 AI 审查了 2 轮，1 个问题已修并重新测过；最后你拍板，批准人和时间记进 decisions.jsonl">
-</picture>
+next: fix them and run buildbeat review; it looks only at what changed. To leave one as it is: buildbeat review --dismiss <number> --reason "<why>"
+```
 
-</td>
-</tr>
-</table>
+- **审的是当前分支和主线的差别**，没提交的改动也算。给了 Issue，就对照它的验收和“不做什么”。
+- **审查由另开的 AI 会话做**，只读。本机装了 Codex 就用它，没有再用 Claude Code。
+- **测试同时跑。** 有必须改的，测试马上停，改完再跑。
+- **改完再跑一次**，只看上次的修好没有、这次新改的有没有带来新问题。
+- **不打算改的，写一句理由**，后面不再提。连续 3 轮还有必须改的，会停下来请你决定。
+- **项目里不留审查文件。** 这是提 PR 前的自查，不代替合并审批。
 
-<table>
-<tr>
-<td>
-
-### ② 审查迭代、裁决留痕与 CI 核验
-
-审查发现 P0/P1 时，会话在新提交里修复再送审，旧轮自动作废；连续 3 轮阻断会主动停下请人拍板；人驳回或接受的意见会作为锚点带给下一轮审查。启用 `approval: pr` 后，无阻断审查直接产出绑定具体提交与 `work.md` 摘要的 `run-record.json`，CI 可通过 `buildbeat check --ready` 离线核验，无需在本地重复审批、也不要求写结果文档或关窗。
-
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-dark-narrow.png">
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-light-narrow.png">
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-dark.png">
-  <img src="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-light.png" width="100%" alt="work.md 之后会话写代码并提交，然后验证、审查；审查有问题，会话改好，用新提交再送审；最后停下等你拍板，批准绑定这个提交；work.md、决定、审查问题和每轮审查的记录留在 Git 里">
-</picture>
-
-</td>
-</tr>
-</table>
+怎么看结果、谁来审、测试从哪来，见[自查当前分支](docs/guide/14-self-review.md)。
 
 ## 开始用
 
-把下面这段复制给你的 AI 编程工具（Claude Code、Codex、Cursor 都行），它会按模板装好、配好：
+把下面这段复制给你的 AI 编程工具（Claude Code、Codex、Cursor 都行）：
 
 ```
-请帮我在这个项目里配置 BuildBeat（https://github.com/HaiYangBG1/BuildBeat）用于提交验证与独立只读审查：
+请帮我装好 BuildBeat（https://github.com/HaiYangBG1/BuildBeat），再用它审一遍我现在的改动：
 
 1. 检查本机有没有 Node 20 以上和 Git，缺了就告诉我怎么装。
-2. 安装或升级 BuildBeat 运行时：
+2. 安装或升级：
    npm view @haiyangbg/buildbeat@latest version
    npm install --global @haiyangbg/buildbeat@latest
    buildbeat --version
    如果本机装的是 6 以前的版本，并且还有没跑完的工作，先用旧版跑完或取消，再升级。
-3. 读一遍 npm 包里的 SKILL.md 和 docs/guide/01-quickstart.md（在 $(npm root -g)/@haiyangbg/buildbeat/ 下）。如果本项目使用 GitHub/GitLab PR 协作且尚未选定审批模式，读 docs/guide/13-github-pr.md 确认是否启用 approval: pr；已有配置则保留项目原定的 approval 选择，不要擅自改动。
-4. 按快速开始把模板放进这个项目、补好 .gitignore。代码由你来写；审查用本机已有的 AI 命令行工具另开一个只读会话，只有你自己这一个也行（写法见 docs/guide/04-adapter-guide.md）。配不出来就先不配审查、只跑验证，并告诉我。
-5. 弄好后用一两句话告诉我可以开始了。之后按 SKILL.md 的流程送审。
+3. 读一遍 npm 包里的 SKILL.md（在 $(npm root -g)/@haiyangbg/buildbeat/ 下），照“自查当前分支”那一节审当前分支。审查用本机装的 Codex 或 Claude Code，都没有就告诉我。
+4. 用大白话告诉我：必须改的有哪几条，平常怎么会碰到。
 ```
 
 <details>
@@ -89,13 +78,20 @@ BuildBeat 面向人和 AI 会话。在已采用 Issue 和 Pull Request 协作的
 
 </details>
 
-- 手动配置步骤见[快速开始](docs/guide/01-quickstart.md)。
-- 配合 GitHub/GitLab Issue 与 PR（`approval: pr`、纯本地 PR 摘要与可选 Actions 校验）见[配合 GitHub Issue 与 Pull Request](docs/guide/13-github-pr.md)。
-- 不装 Node 或运行时、仅用 Skill 和项目文件见[只用 Skill 和项目文件](docs/guide/12-without-runtime.md)。
+手动安装和配置见[快速开始](docs/guide/01-quickstart.md)。
 
-## PR 模式下怎么用
+## 要留送审凭证时
 
-配置 `approval: pr` 后，默认只需四步（哪些改动需要送审由项目自己的规则决定，免审改动直接走 Issue 和 PR）：
+有的项目要求每个 PR 带着能核验的审查记录，或者不用 PR、要在本地批准。这时对一个提交走完整流程，记录跟着代码进 Git，CI 能离线核对。
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-dark-narrow.png">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-light-narrow.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-dark.png">
+  <img src="https://raw.githubusercontent.com/HaiYangBG1/BuildBeat/main/docs/assets/readme/loop-zh-light.png" width="100%" alt="work.md 之后会话写代码并提交，然后验证、审查；审查有问题，会话改好，用新提交再送审；最后停下等你拍板，批准绑定这个提交；work.md、决定、审查问题和每轮审查的记录留在 Git 里">
+</picture>
+
+用 GitHub 或 GitLab 的 PR 合并的项目，配置 `approval: pr` 后分四步（哪些改动要送审，由项目自己的规则决定）：
 
 | 步骤 | 动作 |
 | --- | --- |
@@ -119,17 +115,17 @@ WORK-CSV-EXPORT  MERGE_READY
 
 </details>
 
-## 本地审批模式与其他已有命令
+不用 PR 的项目用默认的 `approval: local`，审完停在本地等人批准。其他已有的命令：
 
-不依赖托管 PR 平台的项目仍可使用默认 `approval: local` 模式，以及已有的关窗收口、上线回读、代码溯源和读者测试能力（命令与记录格式均保持兼容）：
-
+- 配合 Issue 和 PR、可选的 Actions 校验：见[配合 GitHub Issue 与 Pull Request](docs/guide/13-github-pr.md)。
 - 本地批准/拒绝、关窗（`result.md` + `decide --action close`）、上线回读（`buildbeat release`）与读者测试（`buildbeat reader`）：见[决定与证据](docs/guide/07-approval-guide.md)。
 - 跨会话接续与代码行查工作（`buildbeat history --path`）：见[接续](docs/guide/11-session-handoff.md)。
+- 不装 Node 或运行时、仅用 Skill 和项目文件：见[只用 Skill 和项目文件](docs/guide/12-without-runtime.md)。
 - 离线边界、无推送/无合并路径说明：见[安全边界](docs/guide/09-security-boundaries.md)。
 
 ## 项目里的文件
 
-第一次接入时，按模板放入以下文件：
+自查不需要这些，它只在本机的 `.buildbeat/` 里记东西。要留送审凭证的项目，第一次接入时按模板放入：
 
 ```
 你的项目/

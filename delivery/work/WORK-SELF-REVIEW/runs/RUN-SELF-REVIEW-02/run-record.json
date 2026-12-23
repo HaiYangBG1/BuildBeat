@@ -1,0 +1,76 @@
+{
+  "run": "RUN-SELF-REVIEW-02",
+  "work": "WORK-SELF-REVIEW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "FAILED",
+    "reason": "verify failed (exit 1)"
+  },
+  "events": {
+    "from": 1,
+    "to": 8,
+    "lastDigest": "sha256:7dd1894c594ee8852003e2c8d3cee9b347441b7743001b681bfbcb0376934c78"
+  },
+  "startedAt": "2026-12-22T15:33:26.071Z",
+  "finishedAt": "2026-12-22T15:36:04.348Z",
+  "attempts": {
+    "verify": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 0,
+    "humanWaits": 0,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 0,
+        "ms": 0
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 158275,
+    "stepMs": {
+      "verify": 158275
+    }
+  },
+  "workspaces": {
+    "RUN-SELF-REVIEW-02": {
+      "repo": ".",
+      "branch": "run/RUN-SELF-REVIEW-02",
+      "worktreePath": ".buildbeat/worktrees/RUN-SELF-REVIEW-02",
+      "base": "c23381d0adc564f9631b60e5508319c031a47103",
+      "candidate": "b4f950276c0153f18d4a48b6ef49818fe9aeaec7"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-02/logs/verify-1.log",
+      "kind": "command",
+      "subject": "b4f950276c0153f18d4a48b6ef49818fe9aeaec7",
+      "digest": "sha256:86252a14e65aaf4f120a1c8e7746c89f182a33526b9799ab0424a3b334b1a190",
+      "status": "failed",
+      "grade": "L2"
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}

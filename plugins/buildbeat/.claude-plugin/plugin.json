@@ -3,7 +3,7 @@
   "name": "buildbeat",
   "version": "0.14.1",
   "displayName": "BuildBeat",
-  "description": "BuildBeat plugin for Claude Code (maintenance mode): guides sessions through commit verification, independent read-only AI review, and CI-verifiable review evidence with human rulings on blocking findings. PR mode requires no result.md or close-out.",
+  "description": "BuildBeat plugin for Claude Code: has another AI review the current branch read-only while the project's tests run, and tells you what has to be fixed. Also guides sessions through a full review of a commit with CI-verifiable evidence where a project asks for it.",
   "author": {
     "name": "HaiYangBG",
     "url": "https://github.com/HaiYangBG1"

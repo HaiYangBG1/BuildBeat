@@ -2,6 +2,7 @@
 
 - [怎么和会话说话](00-how-to-talk.md)
 - [快速开始](01-quickstart.md)
+- [自查当前分支](14-self-review.md)
 - [一轮审查与配置](02-workflow-guide.md)
 - [批准前检查什么](03-policy-guide.md)
 - [接入验证命令和审查工具](04-adapter-guide.md)

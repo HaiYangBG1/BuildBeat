@@ -1,6 +1,20 @@
 # Quickstart
 
-Install the runtime: `npm install --global @haiyangbg/buildbeat@latest` (Node ≥ 20). Upgrading from a version before 6: finish or cancel work in progress with the old version first. Records left by old versions need no change; closed works show as before, and an unclosed work in the old format shows as `LEGACY`.
+Install the runtime: `npm install --global @haiyangbg/buildbeat@latest` (Node ≥ 20).
+
+## A self review, no configuration
+
+After changing code in a project, run one command:
+
+```bash
+buildbeat review
+```
+
+It has the Codex or Claude Code on this machine review the current branch read-only and tells you what has to be fixed. To run the tests at the same time, add `--test "<your test command>"` once; it is remembered. For the options and how to read the result, see [Review the current branch yourself](14-self-review.en.md).
+
+## A full review, when evidence or a local approval is needed
+
+Upgrading from a version before 6: finish or cancel work in progress with the old version first. Records left by old versions need no change; closed works show as before, and an unclosed work in the old format shows as `LEGACY`.
 
 1. Check Node ≥20, Git, Bash and an authenticated AI tool. Keep project-owned instructions.
 2. The templates ship with the npm package under `$(npm root -g)/@haiyangbg/buildbeat/templates/`. Install `AGENTS.md` and `CLAUDE.md` from there according to the tool's loading rules; copy runtime exclusions from `gitignore.template`, also in `templates/`. `delivery/` goes into Git with the code; do not exclude it in `.gitignore` or `.git/info/exclude`. Screenshots, archives and logs under it stay out of Git; the template already has the rules.
