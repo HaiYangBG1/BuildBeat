@@ -1,0 +1,168 @@
+{
+  "run": "RUN-SELF-REVIEW-04",
+  "work": "WORK-SELF-REVIEW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-SELF-REVIEW-05 (same work WORK-SELF-REVIEW)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:b0c6c41965b35ca254252a773573202a4f425124f396267665e4e432f587bc28"
+  },
+  "startedAt": "2026-12-22T16:01:03.538Z",
+  "finishedAt": "2026-12-23T03:05:02.188Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 39480981
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 357663,
+    "stepMs": {
+      "verify": 128460,
+      "review": 229203
+    }
+  },
+  "workspaces": {
+    "RUN-SELF-REVIEW-04": {
+      "repo": ".",
+      "branch": "run/RUN-SELF-REVIEW-04",
+      "worktreePath": ".buildbeat/worktrees/RUN-SELF-REVIEW-04",
+      "base": "c23381d0adc564f9631b60e5508319c031a47103",
+      "candidate": "d3060a7c783fc48f7e30fafc3d94e86f965f2b7e"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-04/logs/verify-1.log",
+      "kind": "command",
+      "subject": "d3060a7c783fc48f7e30fafc3d94e86f965f2b7e",
+      "digest": "sha256:3e432290dd66f371218adf015b31a5017da02469bd1849cc6a8d5b8258ca2ab8",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-04/logs/review-1.log",
+      "kind": "command",
+      "subject": "d3060a7c783fc48f7e30fafc3d94e86f965f2b7e",
+      "digest": "sha256:bbd0453575a97b62150b1ddbfe2796458364c64ebed892d71cbdb535f1752a37",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-04/outputs/review-1.json",
+      "kind": "review",
+      "subject": "d3060a7c783fc48f7e30fafc3d94e86f965f2b7e",
+      "digest": "sha256:01ef074a821e11725e446d4146fc3f169f56b2465f0515ee93c645d514d6e78c",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "按快速开始使用 --test 运行会生成报告或更新快照的测试时，命令仍直接修改作者工作目录，新增报告还会进入下一轮审查；本轮仅在更新日志中说明这一例外，未满足已确认的仓库状态保持不变要求。",
+          "file": "src/review/self-review.js",
+          "line": 157,
+          "category": "workspace-isolation",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "首轮审查已提交的唯一新增文件后，将它改名并用 git commit --amend 更新原提交，旧 HEAD 不再是新 HEAD 的祖先，路径也没有交集，即使 Git 能识别出完整改名，复审仍会丢失需求、待复核问题、驳回理由和连续阻断轮数。",
+          "file": "src/review/self-review.js",
+          "line": 83,
+          "category": "state",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "首轮修改 package.json，第二轮只更新锁文件并审查通过，第三轮将锁文件还原到主线版本时，上一轮保存的文件列表和当前分支差异都不含锁文件，增量被过滤为空，程序直接报告没有新改动，漏审依赖版本回退。",
+          "file": "src/review/change.js",
+          "line": 223,
+          "category": "review-coverage",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "驳回意见后修改其他代码再次自查，审查者按标准 must_fix 格式重复返回原意见时，previous 即使为空也是 Map，程序会跳过全部驳回记录，将同一意见重新编号为 open 并再次阻断测试。",
+          "file": "src/review/self-review.js",
+          "line": 325,
+          "category": "dismissal",
+          "scope": "new"
+        },
+        {
+          "severity": "P1",
+          "summary": "首轮有阻断意见后撤销全部源码改动、只留下 delivery/work 下的工作记录，再次自查会因 HEAD 未变而保留旧意见，同时跳过审查者，最终一边显示只有记录无需审查，一边返回 must-fix，已撤销的代码无法通过复审消除阻断。",
+          "file": "src/review/self-review.js",
+          "line": 83,
+          "category": "state",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "兼容报告仅凭文件、源码行文本和问题描述匹配驳回记录，同一文件中不同函数出现相同语句和相同诊断时，若旧问题已消失，新位置的问题会被旧裁决直接过滤。",
+          "file": "src/review/self-review.js",
+          "line": 327,
+          "category": "dismissal",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "为匹配驳回意见新增的 code 字段保存整行源码，并随 mustFix、fixed 和 dismissed 原样进入 --json 输出，未配置 redact 时即使审查意见没有引用源码也会额外暴露这一行，匹配只需要稳定摘要。",
+          "file": "src/review/self-review.js",
+          "line": 295,
+          "category": "redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "项目通过 Claude 的 --tools 限定更小的工具集合或禁用全部工具时，新逻辑会删除该限制并统一开放 Read、Grep 和 Glob，扩大了项目原先允许的读取范围。",
+          "file": "src/review/reviewer.js",
+          "line": 72,
+          "category": "readonly",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "comparison.md 将已知问题检出数明确判为未达标，但自查检出 18 条、对照组最多检出 20 条只能确定差距上界，无法判断实际是否少检出；盲判误报多 2 条已独立触发停止条件，仍需所有者决定是否继续。",
+          "file": "delivery/work/WORK-SELF-REVIEW/work.md",
+          "line": 45,
+          "category": "test-gap",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
