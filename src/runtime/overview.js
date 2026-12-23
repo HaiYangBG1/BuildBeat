@@ -157,17 +157,24 @@ function reviewedFindings(evidence) {
   return scopes;
 }
 
-// What a run nobody has ended yet is doing: its step, since when, and
-// whether the process that runs it is gone.
+// What a run nobody has ended yet is doing: its step, since when that and
+// the whole round have been going, and whether the process that runs it is
+// gone.
 const runningNow = (repoRoot, run) => ({
   step: run.state?.currentStep ?? null,
   since: run.lastAt,
+  started: run.createdAt,
   gone: runnerGone(repoRoot, run.id),
 });
 
 export const RUNNER_GONE = "the process that ran it is gone; the next review of this work ends it";
-const renderRunning = ({ step, since, gone }) =>
-  gone ? RUNNER_GONE : `${step ?? "starting"} for ${formatMs(Date.now() - Date.parse(since))}`;
+// The time the step has taken and, after the first one, the round.
+export function runningFor({ since, started }) {
+  const [step, round] = [since, started].map((ts) => formatMs(Date.now() - Date.parse(ts)));
+  return step === round ? step : `${step}, ${round} in all`;
+}
+const renderRunning = (running) =>
+  running.gone ? RUNNER_GONE : `${running.step ?? "starting"} for ${runningFor(running)}`;
 
 // Runs for a work: runtime ledgers first, run-records for the rest.
 // ledgers: the repository's run ledgers already read for this call

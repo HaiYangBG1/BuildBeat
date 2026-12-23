@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { createShellAdapter } from "../src/adapters/shell.js";
-import { formatMs } from "../src/runtime/hints.js";
+import { formatLimit, formatMs } from "../src/runtime/hints.js";
 import { gone, until } from "./support/process.js";
 import { commit, fixture, record, reviewWith, statusRow, worker } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
@@ -112,6 +112,15 @@ test("a worker that times out or crashes ends the review CANCELLED, not FAILED",
       workers: { reviewer: worker({ exitCode: null, signal: "SIGTERM", timedOut: true }) },
       reason: /worker infrastructure failure at review: timeout; not a candidate defect/,
     },
+    "the reviewer changes files and then times out": {
+      workers: {
+        reviewer: worker(({ workspacePath }) => {
+          writeFileSync(join(workspacePath, "note.txt"), "scribble\n");
+          return { exitCode: null, signal: "SIGTERM", timedOut: true, limitMs: 90_000 };
+        }),
+      },
+      reason: /read-only step review modified the workspace; timeout after 1m30s \(workers\.reviewer\.timeoutMs sets the limit\); its report is not a verdict on the commit/,
+    },
   };
   for (const [name, { workers, reason }] of Object.entries(cases)) {
     await t.test(name, () => {
@@ -155,4 +164,6 @@ test("formatMs renders human durations", () => {
   assert.equal(formatMs(3_600_000), "1h");
   assert.equal(formatMs(3_900_000), "1h05m");
   assert.equal(formatMs(null), "?");
+  // A limit is given back as it was configured, not rounded.
+  assert.deepEqual([3_600_000, 5_400_000, 90_000, 1500, 300].map(formatLimit), ["1h", "1h30m", "1m30s", "1.5s", "0.3s"]);
 });

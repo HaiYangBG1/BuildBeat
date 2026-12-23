@@ -6,7 +6,7 @@ Earlier history: see tag v5.5.0.
 
 - A review with `--work` has time limits (#195): 60 minutes for the verifier, 20 for the reviewer and the reader, the same as in a self review, unless `timeoutMs` says otherwise. Without them one test that hung kept the repository's review lock, and every other review was refused until somebody ended the process. `check` prints the limits, and a round that ends at one says which step and what the limit was.
 - A command stopped at its limit, or whose review is interrupted or killed, takes along everything it started. Only its outermost process was stopped before, so the test that hung stayed. What a finished command leaves in the background is stopped too.
-- `status --work` says how long the current step of a running review has taken, and both it and `status --run` say when the process that ran the review is gone.
+- `status --work` says how long the current step of a running review has taken and how long the round, and both it and `status --run` say when the process that ran the review is gone.
 
 ## v6.8.0 — 2026-12-23（不写工作说明也能自查当前分支，状态和 PR 摘要按本轮审查展示）
 

@@ -32,7 +32,7 @@ import {
 } from "../workspace/workspace-manager.js";
 import { writeRunRecord } from "./run-record.js";
 import { assertRequires } from "./env-contract.js";
-import { formatMs } from "./hints.js";
+import { formatLimit } from "./hints.js";
 import { materialisePrompt } from "./envelope.js";
 import {
   buildAnchor,
@@ -497,6 +497,9 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
       },
     });
 
+  const limit = exec.limitMs ? ` after ${formatLimit(exec.limitMs)} (workers.${stepDef.worker}.timeoutMs sets the limit)` : "";
+  const timeout = exec.timedOut ? `timeout${limit}` : null;
+
   // Read-only enforcement: a reviewer that changed the checkout reviewed
   // something other than the commit, and its report counts for nothing.
   if (
@@ -506,7 +509,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     const reason = `read-only step ${step} modified the workspace`;
     blocked("step.readonly", reason);
     finish("blocked");
-    return context.end("CANCELLED", `${reason}; its report is not a verdict on the commit`);
+    return context.end("CANCELLED", `${reason}${timeout ? `; ${timeout}` : ""}; its report is not a verdict on the commit`);
   }
 
   let envelopeRaw = exec.envelope;
@@ -574,8 +577,8 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   });
   if (infra) {
     let cause = stepStatus;
-    if (stepStatus === "timeout" && exec.limitMs) {
-      cause = `timeout after ${formatMs(exec.limitMs)} (workers.${stepDef.worker}.timeoutMs sets the limit)`;
+    if (stepStatus === "timeout") {
+      cause = timeout;
     } else if (stepStatus === "invalid-output") {
       cause = outputProblem ?? "output is not a worker envelope";
     } else if (stepStatus === "failed") {

@@ -15,7 +15,7 @@ import { acceptWork, approveReview, rejectReview, settlePrReview } from "../runt
 import { checkRequires, missingWorkerTools } from "../runtime/env-contract.js";
 import { adjudicateFinding } from "../runtime/findings.js";
 import { nextAttemptId } from "../runtime/envelope.js";
-import { candidateScreenshots, formatMs, nextReply } from "../runtime/hints.js";
+import { candidateScreenshots, formatLimit, formatMs, nextReply } from "../runtime/hints.js";
 import {
   adoptedNote,
   computeOverview,
@@ -24,6 +24,7 @@ import {
   readJsonl,
   renderOverview,
   RUNNER_GONE,
+  runningFor,
   runsFor,
 } from "../runtime/overview.js";
 import { discoverRepos, extraFilesWarning, heavyRecordsWarning, ignoredRecordsWarning, pathLabel, shellArg, workConfigRef } from "../runtime/overview-repos.js";
@@ -199,7 +200,7 @@ function printState(state, ledger, view = {}) {
       .find((event) => event.type === "STEP_STARTED");
     if (started) {
       console.log(
-        `in flight: ${state.currentStep} since ${started.ts} (${view.gone ? RUNNER_GONE : formatMs(Date.now() - Date.parse(started.ts))})`,
+        `in flight: ${state.currentStep} since ${started.ts} (${view.gone ? RUNNER_GONE : runningFor({ since: started.ts, started: ledger.events[0].ts })})`,
       );
     }
   }
@@ -813,7 +814,7 @@ function commandCheck(flags) {
   for (const [name, spec] of Object.entries(options.adapterConfigs)) {
     const env = Object.keys(spec.env ?? {});
     console.log(
-      `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatMs(spec.timeoutMs)})` : ""}`,
+      `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatLimit(spec.timeoutMs)})` : ""}`,
     );
     console.log(
       `    environment: ${spec.inheritEnv === true ? "the host's (inheritEnv: true)" : "allowlist; host credentials withheld"}${env.length ? `, plus ${env.join(", ")}` : ""}`,
