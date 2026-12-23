@@ -45,7 +45,7 @@ In this order:
 
 1. `--reviewer codex` or `--reviewer claude`.
 2. `workers.reviewer` in the project's configuration (see [connecting commands](04-adapter-guide.en.md)). Which tool may see a project's code is the project's decision.
-3. Codex or Claude Code, whichever is installed, preferring the one that is not writing the code; with only one, a session of its own.
+3. Codex if it is installed, otherwise Claude Code; when it also writes the code, a session of its own. On large changes Claude Code finds far fewer problems than Codex.
 
 Codex and Claude Code have been tested with the real tools. In a self review these two only read, whatever the project's configuration allows them. Configure any other as `workers.reviewer`: the prompt is in the file named by `BUILDBEAT_PROMPT`, the answer goes to `BUILDBEAT_OUTPUT`.
 

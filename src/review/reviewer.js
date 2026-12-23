@@ -57,8 +57,8 @@ const TOOLS = {
     sets: ["-s", "--sandbox", "--full-auto", "--yolo", "--dangerously-bypass-approvals-and-sandbox", "--color", "--output-schema", "-o", "--output-last-message"],
     flags: (own, { schemaPath, answerPath }) => [
       "-s", "read-only",
-      // High, whatever the user's own setting is: xhigh took two to three
-      // times as long for the same findings.
+      // High, whatever the user's own setting is: on three changes of over
+      // 2000 lines xhigh took about twice as long to find 28 instead of 23.
       ...(given(own, "-p", "--profile") || own.some((arg) => arg.includes("model_reasoning_effort")) ? [] : ["-c", 'model_reasoning_effort="high"']),
       // Without a prompt among its arguments it reads the one on stdin.
       "--color", "never", "--output-schema", schemaPath, "-o", answerPath,
@@ -154,7 +154,8 @@ export function knownTool(spec, repoRoot) {
 
 // Which reviewer to use, in this order: the one asked for, the one the
 // project configured (it decides who may see its code), then a tool on this
-// machine, preferably not the one that is writing the code.
+// machine: Codex before Claude Code, also when Codex writes the code. On the
+// same three changes Claude Code found 1.
 export function chooseReviewer({ repoRoot, asked = null, spec = null, env = process.env }) {
   const author = detectAgentSession(env)?.tool ?? null;
   const own = (name, from) => ({
@@ -181,8 +182,7 @@ export function chooseReviewer({ repoRoot, asked = null, spec = null, env = proc
       ? { ...own(tool.name, "project"), command: tool.command, args: tool.args, spec }
       : { name: basename(spec.command), command: spec.command, args: (spec.args ?? []).map(String), known: null, spec, from: "project", sameAsAuthor: false };
   }
-  const here = TOOL_NAMES.filter((name) => installed(name, env));
-  const name = here.find((candidate) => TOOLS[candidate].author !== author) ?? here[0];
+  const name = TOOL_NAMES.find((candidate) => installed(candidate, env));
   return name ? own(name, "machine") : null;
 }
 

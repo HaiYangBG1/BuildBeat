@@ -42,7 +42,7 @@ next: fix them and run buildbeat review; it looks only at what changed. To leave
 ```
 
 - **It reviews what the current branch changes against the mainline**, uncommitted changes included. Given an Issue, it checks the change against its acceptance criteria and what it leaves out.
-- **Another AI tool on this machine reviews, read-only.** Codex or Claude Code, whichever is installed; with only one, it gets a session of its own.
+- **An AI session of its own reviews, read-only.** Codex if it is installed on this machine, otherwise Claude Code.
 - **The tests run at the same time.** With something to fix they stop at once, and run after the fix.
 - **After fixing, run it again.** It looks only at whether the last findings are fixed and whether what changed since brought anything new.
 - **What you will not fix, give one line of reason for**, and it is not brought up again. After 3 rounds in a row with something to fix, it stops and asks you to decide.

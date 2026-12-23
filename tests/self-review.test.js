@@ -147,8 +147,9 @@ test("a finding left as is needs a reason, and the next review is told it", () =
   assert.equal(left.status, 0, left.all);
   assert.match(left.out, /left as is: 1\nmust fix: 1\n2\. /);
 
-  write("src/a.js", "export const a = 3;\n");
-  plan({}, { answer: answer({ previous: [{ id: 2, fixed: true, note: "" }] }) });
+  // Said again word for word it stays ruled on.
+  write("src/b.js", "export const b = 1;\n");
+  plan({}, { answer: answer({ previous: [{ id: 2, fixed: true, note: "" }], mustFix: [finding("first")] }) });
   const next = review("--no-test");
   assert.equal(next.status, 0, next.all);
   assert.match(next.out, /for the pull request: self review by codex, 2 round\(s\), 1 fixed, 1 left as is \(the business wants it\); tests not run/);
@@ -478,6 +479,18 @@ test("a review only reads, whatever a project allows its reviewer", () => {
   }
 });
 
+test("on a machine with both, Codex reviews, whoever writes the code", () => {
+  const { root, bin } = branchFixture({ tools: ["codex", "claude"] });
+  const who = (env) => {
+    const { name, sameAsAuthor } = chooseReviewer({ repoRoot: root, env: { PATH: bin, ...env } });
+    return [name, sameAsAuthor];
+  };
+  assert.deepEqual(who({ CLAUDECODE: "1" }), ["codex", false]);
+  assert.deepEqual(who({ CODEX_THREAD_ID: "x" }), ["codex", true]);
+  rmSync(join(bin, "codex"));
+  assert.deepEqual(who({ CLAUDECODE: "1" }), ["claude", true]);
+});
+
 test("rounds follow the branch, not its name", () => {
   const lines = (first, last) => `export const long = \`\n${first}\n2\n3\n4\n5\n6\n7\n${last}\n\`;\n`;
   const { root, bin, plan, calls, review, script, write } = branchFixture({ files: { "src/long.js": lines("1", "8") } });
@@ -524,16 +537,28 @@ test("rounds follow the branch, not its name", () => {
   write("src/a.js", "export const a = 30;\n");
   assert.match(review("--no-test").out, /round 1: codex\n/);
 
-  // The only file of a change gets another name and another text: still the
-  // same change.
+  // The only file of a change gets another name and another text, in the same
+  // commit: still the same change.
   const single = branchFixture();
   single.plan({ answer: answer({ mustFix: [finding("a poor name", { file: "src/b.js" })] }) });
-  single.write("src/b.js", "export const b = 1;\nexport const c = 2;\n");
+  commit(single.root, "add prices", { "src/b.js": "export const b = 1;\nexport const c = 2;\n" });
   single.review("--no-test");
   rmSync(join(single.root, "src/b.js"));
-  single.write("src/better.js", "export const price = 1;\nexport const count = 2;\n");
+  single.write("src/prices.js", "export const price = 1;\nexport const count = 2;\n");
+  git(single.root, ["add", "-A"]);
+  git(single.root, ["commit", "-q", "--amend", "--no-edit"]);
   assert.match(single.review("--no-test").out, /round 2: /);
   assert.match(single.calls()[1].prompt, /a poor name/);
+
+  // All of it is taken back but the notes: nothing is left to fix.
+  const notes = branchFixture();
+  notes.plan({ answer: answer({ mustFix: [finding("wrong")] }) });
+  notes.write("delivery/work/WORK-A/notes.md", "a record\n");
+  notes.write("src/a.js", "export const a = 2;\n");
+  assert.equal(notes.review("--no-test").status, 1);
+  notes.write("src/a.js", "export const a = 1;\n");
+  const back = notes.review("--no-test");
+  assert.equal(back.status, 0, back.all);
 });
 
 test("a start named with --base holds until the mainline has caught up", () => {
@@ -582,11 +607,15 @@ test("lock files are read when nothing else changed, and a file that became a li
   assert.match(review("--no-test").out, /round 4: [\s\S]*must fix: 1/);
   write("package-lock.json", '{ "left-pad": "1.4.0" }\n');
   assert.match(review("--no-test").out, /round 5: [\s\S]*fixed: 1/);
-  // Also when fixing it takes the file out of the change.
+  // Also when it goes back to what the mainline has.
   write("package.json", '{ "dependencies": { "left-pad": "1.0.0" } }\n');
   assert.match(review("--no-test").out, /round 6: [\s\S]*must fix: 1/);
   write("package-lock.json", '{ "left-pad": "1.0.0" }\n');
   assert.match(review("--no-test").out, /round 7: [\s\S]*fixed: 2/);
+  write("package-lock.json", '{ "left-pad": "1.5.0" }\n');
+  assert.match(review("--no-test").out, /round 8: /);
+  write("package-lock.json", '{ "left-pad": "1.0.0" }\n');
+  assert.match(review("--no-test").out, /round 9: /);
 });
 
 test("nothing to review, only records, no tool: each says so", () => {

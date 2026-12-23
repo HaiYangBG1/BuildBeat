@@ -6,6 +6,7 @@
 // repository's files, index, branches or records, and the result approves
 // nothing.
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -31,7 +32,6 @@ const TEST_LOCK_WAIT_MS = 30 * 60 * 1000;
 // After this many reviews in a row with something to fix, a person decides.
 const ROUNDS_BEFORE_ASKING = 3;
 
-const pathsOf = (diff) => diff.files.map((file) => file.path);
 const lockOf = (dir) => `self-review-${basename(dir)}`;
 const busy = (error) => (error.lock ? new Error(`this branch is being reviewed already: ${error.lock.detail}`) : error);
 const quoted = (word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
@@ -67,20 +67,14 @@ function rememberedStart(repoRoot, state) {
   return passed || gitOr(repoRoot, ["cat-file", "-t", state.named.commit], "").trim() !== "commit" ? null : state.named;
 }
 
-// Earlier rounds speak about this change unless what they saw has reached
-// the mainline, the change now starts further back, or the branch was moved
-// elsewhere and shares no file with it (another piece of work of that name).
-function stillApplies(state, change, whole) {
+// Earlier rounds speak about this branch until what they saw has reached the
+// mainline, or the change starts further back than they looked.
+function stillApplies(state, change) {
   const { repoRoot, base } = change;
   if (gitOr(repoRoot, ["cat-file", "-t", state.commit], "").trim() !== "commit") {
     return false;
   }
   if (base !== state.base && gitOr(repoRoot, ["merge-base", "--is-ancestor", base, state.base], null) !== null) {
-    return false;
-  }
-  const wentOn = gitOr(repoRoot, ["merge-base", "--is-ancestor", state.head, change.head], null) !== null;
-  const now = new Set(pathsOf(whole));
-  if (!wentOn && !state.files.some((path) => now.has(path))) {
     return false;
   }
   const differs = new Set(git(repoRoot, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", state.commit, base]).split("\0"));
@@ -291,18 +285,17 @@ async function runReview({ reviewer, change, whole, delta, state, dismissed, rou
   }
   try {
     const answer = readAnswer(reviewer, { answerPath: paths.answerPath, said: result.said, again, root: cwd, clean: config?.clean });
-    const clean = config?.clean ?? ((text) => text);
-    return { ms: result.ms, answer: { ...answer, mustFix: answer.mustFix.map((found) => ({ ...found, code: clean(lineOf(change, found)) })) } };
+    return { ms: result.ms, answer: { ...answer, mustFix: answer.mustFix.map((found) => ({ ...found, about: lineOf(change, found) })) } };
   } catch (error) {
     return failed(error.message);
   }
 }
 
-// The line a finding points at, as it reads: its number changes with every
-// line added above it.
+// The line a finding points at, by what it says: its number changes with
+// every line added above it.
 function lineOf({ repoRoot, commit }, { file, line }) {
   const lines = line === null ? [] : gitOr(repoRoot, ["show", `${commit}:${file}`], "").split("\n");
-  return (lines[line - 1] ?? "").trim();
+  return createHash("sha256").update((lines[line - 1] ?? "").trim()).digest("hex");
 }
 
 // Folds an answer into what is known about the branch.
@@ -320,11 +313,11 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
     const verdict = answer.previous.get(item.id);
     return verdict?.fixed ? { ...item, status: "fixed", fixedIn: round } : { ...item, note: verdict?.note ?? "" };
   });
-  // Such a list also repeats what was ruled on: one ruling takes one finding
-  // out of it, and the same words about another line are another finding.
-  const rulings = answer.previous ? [] : earlier.filter((item) => item.status === "dismissed");
+  // What was ruled on stays ruled on when the answer repeats it: one ruling
+  // for one finding. The same words about another line are another finding.
+  const rulings = earlier.filter((item) => item.status === "dismissed");
   const ruledOn = (found) => {
-    const at = rulings.findIndex((item) => ["file", "code", "problem"].every((field) => item[field] === found[field]));
+    const at = rulings.findIndex((item) => ["file", "about", "problem"].every((field) => item[field] === found[field]));
     return at !== -1 && rulings.splice(at, 1).length > 0;
   };
   items.push(...answer.mustFix.filter((found) => !ruledOn(found)).map((found, index) => ({ id: last + index + 1, round, status: "open", ...found })));
@@ -342,7 +335,6 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
 
 const reviewedNow = (change, whole) => ({
   base: change.base,
-  head: change.head,
   commit: change.commit,
   tree: change.tree,
   files: whole.reviewable.map((file) => file.path),
@@ -373,7 +365,7 @@ export async function selfReview(options, { say, repoLabel }) {
       return { status: "nothing", exitCode: 0, leftOut: change.leftOut };
     }
     const reviewable = whole.reviewable.length > 0;
-    let state = earlier && stillApplies(earlier, change, whole) ? earlier : null;
+    let state = earlier && reviewable && stillApplies(earlier, change) ? earlier : null;
     const { goal = null, problem = null } = reviewable
       ? readGoal({ repoRoot, issue: options.issue, remembered: state?.goal, branch: change.branch })
       : {};
@@ -393,9 +385,7 @@ export async function selfReview(options, { say, repoLabel }) {
       why = "the mainline moved, and Git before 2.40 cannot tell its part from yours";
     }
     const delta = state && !sameCode
-      ? readableDiff(repoRoot, seen ?? change.base, change.commit, {
-          only: new Set([...state.files, ...pathsOf(whole), ...openItems(state).map((item) => item.file)]),
-        })
+      ? readableDiff(repoRoot, seen ?? change.base, change.commit)
       : null;
     const nothingNew = sameCode || delta?.reviewable.length === 0;
     const toReview = !nothingNew && reviewable;

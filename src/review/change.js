@@ -181,7 +181,7 @@ export function carriedOver(repoRoot, { commit, base }, now) {
 // The difference between two commits as a reviewer should read it: every
 // changed file by name, and the text of those worth reading, within a size
 // one prompt can hold.
-export function readableDiff(repoRoot, from, to, { only = null } = {}) {
+export function readableDiff(repoRoot, from, to) {
   const args = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", from, to];
   const fields = git(repoRoot, ["diff", "--numstat", "-z", ...args]).split("\0");
   const files = [];
@@ -219,8 +219,7 @@ export function readableDiff(repoRoot, from, to, { only = null } = {}) {
     throw new Error("git listed a different number of files than it showed");
   }
   let shown = files
-    .map((file, index) => ({ ...file, index, text: parts[index], generated: GENERATED.some((pattern) => pattern.test(file.path)) }))
-    .filter((file) => !only || only.has(file.path) || only.has(file.from));
+    .map((file, index) => ({ ...file, index, text: parts[index], generated: GENERATED.some((pattern) => pattern.test(file.path)) }));
   const more = shown.some((file) => !file.generated && !RECORDS.test(file.path));
   shown = shown
     .map(({ generated, ...file }) => ({
