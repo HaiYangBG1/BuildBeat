@@ -329,7 +329,7 @@ function settle({ state, dismissed, round, change, whole, reviewer, review, goal
     goal,
     minor: answer.minor,
     items,
-    rounds: [...(state?.rounds ?? []), { at: new Date().toISOString(), commit: change.commit, reviewer: reviewer.name, asked: reviewer.from === "asked", ms, open }],
+    rounds: [...(state?.rounds ?? []), { at: new Date().toISOString(), commit: change.commit, reviewer: reviewer.name, ms, open }],
   };
 }
 
@@ -371,7 +371,6 @@ export async function selfReview(options, { say, repoLabel }) {
       : {};
     const dismissed = (state?.items ?? []).filter((item) => item.status === "dismissed");
     let why = state ? whyEverythingAgain({ state, change, goal, options }) : null;
-    const last = state?.rounds.at(-1);
     if (why) {
       state = null;
     }
@@ -387,10 +386,11 @@ export async function selfReview(options, { say, repoLabel }) {
     const delta = state && !sameCode
       ? readableDiff(repoRoot, seen ?? change.base, change.commit)
       : null;
-    const nothingNew = sameCode || delta?.reviewable.length === 0;
+    // What the mainline brought may have settled what is still open.
+    const nothingNew = sameCode || (delta?.reviewable.length === 0 && openItems(state).length === 0);
     const toReview = !nothingNew && reviewable;
     const reviewer = toReview
-      ? chooseReviewer({ repoRoot, asked: options.reviewer ?? (last?.asked && !config?.reviewer ? last.reviewer : null), spec: config?.reviewer ?? null })
+      ? chooseReviewer({ repoRoot, asked: options.reviewer, spec: config?.reviewer ?? null })
       : null;
     const round = (state?.rounds.length ?? 0) + 1;
     const known = readTests(dir);

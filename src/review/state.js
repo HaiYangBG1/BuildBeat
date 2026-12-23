@@ -25,15 +25,16 @@ const ignored = (repoRoot, path) => {
   }
 };
 
-// The directory of this branch's reviews. In a repository that does not
-// ignore them yet, the two directories BuildBeat writes to each get a
-// .gitignore of their own, so nothing in them ever shows up as a change.
+// The directory of this branch's reviews. The two directories BuildBeat writes
+// to each get a .gitignore of their own, so nothing in them ever shows up as a
+// change: the project's rules may be missing, or not be on every branch.
 export function stateDir(repoRoot, branch) {
   for (const name of ["runtime", "worktrees"]) {
     const home = join(repoRoot, ".buildbeat", name);
     mkdirSync(home, { recursive: true });
-    if (!ignored(repoRoot, `.buildbeat/${name}/x`)) {
-      appendFileSync(join(home, ".gitignore"), "\n*\n", "utf8");
+    const rules = join(home, ".gitignore");
+    if (!existsSync(rules) || !ignored(repoRoot, `.buildbeat/${name}/x`)) {
+      appendFileSync(rules, "\n*\n", "utf8");
     }
   }
   const dir = join(repoRoot, ".buildbeat", "runtime", "self-review", slugOf(branch));

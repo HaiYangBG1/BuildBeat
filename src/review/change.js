@@ -4,7 +4,7 @@
 // stay as they are. Nothing points at that object; Git drops it in time.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -55,7 +55,7 @@ function whyLeftOut(repoRoot, path) {
     return "may hold a secret";
   }
   try {
-    return statSync(join(repoRoot, path)).size > MAX_NEW_FILE ? "over 2 MB" : null;
+    return lstatSync(join(repoRoot, path)).size > MAX_NEW_FILE ? "over 2 MB" : null;
   } catch {
     return "cannot be read";
   }

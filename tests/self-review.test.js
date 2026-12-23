@@ -16,6 +16,8 @@ import { tempDir } from "./support/tmp.js";
 const verifier = (script, more = []) => yaml(["workers:", "  verifier:", "    command: sh", "    args:", "      - -c", `      - ${script}`, ...more]);
 const inside = (root) => join(root, ".buildbeat", "worktrees");
 const leftovers = (root) => (existsSync(inside(root)) ? readdirSync(inside(root)).filter((name) => name.startsWith("buildbeat-self-")) : []);
+const [major, minor] = git(".", ["--version"]).match(/\d+/g).map(Number);
+const oldGit = major < 2 || (major === 2 && minor < 40) ? "telling a merge from the change takes Git 2.40" : false;
 const gone = (pid) => {
   try {
     process.kill(pid, 0);
@@ -305,11 +307,14 @@ test("an interrupted review leaves no process, checkout or lock behind", async (
 
   // Killed outright it cleans up nothing; the next one does, and takes no
   // worktree of the author's for one of its own.
-  const theirs = [1, 2].map(() => realpathSync(tempDir("buildbeat-self-999999-")));
+  const theirs = [1, 2, 3].map(() => realpathSync(tempDir("buildbeat-self-999999-")));
   for (const path of theirs) {
     git(root, ["worktree", "add", "-q", "--detach", path]);
   }
   git(root, ["worktree", "lock", "--reason", "mine", theirs[1]]);
+  // The third was one of its own; by now other files are in its place.
+  git(root, ["worktree", "lock", "--reason", "in use by buildbeat review", theirs[2]]);
+  rmSync(join(theirs[2], ".git"));
   write("src/a.js", "export const a = 3;\n");
   const killed = startReview("--no-test");
   const dead = new Promise((done) => killed.on("exit", done));
@@ -322,8 +327,17 @@ test("an interrupted review leaves no process, checkout or lock behind", async (
   process.kill(left.pid);
   assert.equal(existsSync(left.cwd), true);
   assert.equal(review("--no-test").status, 0);
-  assert.deepEqual([left.cwd, ...theirs].map((path) => existsSync(path)), [false, true, true]);
-  assert.equal(git(root, ["worktree", "list"]).split("\n").length, 3);
+  assert.deepEqual([left.cwd, ...theirs.map((path) => join(path, "src/a.js"))].map((path) => existsSync(path)), [false, true, true, true]);
+  assert.equal(git(root, ["worktree", "list"]).split("\n").length, 4);
+});
+
+test("what a review keeps stays out of Git on a branch without the rules for it too", () => {
+  const { root, plan, review } = branchFixture();
+  plan();
+  commit(root, "adopt BuildBeat", { ".gitignore": ".buildbeat/\n" });
+  assert.equal(review("--no-test").status, 0);
+  git(root, ["switch", "-q", "main"]);
+  assert.equal(git(root, ["status", "--porcelain=v1"]), "");
 });
 
 test("the files of a checkout are written without holding the lock the whole repository shares", () => {
@@ -480,56 +494,70 @@ test("a review only reads, whatever a project allows its reviewer", () => {
 });
 
 test("on a machine with both, Codex reviews, whoever writes the code", () => {
-  const { root, bin } = branchFixture({ tools: ["codex", "claude"] });
+  const { root, bin, plan, review, write } = branchFixture({ tools: ["codex", "claude"] });
   const who = (env) => {
     const { name, sameAsAuthor } = chooseReviewer({ repoRoot: root, env: { PATH: bin, ...env } });
     return [name, sameAsAuthor];
   };
   assert.deepEqual(who({ CLAUDECODE: "1" }), ["codex", false]);
   assert.deepEqual(who({ CODEX_THREAD_ID: "x" }), ["codex", true]);
+
+  // One asked for by name stands in only that once.
+  plan({ answer: answer({ mustFix: [finding("wrong")] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) });
+  write("src/a.js", "export const a = 2;\n");
+  assert.match(review("--no-test", "--reviewer", "claude").out, /round 1: claude\n/);
+  write("src/a.js", "export const a = 3;\n");
+  assert.match(review("--no-test").out, /round 2: codex, only what changed since the last round\n[\s\S]*fixed: 1/);
+
   rmSync(join(bin, "codex"));
   assert.deepEqual(who({ CLAUDECODE: "1" }), ["claude", true]);
 });
 
-test("rounds follow the branch, not its name", () => {
+test("rounds go on when the mainline moves", { skip: oldGit }, () => {
   const lines = (first, last) => `export const long = \`\n${first}\n2\n3\n4\n5\n6\n7\n${last}\n\`;\n`;
-  const { root, bin, plan, calls, review, script, write } = branchFixture({ files: { "src/long.js": lines("1", "8") } });
-  plan({ answer: answer({ mustFix: [finding("wrong")] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) });
+  const { root, bin, plan, calls, review, script } = branchFixture({ files: { "src/long.js": lines("1", "8") } });
+  plan({ answer: answer({ mustFix: [finding("wrong")] }) }, { answer: answer({ previous: [{ id: 1, fixed: false, note: "still there" }] }) }, { answer: answer({ previous: [{ id: 1, fixed: true, note: "" }] }) });
   commit(root, "change a", { "src/a.js": "export const a = 2;\n", "src/long.js": lines("mine", "8") });
   review("--no-test");
 
   // The mainline moved, in a file of this change too, and was merged in:
-  // still the same change.
-  git(root, ["switch", "-q", "main"]);
-  commit(root, "somebody else", { "src/other.js": "export const other = 1;\n", "src/long.js": lines("1", "theirs") });
-  git(root, ["switch", "-q", "feature"]);
-  git(root, ["merge", "-q", "--no-edit", "main"]);
-  assert.match(review("--no-test").out, /nothing new to review since the last round/);
+  // still the same change, only what is open may be settled by it.
+  const merge = (message, files, ...how) => {
+    git(root, ["switch", "-q", "main"]);
+    commit(root, message, files);
+    git(root, ["switch", "-q", "feature"]);
+    git(root, ["merge", "-q", "--no-edit", ...how, "main"]);
+  };
+  merge("somebody else", { "src/other.js": "export const other = 1;\n", "src/long.js": lines("1", "theirs") });
+  assert.match(review("--no-test").out, /round 2: codex, only what changed since the last round\n[\s\S]*not fixed yet: still there/);
+  assert.match(calls()[1].prompt, /1\. src\/a\.js:1\n {3}问题：wrong[\s\S]*## 这一轮新改的\n\n没有，只是并入了主线的新改动/);
   commit(root, "fix a", { "src/a.js": "export const a = 3;\n" });
-  const second = review("--no-test");
-  assert.match(second.out, /reviewing 2 file\(s\)[\s\S]*round 2: /);
-  assert.match(calls()[1].prompt, /\+export const a = 3;/);
-  assert.doesNotMatch(calls()[1].prompt, /other|theirs/);
+  const fixed = review("--no-test");
+  assert.match(fixed.out, /reviewing 2 file\(s\)[\s\S]*round 3: [\s\S]*fixed: 1/);
+  assert.match(calls()[2].prompt, /\+export const a = 3;/);
+  assert.doesNotMatch(calls()[2].prompt, /other|theirs/);
+  merge("somebody else, later", { "src/more.js": "export const more = 1;\n" });
+  assert.match(review("--no-test").out, /nothing new to review since the last round/);
 
   // The mainline moved again and the merge threw its part away: the code is
   // the same as before, the change is not.
-  git(root, ["switch", "-q", "main"]);
-  commit(root, "somebody else again", { "src/other.js": "export const other = 2;\n" });
-  git(root, ["switch", "-q", "feature"]);
-  git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
-  assert.match(review("--no-test").out, /round 3: codex, only what changed since the last round/);
-  assert.match(calls()[2].prompt, /-export const other = 2;\n\+export const other = 1;/);
+  merge("somebody else again", { "src/other.js": "export const other = 2;\n" }, "-s", "ours");
+  assert.match(review("--no-test").out, /round 4: codex, only what changed since the last round/);
+  assert.match(calls()[3].prompt, /-export const other = 2;\n\+export const other = 1;/);
   // An older Git cannot tell the two parts apart: the rounds go on, with the
   // whole change to look at.
-  git(root, ["switch", "-q", "main"]);
-  commit(root, "somebody else once more", { "src/other.js": "export const other = 3;\n" });
-  git(root, ["switch", "-q", "feature"]);
-  git(root, ["merge", "-q", "--no-edit", "-s", "ours", "main"]);
+  merge("somebody else once more", { "src/other.js": "export const other = 3;\n" }, "-s", "ours");
   script("git", readFileSync(join(bin, "git"), "utf8").replace("\n", '\ncase "$*" in *merge-tree*) exit 129;; esac\n'));
-  assert.match(review("--no-test").out, /round 4: codex, everything again: the mainline moved, and Git before 2\.40 cannot tell its part from yours/);
-  assert.match(calls()[3].prompt, /-export const other = 3;\n\+export const other = 1;/);
+  assert.match(review("--no-test").out, /round 5: codex, everything again: the mainline moved, and Git before 2\.40 cannot tell its part from yours/);
+  assert.match(calls()[4].prompt, /-export const other = 3;\n\+export const other = 1;/);
+});
 
+test("rounds follow the branch, not its name", () => {
   // It landed, squashed, and the name is used for something else.
+  const { root, plan, review, write } = branchFixture();
+  plan();
+  commit(root, "change a", { "src/a.js": "export const a = 2;\n" });
+  assert.equal(review("--no-test").status, 0);
   git(root, ["switch", "-q", "main"]);
   git(root, ["merge", "-q", "--squash", "feature"]);
   git(root, ["commit", "-q", "-m", "change a (#1)"]);
@@ -591,8 +619,10 @@ test("lock files are read when nothing else changed, and a file that became a li
 
   rmSync(join(root, "src/a.js"));
   symlinkSync("old.js", join(root, "src/a.js"));
+  symlinkSync("built-later.js", join(root, "src/link.js"));
   const linked = review("--no-test");
-  assert.match(linked.out, /reviewing 2 file\(s\)[\s\S]*round 2: /, linked.all);
+  assert.match(linked.out, /reviewing 3 file\(s\)[\s\S]*round 2: /, linked.all);
+  assert.match(calls()[1].prompt, /\+built-later\.js/);
   assert.match(calls()[1].prompt, /deleted file mode 100644[\s\S]*new file mode 120000/);
   assert.doesNotMatch(calls()[1].prompt, /left-pad": "1\.3\.0/);
   // Beside other files they are only named; alone since the last round they

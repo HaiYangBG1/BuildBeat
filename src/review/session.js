@@ -34,9 +34,10 @@ export function openSession(repoRoot, { say }) {
   // The lock every worktree of the repository shares is held only to register
   // a checkout and to strike it off. Writing or deleting the files of a large
   // project takes far longer than another review would wait for it.
+  const strikeOff = (path) => withRepoGitLock(repoRoot, () => gitOr(repoRoot, ["worktree", "remove", "--force", "--force", path], ""));
   const drop = (path) => {
     rmSync(path, { recursive: true, force: true, maxRetries: 3 });
-    withRepoGitLock(repoRoot, () => gitOr(repoRoot, ["worktree", "remove", "--force", "--force", path], ""));
+    strikeOff(path);
   };
   const unlock = (id) => {
     if (locks.has(id)) {
@@ -92,7 +93,8 @@ export function openSession(repoRoot, { say }) {
       git(path, ["--git-dir=.git", "--work-tree=.", "reset", "--quiet", "--hard"]);
       return path;
     },
-    // Checkouts left by a self review whose process was killed.
+    // Checkouts left by a self review whose process was killed. Git deletes
+    // these itself: it looks first whether the place still holds the checkout.
     removeAbandoned() {
       for (const entry of gitOr(repoRoot, ["worktree", "list", "--porcelain"], "").split("\n\n")) {
         const [first, ...facts] = entry.split("\n");
@@ -105,7 +107,7 @@ export function openSession(repoRoot, { say }) {
           process.kill(pid, 0);
         } catch (error) {
           if (error.code === "ESRCH") {
-            drop(path);
+            strikeOff(path);
           }
         }
       }

@@ -71,7 +71,7 @@ export function buildPrompt({ round, goal, rules, subjects, change, delta = null
   if (again) {
     sections.push(`## 整个改动涉及的文件\n\n${namesOf(change)}`);
   }
-  sections.push(`## ${again ? "这一轮新改的" : "改动"}\n\n${fileList(diff)}`);
+  sections.push(`## ${again ? "这一轮新改的" : "改动"}\n\n${fileList(diff) || "没有，只是并入了主线的新改动：上一轮的问题可能已经不在了。"}`);
   if (tooLong(diff).length > 0) {
     sections.push(`太长没贴出来的那几个，改动内容在 ${restPath}，按需要读。`);
   }

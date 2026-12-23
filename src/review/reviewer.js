@@ -158,13 +158,12 @@ export function knownTool(spec, repoRoot) {
 // same three changes Claude Code found 1.
 export function chooseReviewer({ repoRoot, asked = null, spec = null, env = process.env }) {
   const author = detectAgentSession(env)?.tool ?? null;
-  const own = (name, from) => ({
+  const own = (name) => ({
     name,
     command: name,
     args: TOOLS[name].base,
     known: TOOLS[name],
     spec: {},
-    from,
     sameAsAuthor: TOOLS[name].author === author,
   });
   if (asked) {
@@ -174,16 +173,16 @@ export function chooseReviewer({ repoRoot, asked = null, spec = null, env = proc
     if (!installed(asked, env)) {
       throw new Error(`${asked} is not installed on this machine`);
     }
-    return own(asked, "asked");
+    return own(asked);
   }
   if (spec) {
     const tool = knownTool(spec, repoRoot);
     return tool
-      ? { ...own(tool.name, "project"), command: tool.command, args: tool.args, spec }
-      : { name: basename(spec.command), command: spec.command, args: (spec.args ?? []).map(String), known: null, spec, from: "project", sameAsAuthor: false };
+      ? { ...own(tool.name), command: tool.command, args: tool.args, spec }
+      : { name: basename(spec.command), command: spec.command, args: (spec.args ?? []).map(String), known: null, spec, sameAsAuthor: false };
   }
   const name = TOOL_NAMES.find((candidate) => installed(candidate, env));
-  return name ? own(name, "machine") : null;
+  return name ? own(name) : null;
 }
 
 // The command line, environment and input for one review.
