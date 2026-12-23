@@ -87,10 +87,10 @@ test("release --env records the environment and hands it to the readback command
   assert.equal(releases(root, "WORK-A").length, 5);
 });
 
-test("a work with an approved commit is read back against that commit", () => {
+test("a work with an approved commit is read back against that commit", async () => {
   const root = project();
   addWork(root, "WORK-R");
-  const { sha, runId } = approved(root, "WORK-R");
+  const { sha, runId } = await approved(root, "WORK-R");
   assert.equal(runId, "RUN-R-01");
   const out = ok(root, release(root, "WORK-R", ["--env", "preprod"]));
   assert.match(out, new RegExp(`in preprod, candidate ${sha.slice(0, 7)} \\(RUN-R-01\\)$`, "m"));
@@ -134,11 +134,11 @@ test("a work nobody reviewed is bound to its newest code commit, can close on it
   assert.match(none.err, /^error: WORK-EMPTY has no approved commit and no commits in HEAD trace to it; nothing to read back$/m);
 });
 
-test("a reviewed work is read back only once a commit of it is approved", () => {
+test("a reviewed work is read back only once a commit of it is approved", async () => {
   const root = project();
   addWork(root, "WORK-W");
   commit(root, "feat: w\n\nWork: WORK-W", { "src/feature.txt": "hello\n" });
-  assert.equal(reviewWith(root, "WORK-W").state.run.status, "WAITING_HUMAN");
+  assert.equal((await reviewWith(root, "WORK-W")).state.run.status, "WAITING_HUMAN");
   // Its commits do not stand in for the approval.
   const early = call(root, release(root, "WORK-W", ["--env", "prod"]));
   assert.equal(early.status, 1);

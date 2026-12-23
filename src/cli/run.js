@@ -10,8 +10,8 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { VERIFY_ONLY_NAME } from "../engine/workflow.js";
-import { workAccepted } from "../policy/policy.js";
-import { acceptWork, approveReview, rejectReview, settlePrReview } from "../runtime/decisions.js";
+import { reviewStands, workAccepted } from "../policy/policy.js";
+import { acceptWork, approveReview, onlyVerifyMissing, rejectReview, settlePrReview } from "../runtime/decisions.js";
 import { checkRequires, missingWorkerTools } from "../runtime/env-contract.js";
 import { adjudicateFinding } from "../runtime/findings.js";
 import { nextAttemptId } from "../runtime/envelope.js";
@@ -25,6 +25,7 @@ import {
   renderOverview,
   RUNNER_GONE,
   runningFor,
+  runningSteps,
   runsFor,
 } from "../runtime/overview.js";
 import { discoverRepos, extraFilesWarning, heavyRecordsWarning, ignoredRecordsWarning, pathLabel, shellArg, workConfigRef } from "../runtime/overview-repos.js";
@@ -38,7 +39,7 @@ import { reviewCommit } from "../runtime/orchestrator.js";
 import { renderPrBody } from "../runtime/pr-body.js";
 import { discoverChangedWorks, workReadiness } from "../runtime/ready.js";
 import { workDiffLines, workStart } from "../runtime/work-start.js";
-import { renderMetrics, repositoryMetrics } from "../runtime/metrics.js";
+import { renderMetrics, repositoryMetrics, verifyContradicted } from "../runtime/metrics.js";
 import {
   blockingStreakStop,
   computeWorkCost,
@@ -48,6 +49,7 @@ import {
 } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
 import { createShellAdapter } from "../adapters/shell.js";
+import { failureLines } from "../runtime/verify-log.js";
 import { describeActor, selfMergeApproval } from "../runtime/actor.js";
 import { EventLedger } from "../storage/event-ledger.js";
 import { runnerGone } from "../workspace/workspace-manager.js";
@@ -192,17 +194,13 @@ function printState(state, ledger, view = {}) {
     );
   }
   for (const [step, info] of Object.entries(state.steps)) {
-    console.log(`step ${step}: ${info.status} (attempts ${info.attempts})`);
+    console.log(`step ${step}: ${info.status} (attempts ${info.attempts}${info.detail === "stopped" ? ", stopped: the round was settled without it" : ""})`);
   }
   if (state.currentStep && !state.terminal) {
-    const started = [...(ledger.events ?? [])]
-      .reverse()
-      .find((event) => event.type === "STEP_STARTED");
-    if (started) {
-      console.log(
-        `in flight: ${state.currentStep} since ${started.ts} (${view.gone ? RUNNER_GONE : runningFor({ since: started.ts, started: ledger.events[0].ts })})`,
-      );
-    }
+    const { step, since } = runningSteps(ledger);
+    console.log(
+      `in flight: ${step} since ${since} (${view.gone ? RUNNER_GONE : runningFor({ since, started: ledger.events[0].ts })})`,
+    );
   }
   for (const item of state.evidence) {
     const ref = isAbsolute(item.ref) ? "<absolute-evidence-ref>" : item.ref;
@@ -609,12 +607,14 @@ async function commandSelfReview(flags) {
   process.exitCode = exitCode;
 }
 
+const verifyLogOf = (runId) => `.buildbeat/runtime/runs/${runId}/logs/verify-1.log`;
+
 // Verify and review one existing commit of a work: the commit is checked out
-// by itself, the project's verifier runs on it and, when that passes, the
-// read-only reviewer. The change under review is what the commit adds after
+// by itself, and the project's verifier and the read-only reviewer look at it
+// at the same time. The change under review is what the commit adds after
 // the commit that first added work.md (or after an earlier one that `base:`
 // in the work's run config names), without what the mainline already has.
-function commandReview(flags) {
+async function commandReview(flags) {
   const workId = workIdOf(flags, "review");
   const repoRoot = resolve(flags.repo);
   const repoLabel = repoLabelFor(repoRoot, flags.repo);
@@ -688,7 +688,7 @@ function commandReview(flags) {
   if (!options.adapters.reviewer) {
     console.log(NO_REVIEWER);
   }
-  const result = reviewCommit({ ...options, runId, base, reference, landed, commit, verifyCheckout });
+  const result = await reviewCommit({ ...options, runId, base, reference, landed, commit, verifyCheckout, say: (line) => console.log(line) });
   for (const run of result.superseded ?? []) {
     console.log(
       `superseded ${run} (an earlier review of this work was still waiting; now SUPERSEDED)`,
@@ -707,18 +707,36 @@ function commandReview(flags) {
   }
   const ledger = EventLedger.open(result.ledgerPath);
   printState(ledger.state, ledger, { repoLabel });
+  const { state } = ledger;
+  if (state.steps.verify?.status === "FAILED") {
+    const log = verifyLogOf(runId);
+    console.log(`verify log (${log}):`);
+    for (const line of failureLines(join(repoRoot, log))) {
+      console.log(`  | ${line}`);
+    }
+  }
+  const contradicted = verifyContradicted(repoRoot, workId, runId);
+  if (contradicted) {
+    console.log(
+      `verify is not steady: it ${contradicted.verified} on the same code in ${contradicted.id} (${verifyLogOf(contradicted.id)}); the tests or this machine changed the outcome, not the code`,
+    );
+  }
   // This round raised blocking findings again: every third such round in a
   // row, the session stops and asks the user before fixing again.
   const thisReview = reviewerReports(ledger.state.evidence).at(-1);
-  if (thisReview?.status === "failed") {
-    const stop = blockingStreakStop(computeWorkCost(repoRoot, workId).blockingStreak);
-    if (stop) {
-      console.log(stop);
+  const stands = thisReview?.status === "passed" && reviewStands(repoRoot, state, commit);
+  if (thisReview && (thisReview.status === "failed" || (state.terminal && !stands))) {
+    const stop = thisReview.status === "failed" ? blockingStreakStop(computeWorkCost(repoRoot, workId).blockingStreak) : null;
+    // A run that failed does not wait for a person, so nothing above says
+    // what the review found.
+    if (stop || state.terminal) {
+      console.log(stop ?? "the review found something to fix as well:");
       for (const line of renderBlockingEscalation({
         repoRoot,
         workId,
         repoLabel,
         findings: thisReview.findings ?? [],
+        atMost: state.run.deliveryChecks?.maxSeverity,
       })) {
         console.log(line);
       }
@@ -728,6 +746,9 @@ function commandReview(flags) {
   // pull-request approval mode (`approval: pr`), SUCCEEDED means verified and
   // reviewed with no blocking finding so the records can go into the PR.
   if (ledger.state.terminal) {
+    const rerun = state.steps.verify?.status !== "FAILED"
+      ? ""
+      : `; if the log shows that the change is not the cause, run this one again: ${again} --commit ${commit}${stands ? "   # the review stands, only verify runs" : ""}`;
     if (ledger.state.terminal.status === "SUCCEEDED") {
       console.log(
         `next: commit the records of ${workId}, run buildbeat check --repo ${repoLabel} --work ${workId} --ready, and open the pull request`,
@@ -735,7 +756,7 @@ function commandReview(flags) {
     } else {
       console.log(
         ledger.state.terminal.status === "FAILED"
-          ? `next: fix it, commit, then ${again}`
+          ? `next: fix it, commit, then ${again}${rerun}`
           : `next: once the tooling works again, ${again}`,
       );
       process.exitCode = 1;
@@ -1023,6 +1044,11 @@ function commandDecide(flags) {
       const settled = settlePrReview(repoRoot, workId);
       if (settled.settled) {
         result.settledRun = settled.runId;
+      } else {
+        const unverified = onlyVerifyMissing(repoRoot, workId);
+        if (unverified) {
+          result.next = `buildbeat review --repo ${repoLabel} --work ${workId} --commit ${unverified}   # the review stands, only verify runs`;
+        }
       }
     }
     console.log(JSON.stringify(result));

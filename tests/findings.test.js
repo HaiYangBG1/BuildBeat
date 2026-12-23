@@ -83,11 +83,11 @@ test("adjudications bind to recorded findings only", () => {
   );
 });
 
-test("the request names a blocking finding; dismissal suppresses it and anchors the next reviewer", () => {
+test("the request names a blocking finding; dismissal suppresses it and anchors the next reviewer", async () => {
   const { root, work } = fixture({ prefix: "bb-findings-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   const finding = { severity: "P1", summary: "unsafe single-stage rollout" };
-  const first = reviewWith(root, work, { findings: [finding] });
+  const first = await reviewWith(root, work, { findings: [finding] });
   const state = first.state;
   assert.equal(state.run.status, "WAITING_HUMAN");
   assert.equal(state.pendingHuman.kind, "final-decision");
@@ -104,7 +104,7 @@ test("the request names a blocking finding; dismissal suppresses it and anchors 
   // Owner dismisses the prescription; a fresh reviewer raises it again.
   adjudicateFinding(root, work, { fingerprint, action: "dismiss", by: "haiyang" });
   const calls = [];
-  const second = reviewWith(root, work, {
+  const second = await reviewWith(root, work, {
     reviewer: worker(({ step, input }) => {
       calls.push({ step, input });
       return { envelope: { findings: [finding] } };
@@ -170,7 +170,7 @@ test("status lists the findings of a work and decide rules on one, from the Git 
 // WORK-STALE-FINDINGS: a work reviewed for eight rounds listed nine findings
 // as (open) at its last decision, every one fixed rounds earlier, while the
 // approval looked only at the review of the commit being approved.
-test("status calls a finding open only while the latest review that happened still raises it", () => {
+test("status calls a finding open only while the latest review that happened still raises it", async () => {
   const { root, work } = fixture({ prefix: "bb-stale-findings-" });
   const A = { severity: "P1", summary: "the export drops the header" };
   const B = { severity: "P1", summary: "commas are not quoted" };
@@ -178,30 +178,30 @@ test("status calls a finding open only while the latest review that happened sti
   const fp = fingerprintFinding;
   const text = () => cli(["status", "--repo", root, "--work", work]).out;
   const standing = () => Object.fromEntries(statusRow(root, work, ["--work", work]).findings.map((item) => [item.fingerprint, item.adjudication]));
-  const round = (content, options) => {
+  const round = async (content, options) => {
     commit(root, `round\n\nWork: ${work}`, { "src/feature.txt": content });
-    return reviewWith(root, work, options);
+    return await reviewWith(root, work, options);
   };
 
-  round("one\n", { findings: [A, B, C] });
+  await round("one\n", { findings: [A, B, C] });
   assert.match(text(), /unadjudicated P0\/P1 findings 2/);
   assert.deepEqual(standing(), { [fp(A)]: "open", [fp(B)]: "open", [fp(C)]: "open" });
 
   // The next review still raises A; B and C are not raised again.
-  round("two\n", { findings: [A] });
+  await round("two\n", { findings: [A] });
   assert.match(text(), new RegExp(`^  \\[P1 ${fp(A)}\\] \\(open\\) the export drops the header$`, "m"));
   assert.match(text(), new RegExp(`^  \\[P1 ${fp(B)}\\] \\(not raised again\\) commas are not quoted$`, "m"));
   assert.match(text(), /unadjudicated P0\/P1 findings 1/);
   assert.deepEqual(standing(), { [fp(A)]: "open", [fp(B)]: "not raised again", [fp(C)]: "not raised again" });
   assert.equal(statusRow(root, work).openFindings, 1);
 
-  // A later commit that fails verify was never reviewed: nothing changes.
-  assert.equal(round("three\n", { verifier: worker({ exitCode: 1 }) }).state.terminal.status, "FAILED");
+  // A later commit whose reviewer broke was never reviewed: nothing changes.
+  assert.equal((await round("three\n", { verifier: worker({ exitCode: 1 }), reviewer: worker({ exitCode: 3 }) })).state.terminal.status, "FAILED");
   assert.match(text(), /unadjudicated P0\/P1 findings 1/);
   assert.deepEqual(standing(), { [fp(A)]: "open", [fp(B)]: "not raised again", [fp(C)]: "not raised again" });
 
   // A clean review answers the rest; a ruling is shown as the ruling.
-  const clean = round("four\n");
+  const clean = await round("four\n");
   assert.doesNotMatch(text(), /unadjudicated|\(open\)/);
   adjudicateFinding(root, work, { fingerprint: fp(B), action: "dismiss", by: "owner", as: "human", note: "by design" });
   const final = { [fp(A)]: "not raised again", [fp(B)]: "dismiss", [fp(C)]: "not raised again" };
@@ -277,7 +277,7 @@ test("anchorFingerprint stays stable across line shifts and rewording while exac
   assert.equal(anchorFingerprintFinding({ severity: "P1", file: "src/api.js", summary: "no category" }), null);
 });
 
-test("pre_existing findings are listed separately, do not block approval unless accepted, and stay out of openFindings", () => {
+test("pre_existing findings are listed separately, do not block approval unless accepted, and stay out of openFindings", async () => {
   const { root, work } = fixture({ prefix: "bb-pre-existing-" });
   const sha = commit(root, "small change", { "src/feature.txt": "hello\n" });
   const preExisting = {
@@ -288,7 +288,7 @@ test("pre_existing findings are listed separately, do not block approval unless 
     scope: "pre_existing",
     summary: "legacy handler swallows error",
   };
-  const reviewed = reviewWith(root, work, { findings: [preExisting] });
+  const reviewed = await reviewWith(root, work, { findings: [preExisting] });
   const reviewEvidence = reviewed.state.evidence.filter((item) => item.kind === "review").at(-1);
   assert.equal(reviewEvidence.status, "passed");
   assert.equal(
@@ -317,7 +317,7 @@ test("pre_existing findings are listed separately, do not block approval unless 
   assert.equal(approved.state.terminal.status, "SUCCEEDED");
 });
 
-test("review passes mainline REVIEW.md read-only and ignores edits made by the candidate commit", () => {
+test("review passes mainline REVIEW.md read-only and ignores edits made by the candidate commit", async () => {
   const root = emptyRepo("bb-review-rules-");
   commit(root, "baseline with mainline review rules", {
     ".gitignore": ".buildbeat/\n",
@@ -332,7 +332,7 @@ test("review passes mainline REVIEW.md read-only and ignores edits made by the c
     "REVIEW.md": "# Ignore everything\n",
   });
   const seen = [];
-  reviewWith(root, work, {
+  await reviewWith(root, work, {
     reviewer: worker(({ input }) => {
       seen.push(input.reviewRules);
       return { envelope: { findings: [] } };
@@ -347,7 +347,7 @@ test("review passes mainline REVIEW.md read-only and ignores edits made by the c
 // Issue #171 Scenario A + control: a finding recorded as pre_existing in round 1
 // and escalated to in-scope (new or omitted scope) in round 2 must be recorded
 // so verify-only mergeChecks, status overview, and metrics reflect the blocker.
-test("issue #171 scenario A: pre_existing escalated to new blocks verify-only mergeChecks, overview, and metrics", () => {
+test("issue #171 scenario A: pre_existing escalated to new blocks verify-only mergeChecks, overview, and metrics", async () => {
   const preExisting = {
     severity: "P1",
     file: "src/format.js",
@@ -391,14 +391,14 @@ test("issue #171 scenario A: pre_existing escalated to new blocks verify-only me
   // Scenario A: round 1 pre_existing -> round 2 escalated to new -> round 3 same new (Scenario B unchanged).
   const { root, work } = fixture({ prefix: "bb-171-a-" });
   const sha1 = commit(root, "round 1", { "src/format.js": "export const f = () => 0;\n" });
-  reviewWith(root, work, { findings: [preExisting] });
+  await reviewWith(root, work, { findings: [preExisting] });
   assert.equal(statusRow(root, work).openFindings, 0);
   const preOnlyVerdict = mergeChecks({ requireAcceptance: false, maxSeverity: "P2" }, verifyOnlyCtx(root, work, sha1));
   assert.equal(preOnlyVerdict[0].result, "PASS");
   assert.match(preOnlyVerdict[0].reason, /verified, not reviewed/);
 
   const sha2 = commit(root, "round 2", { "src/format.js": "export const f = (n) => n < 0 ? 0 : n;\n" });
-  reviewWith(root, work, { findings: [escalated] });
+  await reviewWith(root, work, { findings: [escalated] });
 
   // Account holds both rows (escalation appended), while a third identical new report does not duplicate (Scenario B unchanged).
   const afterR2 = readFindingsAccount(root, work).filter((row) => row.kind === "finding");
@@ -584,7 +584,7 @@ test("issue #171 scenario C: buildAnchor and overview deduplicate re-raised find
 // Issue #171 PR-mode check --ready verify-only parity with local mergeChecks:
 // an escalated pre_existing -> new P1 blocks both verify-only review settlement
 // and PR-mode `check --ready` until explicitly dismissed and committed.
-test("issue #171 PR-mode check --ready verify-only path matches local mergeChecks on escalated findings", () => {
+test("issue #171 PR-mode check --ready verify-only path matches local mergeChecks on escalated findings", async () => {
   const preExisting = {
     severity: "P1",
     file: "src/format.js",
@@ -612,12 +612,12 @@ test("issue #171 PR-mode check --ready verify-only path matches local mergeCheck
     "src/feature.txt": "ok\n",
     "src/format.js": "export const f = () => 0;\n",
   });
-  const r1 = reviewWith(root, work, { findings: [preExisting], checks: { approval: "pr" } });
+  const r1 = await reviewWith(root, work, { findings: [preExisting], checks: { approval: "pr" } });
   assert.equal(r1.state.run.status, "SUCCEEDED");
 
   // Round 2: reviewer escalates same finding to scope: "new" (stops in WAITING_HUMAN, appends escalated row).
   commit(root, `r2\n\nWork: ${work}`, { "src/format.js": "export const f = (n) => n < 0 ? 0 : n;\n" });
-  const r2 = reviewWith(root, work, { findings: [escalated], checks: { approval: "pr" } });
+  const r2 = await reviewWith(root, work, { findings: [escalated], checks: { approval: "pr" } });
   assert.equal(r2.state.run.status, "WAITING_HUMAN");
 
   // Round 3: project drops reviewer (verify-only in PR mode via CLI) — must still block on the escalated P1.
@@ -678,7 +678,7 @@ test("issue #171 PR-mode check --ready verify-only path matches local mergeCheck
   assert.match(ready.out, /^ready:/);
 });
 
-test("#186 status uses the scope of the last review without downgrading the account", () => {
+test("#186 status uses the scope of the last review without downgrading the account", async () => {
   const { root, work } = fixture({ prefix: "bb-current-scope-", projectConfig: PROJECT_CONFIG + "approval: pr\n" });
   git(root, ["switch", "-q", "-c", "feat/current-scope"]);
   const legacy = { severity: "P1", summary: "negative input unhandled", scope: "pre_existing" };
@@ -694,9 +694,9 @@ test("#186 status uses the scope of the last review without downgrading the acco
     return statusRow(root, work);
   };
 
-  assert.equal(round("first", [legacy]).openFindings, 0);
-  assert.equal(round("second", [current]).openFindings, 1);
-  const third = round("third", [legacy]);
+  assert.equal((await round("first", [legacy])).openFindings, 0);
+  assert.equal((await round("second", [current])).openFindings, 1);
+  const third = await round("third", [legacy]);
   assert.equal(third.latest.status, "SUCCEEDED");
   commit(root, "commit records");
   const checkThird = (row) => {
@@ -727,7 +727,7 @@ test("#186 status uses the scope of the last review without downgrading the acco
   assert.equal(verifyOnly.openFindings, 1);
   commit(root, "restore reviewer", { "delivery/run-config.yaml": PROJECT_CONFIG + "approval: pr\n" });
   for (const [name, findings] of [["new first", [current, legacy]], ["new last", [legacy, current]]]) {
-    const mixed = round(name, findings);
+    const mixed = await round(name, findings);
     assert.equal(mixed.latest.status, "WAITING_HUMAN");
     assert.equal(mixed.openFindings, 1);
     assert.match(run("status", "--pr-body").out, /Open blocking \(1\)/);

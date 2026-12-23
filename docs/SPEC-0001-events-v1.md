@@ -65,7 +65,7 @@
 | `RUN_STARTED` | kernel | —— | 进入 RUNNING |
 | `WORKSPACE_BOUND` | kernel | `workspaceId, repo, branch, worktreePath, base` | 一个 Run 可多次（多仓绑定，卡点 2/4） |
 | `STEP_STARTED` | kernel | `step, attempt, worker, adapter, workspaceId` | Step 开跑 |
-| `STEP_FINISHED` | kernel | `step, attempt, status ∈ {succeeded,failed,blocked,invalid-output,timeout,crashed}, exitCode?`；additive（迭代 09）：`infra?: true`（worker 基础设施故障：timeout / crashed / invalid-output / exit 75；状态 `steps[step].infraAttempts` 累加，不扣预算） | Adapter 异常退出也必须落此事件（不变量 15） |
+| `STEP_FINISHED` | kernel | `step, attempt, status ∈ {succeeded,failed,blocked,invalid-output,timeout,crashed}, exitCode?`；additive（迭代 09）：`infra?: true`（worker 基础设施故障：timeout / crashed / invalid-output / exit 75；状态 `steps[step].infraAttempts` 累加，不扣预算）；additive：`status` 增加 `stopped`（同时跑的另一步已经定了这一轮的结果，运行器把这一步停掉；不是结论，也不算工具故障，状态 `steps[step].status` 为 `CANCELLED`） | Adapter 异常退出也必须落此事件（不变量 15） |
 | `CANDIDATE_PINNED` | kernel / human / agent | `workspaceId, base, candidate`；additive（迭代 09）：`adopted?: true`（人或驾驶会话手修后经 `run --adopt` 供出的候选，actor 为做出采纳的 human 或 agent） | candidate 由 Git 回读后固定 |
 | `EVIDENCE_RECORDED` | kernel/provider | `evidenceRef, kind, subject, digest, status, grade`；additive（迭代 08）：`cacheKey?`（树+命令+信封的复用键）、`reused? {run, evidenceRef, digest}`（本记录引用了哪次已通过的证据而未重跑） | 指向满足 Evidence Contract 的记录 |
 | `POLICY_EVALUATED` | kernel | `policy, phase ∈ {pre,post,transition,action}, result ∈ GateResult, enforcement, reason` | 每次 Policy 裁决可解释 |

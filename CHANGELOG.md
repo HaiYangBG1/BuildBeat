@@ -2,6 +2,13 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- A review with `--work` runs verify and the reviewer at the same time, each in a checkout of its own, as the self review does. A blocking finding, or a reviewer that broke, stops verify; a machine that cannot verify (exit 75, a timeout) stops the review; a commit that fails verify still gets its review, so both sets of problems arrive in one round. In 884 rounds of the pilot projects the verifier ran to its end although 527 of them had found something to fix. With `requireScreenshot` the reviewer still waits for the screenshots.
+- The same commit sent again keeps a review that was finished, when its verify had been stopped, had failed or found the machine not ready, and nothing the review found still blocks: only verify runs. The new run record carries the review and names the run it was made in (`reused`). After dismissing every blocking finding this is the last step, and `decide --action dismiss` and the refused approval say so.
+- A failed verify prints the lines of its log that name what failed and the end of the log, instead of only `verify failed (exit 1)`. When the same code got the opposite result in an earlier round, `review` says that verify is not steady, and `status --metrics` counts those failures: 64 of 135 in the pilot projects.
+- Upgrading: the reviewer no longer sees what verify leaves in the checkout (installed packages, build output). Ledger events of the kind `STEP_FINISHED` may carry the status `stopped`; earlier versions read it as a failed step.
+
 ## v6.8.1 — 2026-12-23（正式送审有了默认时限，到点连卡住的进程一起停）
 
 > **Published.** `@haiyangbg/buildbeat@6.8.1` was published on 2026-12-23 from `main` (release PR #197, merge commit `ccc75b4`, annotated tag `v6.8.1`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.8.1` (run 51296404944; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.8.1, integrity `sha512-spOMcbfWAffn77KABx2nffqnlPEbNN0aXRWa6JRO9lCKJPOL5WbENWlZ+l0JEVgw//lOWmYxA6kshlMyZRWPAA==`, shasum `6fb589052ee1be3266fc9421b786e4c5041415eb`, 124 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.8.1` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified. Four times in a row GitHub had no macOS runner for the release PR's required check `CLI (macos-latest, Node 24)`, so on the owner's word it was taken out of the branch protection for the ten seconds of the merge and put back; the check passed on `main` for the released commit afterwards. The Claude Code plugin is 0.15.1.

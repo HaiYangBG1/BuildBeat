@@ -40,6 +40,9 @@ export const STEP_FINISH_STATUSES = [
   "invalid-output",
   "timeout",
   "crashed",
+  // Ended by the runner before it was done: the other step running next to
+  // it had settled the round. No verdict, and no fault of the tooling.
+  "stopped",
 ];
 
 export const BUDGET_KINDS = ["attempts", "tokens", "cost", "time"];

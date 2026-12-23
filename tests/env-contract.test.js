@@ -32,10 +32,10 @@ test("checkRequires verifies presence and minimum versions, reporting all proble
   assert.match(result.problems[2], /version undetectable.*fail closed/);
 });
 
-test("a review refuses to start when the environment contract is not satisfied", () => {
+test("a review refuses to start when the environment contract is not satisfied", async () => {
   const { root, work } = fixture({ prefix: "bb-env-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  assert.throws(
+  await assert.rejects(
     () => reviewWith(root, work, { requires: [{ command: "definitely-not-a-command-xyz" }] }),
     /environment contract not satisfied/,
   );

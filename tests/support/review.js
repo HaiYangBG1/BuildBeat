@@ -52,8 +52,13 @@ export const PROJECT_CONFIG = yaml([
   "      - tools/reviewer.sh",
 ]);
 
+// Verify and review run at the same time, and a finding stops verify. This
+// reviewer answers once verify is over, so that a test which is not about that
+// always sees both; parallel-review.test.js is about it.
 const REVIEWER = [
   "#!/bin/sh",
+  'log="$(dirname "$BUILDBEAT_OUTPUT")/../logs/verify-1.log"',
+  'for _ in $(seq 200); do [ -f "$log" ] && break; sleep 0.05; done',
   'if [ -f findings.json ]; then cat findings.json > "$BUILDBEAT_OUTPUT"; else printf \'{"findings":[]}\' > "$BUILDBEAT_OUTPUT"; fi',
   "",
 ].join("\n");
@@ -188,9 +193,9 @@ export function reviewWith(root, work, {
 
 // Commits the files as a change of the work, reviews the commit with workers
 // that pass, and approves it. Returns { sha, runId }.
-export function approved(root, work, files = { "src/feature.txt": "hello\n" }, { message = `change for ${work}\n\nWork: ${work}`, by = "owner", as = "human", ...options } = {}) {
+export async function approved(root, work, files = { "src/feature.txt": "hello\n" }, { message = `change for ${work}\n\nWork: ${work}`, by = "owner", as = "human", ...options } = {}) {
   const sha = commit(root, message, files);
-  const result = reviewWith(root, work, options);
+  const result = await reviewWith(root, work, options);
   assert.equal(result.state.run.status, "WAITING_HUMAN", JSON.stringify(result.state.terminal));
   approveReview(root, work, { candidate: sha, by, as });
   return { sha, runId: result.runId };

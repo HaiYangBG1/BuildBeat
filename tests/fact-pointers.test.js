@@ -198,12 +198,12 @@ test("check compares the facts with the base the work's run config names", () =>
   assert.doesNotMatch(check(root), /^warning: facts/m);
 });
 
-test("after a review the facts are compared with its base; a closed work has no facts block", () => {
+test("after a review the facts are compared with its base; a closed work has no facts block", async () => {
   const { root, pin, later } = fixture();
   cli(root, "accept", "--repo", ".", "--work", "W", "--by", "owner");
   write(root, "src/feature.js", "feature\n");
   commit(root, "the change of W");
-  assert.equal(reviewWith(root, "W", { base: later }).state.pendingHuman.kind, "final-decision");
+  assert.equal((await reviewWith(root, "W", { base: later })).state.pendingHuman.kind, "final-decision");
   assert.equal(runBase(root, "W", "RUN-W-01"), later);
   write(root, "docs/a.md", "# A changed after the review\n");
   commit(root, "docs after the review");

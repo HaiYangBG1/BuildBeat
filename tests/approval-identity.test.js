@@ -61,10 +61,10 @@ function repo({ name = "Test" } = {}) {
 }
 
 // A commit of WORK-I, reviewed and waiting for the merge decision (RUN-I-01).
-function finalDecision() {
+async function finalDecision() {
   const { root } = fixture({ prefix: "bb-identity-", work: "WORK-I" });
   const candidate = commit(root, "change", { "src/feature.txt": "built\n" });
-  reviewWith(root, "WORK-I");
+  await reviewWith(root, "WORK-I");
   const ledger = () => EventLedger.open(join(root, ".buildbeat/runtime/runs/RUN-I-01/events.jsonl"));
   assert.equal(ledger().state.pendingHuman.kind, "final-decision");
   assert.equal(ledger().state.pendingHuman.subject.candidate, candidate);
@@ -111,8 +111,8 @@ test("inside an AI session a decision is the session's unless it says it relays 
   assert.equal(detectAgentSession({ CLAUDECODE: "0" }), null);
 });
 
-test("an AI session approving the merge is recorded, replayable and called out in status", () => {
-  const f = finalDecision();
+test("an AI session approving the merge is recorded, replayable and called out in status", async () => {
+  const f = await finalDecision();
   const out = cli(f.root, SESSION, "decide", "--repo", f.root, "--work", "WORK-I", "--action", "approve",
     "--candidate", f.candidate);
   assert.match(out, /by claude-code \(AI session\)/);
@@ -142,8 +142,8 @@ test("an AI session approving the merge is recorded, replayable and called out i
   assert.equal(json.works[0].selfMergeApproval.decisionRef, "D-RUN-I-01-1");
 });
 
-test("a person's merge decision relayed from an AI session says so, without the AI-approval note", () => {
-  const f = finalDecision();
+test("a person's merge decision relayed from an AI session says so, without the AI-approval note", async () => {
+  const f = await finalDecision();
   cli(f.root, SESSION, "decide", "--repo", f.root, "--work", "WORK-I", "--action", "approve",
     "--candidate", f.candidate, "--as", "human", "--by", "owner");
   assert.deepEqual(decisionsOf(f.root).at(-1).actor, { kind: "human", id: "owner", source: "flag", via: "agent-session" });
@@ -152,7 +152,7 @@ test("a person's merge decision relayed from an AI session says so, without the 
   assert.doesNotMatch(status, /merge approved by an AI session/);
 });
 
-test("every decision entry point records the decider", () => {
+test("every decision entry point records the decider", async () => {
   const root = repo();
   mkdirSync(join(root, "delivery", "work", "WORK-I"), { recursive: true });
   writeFileSync(join(root, "delivery", "work", "WORK-I", "work.md"), "# Work\n");
@@ -160,14 +160,14 @@ test("every decision entry point records the decider", () => {
   assert.deepEqual(accepted.actor, { kind: "human", id: "Test", source: "git" });
   assert.deepEqual(decisionsOf(root).at(-1).actor, accepted.actor);
 
-  const approve = finalDecision();
+  const approve = await finalDecision();
   const approved = approveReview(approve.root, "WORK-I", { candidate: approve.candidate, by: "bot", as: "agent" });
   assert.deepEqual(approved.actor, { kind: "agent", id: "bot", source: "flag" });
   assert.deepEqual(decisionsOf(approve.root).at(-1).actor, approved.actor);
   const recorded = approve.ledger().events.findLast((item) => item.type === "DECISION_RECORDED");
   assert.equal(recorded.actor.kind, "agent");
 
-  const reject = finalDecision();
+  const reject = await finalDecision();
   const rejected = rejectReview(reject.root, "WORK-I", { by: "owner", reason: "not needed" });
   assert.equal(rejected.actor.id, "owner");
   assert.equal(decisionsOf(reject.root).at(-1).decision, "rejected");
@@ -225,15 +225,15 @@ test("Codex desktop without a sandbox marker is still an AI session", () => {
     { kind: "human", id: "owner", source: "flag", via: "agent-session" });
 });
 
-test("Codex desktop decisions persist AI identity and human relay provenance", () => {
-  const f = finalDecision();
+test("Codex desktop decisions persist AI identity and human relay provenance", async () => {
+  const f = await finalDecision();
   const env = { CODEX_THREAD_ID: "fixture-thread" };
   cli(f.root, env, "decide", "--repo", f.root, "--work", "WORK-I", "--action", "approve",
     "--candidate", f.candidate);
   assert.deepEqual(decisionsOf(f.root).at(-1).actor, { kind: "agent", id: "codex", source: "env" });
   assert.match(cli(f.root, NO_SESSION, "status", "--repo", f.root, "--run", "RUN-I-01"), /merge approved by an AI session \(codex,/);
 
-  const relay = finalDecision();
+  const relay = await finalDecision();
   cli(relay.root, env, "decide", "--repo", relay.root, "--work", "WORK-I", "--action", "approve",
     "--candidate", relay.candidate, "--as", "human", "--by", "owner");
   assert.deepEqual(decisionsOf(relay.root).at(-1).actor,

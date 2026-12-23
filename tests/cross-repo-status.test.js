@@ -104,7 +104,7 @@ const worksOf = (result) => result.repos.flatMap((group) => group.works);
 // A main repository with two code repositories inside it. In the first a
 // reviewed commit of SHARED waits for the person; the second holds settled
 // works and one that still has a release to read back.
-function fixture() {
+async function fixture() {
   const base = realpathSync(tempDir("bb-cross-repo-"));
   const main = repo(join(base, "main"));
   const a = repo(join(main, "code a's"));
@@ -112,7 +112,7 @@ function fixture() {
   work(main, "DRAFT");
   addWork(a, "SHARED");
   const candidate = commit(a, "change for SHARED\n\nWork: SHARED", { ".gitignore": ".buildbeat/\n", "src/feature.txt": "hello\n" });
-  assert.equal(reviewWith(a, "SHARED").state.pendingHuman.kind, "final-decision");
+  assert.equal((await reviewWith(a, "SHARED")).state.pendingHuman.kind, "final-decision");
   work(a, "NOTED");
   writeFileSync(join(a, "delivery/work/NOTED/review-findings.jsonl"), JSON.stringify({ kind: "finding", severity: "P1", fingerprint: "noted-only", summary: "a finding nobody ruled on" }) + "\n");
   work(b, "ONLY-CODE");
@@ -127,8 +127,8 @@ function fixture() {
   return { base, main, a, b, candidate };
 }
 
-test("all-repos reads each repository's own works, keeps drafts and counts settled works; commands resolve from the caller", () => {
-  const { base, main, a, b, candidate } = fixture();
+test("all-repos reads each repository's own works, keeps drafts and counts settled works; commands resolve from the caller", async () => {
+  const { base, main, a, b, candidate } = await fixture();
   const before = snapshot(base);
   const result = JSON.parse(cli(main, "--all-repos", "--json"));
   assert.deepEqual(Object.keys(result), ["repos", "pending", "warnings"]);
@@ -211,8 +211,8 @@ for (const repoArgument of ["absolute", "relative"]) {
   });
 }
 
-test("discovery is one level deep, follows a link to the same checkout once, skips plain directories and shows a work known only from a run ledger", () => {
-  const { base, main, a, b } = fixture();
+test("discovery is one level deep, follows a link to the same checkout once, skips plain directories and shows a work known only from a run ledger", async () => {
+  const { base, main, a, b } = await fixture();
   symlinkSync(a, join(main, "alias"));
   // A directory that keeps works but is no checkout of its own.
   work(join(main, "plain"), "NOT-A-REPO");
@@ -235,8 +235,8 @@ test("discovery is one level deep, follows a link to the same checkout once, ski
 });
 
 for (const action of ["approve", "reject"]) {
-  test(`the ${action} command status prints records a real decision in the repository that holds the work`, () => {
-    const { main, a, candidate } = fixture();
+  test(`the ${action} command status prints records a real decision in the repository that holds the work`, async () => {
+    const { main, a, candidate } = await fixture();
     const beforeMain = snapshot(join(main, "delivery"));
     const text = cli(main, "--all-repos");
     const command = text.split("\n").find((line) => line.includes(`--action ${action}`)).trim().replace(/^next: /, "");
@@ -255,8 +255,8 @@ for (const action of ["approve", "reject"]) {
   });
 }
 
-test("status asks Git once per repository for its checkout, its branch and the commits on it", () => {
-  const { main, b } = fixture();
+test("status asks Git once per repository for its checkout, its branch and the commits on it", async () => {
+  const { main, b } = await fixture();
   for (let i = 0; i < 5; i++) {
     work(main, `LOCAL-${i}`);
     archived(main, `LOCAL-${i}`);
@@ -291,7 +291,7 @@ test("status asks Git once per repository for its checkout, its branch and the c
   }
 });
 
-test("the JSON of one repository's status keeps its shape", () => {
+test("the JSON of one repository's status keeps its shape", async () => {
   const root = repo(realpathSync(tempDir("bb-status-compat-")));
   work(root, "LOCAL");
   const draft = { exists: true, accepted: false, stale: false };
@@ -316,7 +316,7 @@ test("the JSON of one repository's status keeps its shape", () => {
   assert.equal(cli(root, "--work", "LOCAL", "--json"), JSON.stringify(expected, null, 2) + "\n");
 
   const candidate = commit(root, "change for LOCAL\n\nWork: LOCAL", { "src/feature.txt": "hello\n" });
-  const reviewed = reviewWith(root, "LOCAL");
+  const reviewed = await reviewWith(root, "LOCAL");
   const events = EventLedger.open(reviewed.ledgerPath).events;
   const subject = reviewed.state.pendingHuman.subject;
   assert.equal(subject.candidate, candidate);

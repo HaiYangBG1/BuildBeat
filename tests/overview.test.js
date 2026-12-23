@@ -18,7 +18,7 @@ function closeRow(root, work, row) {
   appendFileSync(join(root, "delivery", "work", work, "decisions.jsonl"), `${JSON.stringify({ transition: "close-work", by: "owner", ...row })}\n`);
 }
 
-test("status derives each work's stage and next move from its records, its runs and the branch", () => {
+test("status derives each work's stage and next move from its records, its runs and the branch", async () => {
   // No project run config here: the reviews below go through the runtime.
   const root = emptyRepo("bb-overview-");
   commit(root, "baseline", { ".gitignore": ".buildbeat/\n", "README.md": "fixture\n" });
@@ -47,12 +47,12 @@ test("status derives each work's stage and next move from its records, its runs 
   commit(root, "records");
 
   // WORK-G: approved, and its commit is on main.
-  const merged = approved(root, "WORK-G", { "src/g.txt": "g\n" });
+  const merged = await approved(root, "WORK-G", { "src/g.txt": "g\n" });
   // WORK-E: reviewed, waiting for the person.
   const waiting = commit(root, "change for WORK-E\n\nWork: WORK-E", { "src/e.txt": "e\n" });
-  assert.equal(reviewWith(root, "WORK-E").state.pendingHuman.kind, "final-decision");
+  assert.equal((await reviewWith(root, "WORK-E")).state.pendingHuman.kind, "final-decision");
   // WORK-F: approved, but its commit is only on a side branch.
-  const side = approved(root, "WORK-F", { "src/f.txt": "f\n" });
+  const side = await approved(root, "WORK-F", { "src/f.txt": "f\n" });
   git(root, ["update-ref", "refs/heads/side", side.sha]);
   git(root, ["reset", "-q", "--soft", "HEAD~1"]);
 

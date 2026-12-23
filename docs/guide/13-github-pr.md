@@ -19,7 +19,7 @@ approval: pr
 开启后变化如下：
 
 - **没有阻断问题时直接落盘审查记录**：`buildbeat review --repo . --work <ID>` 验证和审查全部通过且无未裁决阻断项时，直接压实 `delivery/work/<ID>/runs/<RUN>/run-record.json`（其中 `approvals: []`，不会伪造本地人工批准），不再要求在本地重复敲一遍 `decide --action approve`。
-- **有阻断问题时照常停下来**：发现未裁决的 P0/P1（或超过 `maxReviewSeverity`）时，仍停在 `WAITING_HUMAN`。在新提交修好并重跑这条命令，或者由人执行 `decide --action dismiss` 裁决完最后一条阻断项后，该轮会自动收口并生成 `run-record.json`。
+- **有阻断问题时照常停下来**：发现未裁决的 P0/P1（或超过 `maxReviewSeverity`）时，仍停在 `WAITING_HUMAN`。在新提交修好并重跑这条命令，或者由人执行 `decide --action dismiss` 裁决完最后一条阻断项：验证已经过了的，该轮自动收口并生成 `run-record.json`；验证被停掉的，对同一个提交再跑一次 `review`，只补验证，过了就收口。
 - **默认不写 `result.md`、也不执行关窗**：在 PR 协作项目里，需求结论与进度由 Issue 和 PR 承载，`check --ready` 不要求 `result.md` 或 `decide --action close`。若某项工作显式声明了 `release:`，须按惯例在上线且最近一次回读通过后再关窗；未声明 `release:` 但项目仍要求关窗时，可在 PR 分支内写 `result.md` 并关窗（`check --ready` 仍允许审查提交之后仅改动 `delivery/work/<ID>/`）。
 
 ## 2. 配合 Issue 时精简 `work.md`

@@ -33,13 +33,24 @@ export function nextReply({ repoLabel, state }) {
   const reject = `buildbeat decide --repo ${repoLabel} --work ${work} --action reject --reason <why> --by <you>`;
   const prMode = state.run.deliveryChecks?.approval === "pr";
   const lastReview = [...(state.evidence ?? [])].reverse().find((item) => item.kind === "review");
+  const rule = `buildbeat decide --repo ${repoLabel} --work ${work} --fingerprint <fp> --action accept|dismiss --by <you>`;
+  // Verify was stopped, so dismissing the findings does not settle the commit
+  // yet, and an approval would be refused.
+  if (state.steps?.verify?.detail === "stopped") {
+    return [
+      `buildbeat review --repo ${repoLabel} --work ${work}   # after committing a fix`,
+      rule,
+      `buildbeat review --repo ${repoLabel} --work ${work} --commit ${pending.subject.candidate}   # once every blocking finding is dismissed: only verify runs`,
+      reject,
+    ];
+  }
   // In pull-request approval mode a run only stops here while a blocking check
   // fails (typically open findings); dismissing every blocking finding settles
   // the run for the PR without a local merge approval.
   if (prMode) {
     return [
       `buildbeat review --repo ${repoLabel} --work ${work}   # after committing a fix: reviews the new commit and supersedes this one`,
-      `buildbeat decide --repo ${repoLabel} --work ${work} --fingerprint <fp> --action accept|dismiss --by <you>   # dismissing every blocking finding settles this run for the pull request`,
+      `${rule}   # dismissing every blocking finding settles this run for the pull request`,
       reject,
     ];
   }
@@ -48,7 +59,7 @@ export function nextReply({ repoLabel, state }) {
   if (lastReview?.status === "failed") {
     return [
       `buildbeat review --repo ${repoLabel} --work ${work}   # after committing a fix: reviews the new commit and supersedes this one`,
-      `buildbeat decide --repo ${repoLabel} --work ${work} --fingerprint <fp> --action accept|dismiss --by <you>`,
+      rule,
       `${approve}   # refused while a blocking finding stands`,
       reject,
     ];

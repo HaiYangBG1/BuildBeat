@@ -10,7 +10,7 @@ import { computeOverview, renderOverview } from "../src/runtime/overview.js";
 import { computeWorkCost, renderWorkCost } from "../src/runtime/work-cost.js";
 import { addWork, commit, emptyRepo, record, reviewWith } from "./support/review.js";
 
-test("work cost adds up review rounds and findings across superseded runs", () => {
+test("work cost adds up review rounds and findings across superseded runs", async () => {
   // A pilot work once went through 21 runs and 9 review rounds while a
   // per-run cap of two never fired, because every round was a new run.
   const root = emptyRepo("bb-cost-");
@@ -18,11 +18,11 @@ test("work cost adds up review rounds and findings across superseded runs", () =
   const work = "WORK-COST";
   addWork(root, work);
   commit(root, `first try\n\nWork: ${work}`, { "src/feature.txt": "helo\n" });
-  const first = reviewWith(root, work, { findings: [{ severity: "P1", summary: "one" }] });
+  const first = await reviewWith(root, work, { findings: [{ severity: "P1", summary: "one" }] });
   assert.equal(first.state.pendingHuman.kind, "final-decision");
   // The review of a fixed commit supersedes the one still waiting.
   commit(root, `fix\n\nWork: ${work}`, { "src/feature.txt": "hello\n" });
-  const second = reviewWith(root, work);
+  const second = await reviewWith(root, work);
   assert.deepEqual(second.superseded, [first.runId]);
 
   assert.deepEqual(computeWorkCost(root, work), { runs: 2, reviewRounds: 2, findings: 1, blockingStreak: 0 });

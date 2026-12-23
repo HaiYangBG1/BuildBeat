@@ -110,7 +110,7 @@ test("while a review runs, a review of another work or of the same work is refus
   assert.equal(statusRow(root, "WORK-B").latest.status, "WAITING_HUMAN");
 });
 
-test("reviews of two works keep their own runs, findings and decisions", () => {
+test("reviews of two works keep their own runs, findings and decisions", async () => {
   const { root } = fixture({ prefix: "bb-parallel-" });
   addWork(root, "WORK-B");
   const sha = commit(root, "a change both works are reviewed on", { "src/feature.txt": "hello\n" });
@@ -120,8 +120,8 @@ test("reviews of two works keep their own runs, findings and decisions", () => {
     return { envelope: { findings: [{ severity: "P3", summary }] } };
   });
 
-  const a = reviewWith(root, "WORK-A", { reviewer: spy("a note for A") });
-  const b = reviewWith(root, "WORK-B", { reviewer: spy("a note for B") });
+  const a = await reviewWith(root, "WORK-A", { reviewer: spy("a note for A") });
+  const b = await reviewWith(root, "WORK-B", { reviewer: spy("a note for B") });
   assert.equal(a.runId, "RUN-A-01");
   assert.equal(b.runId, "RUN-B-01");
   // The waiting review of another work is not superseded.

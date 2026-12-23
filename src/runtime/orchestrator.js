@@ -1,8 +1,9 @@
-// Reviews one existing commit of a work: the commit is checked out by itself,
-// the project's verifier runs on it and, when that passes, a read-only
-// reviewer. Every fact goes into the run's event ledger. Nothing is written,
-// retried or repaired here: the session that wrote the commit fixes it and
-// sends the next one, which is a new run.
+// Reviews one existing commit of a work: the project's verifier and a
+// read-only reviewer look at it at the same time, each in a checkout of its
+// own. Something to fix in the review stops the verifier, which would only
+// judge code that is about to change. Every fact goes into the run's event
+// ledger. Nothing is written, retried or repaired here: the session that wrote
+// the commit fixes it and sends the next one, which is a new run.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -19,11 +20,13 @@ import { join } from "node:path";
 import { reviewFlow, VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { collectCommandEvidence } from "../evidence/collector.js";
 import { checkScreenshotFile, screenshotFormat } from "../evidence/image.js";
-import { currentScreenshots, mergeChecks } from "../policy/policy.js";
+import { currentScreenshots, mergeChecks, reviewStands } from "../policy/policy.js";
 import { EventLedger, canonicalJson } from "../storage/event-ledger.js";
 import {
   acquireLock,
+  createReviewCheckout,
   createWorkspace,
+  discardReviewCheckout,
   discardWorkspace,
   listChangedPaths,
   readback,
@@ -45,6 +48,7 @@ import {
   recordReviewFindings,
 } from "./findings.js";
 import { resolveRepoRef, toRepoRef } from "./repo-ref.js";
+import { reviewerReports } from "./work-cost.js";
 import { mainlineOf } from "./work-start.js";
 
 const KERNEL = { kind: "kernel", id: "orchestrator" };
@@ -67,7 +71,7 @@ function sha256(text) {
 // held, and names its owner.
 const ACTIVE_LOCK = "active-run";
 
-function withRunLock(repoRoot, runId, fn) {
+async function withRunLock(repoRoot, runId, fn) {
   try {
     acquireLock(repoRoot, ACTIVE_LOCK, { repository: true });
   } catch (error) {
@@ -79,7 +83,7 @@ function withRunLock(repoRoot, runId, fn) {
   try {
     acquireLock(repoRoot, runId);
     try {
-      return fn();
+      return await fn();
     } finally {
       releaseLock(repoRoot, runId);
     }
@@ -247,6 +251,7 @@ function lastReviewedCandidate(repoRoot, workId, worktreePath, head) {
 function beginStep(context, stepDef) {
   const { ledger, workspace, now } = context;
   const step = stepDef.id;
+  const checkout = context.checkouts[step];
   ledger.append({
     type: "STEP_STARTED",
     actor: KERNEL,
@@ -259,7 +264,7 @@ function beginStep(context, stepDef) {
       workspaceId: workspace.workspaceId,
     },
   });
-  const before = stepDef.readonly ? readback(workspace.worktreePath) : null;
+  const before = stepDef.readonly ? readback(checkout) : null;
   const outputsDir = join(
     context.runtimeDir,
     "runs",
@@ -310,7 +315,7 @@ function beginStep(context, stepDef) {
     const lastReviewed = lastReviewedCandidate(
       context.repoRoot,
       ledger.state.run.work,
-      workspace.worktreePath,
+      checkout,
       before.head,
     );
     if (lastReviewed) {
@@ -365,9 +370,11 @@ function screenshotFiles(dir) {
 }
 
 // Runs the worker and records the command evidence for the commit Git reads
-// back, plus the screenshots a UI work's verify left.
-function executeStep(context, stepDef, { outputPath, input, prompt }) {
-  const { ledger, workspace, now } = context;
+// back, plus the screenshots a UI work's verify left. A step that was stopped
+// leaves its log and no evidence: it says nothing about the commit.
+async function executeStep(context, stepDef, { outputPath, input, prompt }, signal) {
+  const { ledger, now } = context;
+  const checkout = context.checkouts[stepDef.id];
   const step = stepDef.id;
   // UI work (requireScreenshot): verify leaves screenshots of the real
   // render in a fresh directory outside the checkout; each image becomes
@@ -387,10 +394,12 @@ function executeStep(context, stepDef, { outputPath, input, prompt }) {
     rmSync(screenshotDir, { recursive: true, force: true });
     mkdirSync(screenshotDir, { recursive: true });
   }
-  let exec = context.adapters[stepDef.worker].execute({
+  const adapter = context.adapters[stepDef.worker];
+  let exec = await (adapter.start ?? adapter.execute).call(adapter, {
+    signal,
     step,
     worker: stepDef.worker,
-    workspacePath: workspace.worktreePath,
+    workspacePath: checkout,
     input,
     outputPath,
     promptPath: prompt?.path ?? null,
@@ -423,17 +432,20 @@ function executeStep(context, stepDef, { outputPath, input, prompt }) {
           : ""),
     };
   }
-  const tree = readback(workspace.worktreePath);
+  const tree = exec.stopped ? null : readback(checkout);
   const evidence = collectCommandEvidence({
     runtimeDir: context.runtimeDir,
     runId: ledger.state.run.id,
     step,
     attempt: 1,
     execResult: exec,
-    subject: tree.head,
+    subject: tree?.head,
     grade: stepDef.grade,
     redact: context.redact,
   });
+  if (exec.stopped) {
+    return { exec, tree };
+  }
   const source = toRepoRef(context.repoRoot, evidence.location);
   ledger.append({
     type: "EVIDENCE_RECORDED",
@@ -469,13 +481,63 @@ function executeStep(context, stepDef, { outputPath, input, prompt }) {
   return { exec, tree };
 }
 
+// Which findings of a report hold the commit. A fingerprint a person
+// dismissed stays visible in the evidence but no longer blocks: settled
+// verdicts do not reopen without a person. Pre-existing findings are listed
+// separately and do not block unless a person explicitly accepts them for
+// this work.
+function judgeFindings(repoRoot, workId, findings) {
+  const adjudicated = latestAdjudications(readFindingsAccount(repoRoot, workId));
+  const suppressed = [];
+  const preExisting = [];
+  const blocking = findings.filter((finding) => {
+    const fp = fingerprintFinding(finding);
+    const verdict = adjudicated.get(fp);
+    if (verdict?.action === "dismiss") {
+      suppressed.push(fp);
+      return false;
+    }
+    if (isPreExisting(finding) && verdict?.action !== "accept") {
+      preExisting.push(finding);
+      return false;
+    }
+    return finding.severity === "P0" || finding.severity === "P1";
+  });
+  return { blocking, preExisting, suppressed };
+}
+
+function recordReviewEvidence(context, { path, subject, envelope, reused = null }) {
+  const { ledger, repoRoot, now } = context;
+  const { blocking, preExisting, suppressed } = judgeFindings(repoRoot, ledger.state.run.work, envelope.findings);
+  ledger.append({
+    type: "EVIDENCE_RECORDED",
+    actor: KERNEL,
+    ts: now(),
+    data: {
+      evidenceRef: toRepoRef(repoRoot, path),
+      kind: "review",
+      subject,
+      digest: sha256(canonicalJson(envelope)),
+      status: blocking.length > 0 ? "failed" : "passed",
+      grade: "L2",
+      findings: envelope.findings,
+      ...(suppressed.length > 0 ? { suppressedFingerprints: suppressed } : {}),
+      ...(reused ? { reused } : {}),
+    },
+  });
+  return { blocking, preExisting };
+}
+
 // Classifies what the step did and records it. Returns the blocking findings
-// of a step that passed, or null when the run ended here: FAILED when the
-// commit failed verify or broke a rule the runner checks, CANCELLED when the
-// tooling failed, which is no verdict on the commit.
+// of a step that passed; { stopped } for one that was stopped; or { ended },
+// how it ends the run: FAILED when the commit failed verify or broke a rule
+// the runner checks, CANCELLED when the tooling failed, which is no verdict
+// on the commit.
 function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree }) {
   const { ledger, workspace, now } = context;
   const step = stepDef.id;
+  const checkout = context.checkouts[step];
+  const end = (status, reason) => ({ ended: { status, reason } });
   const finish = (status, extra = {}) =>
     ledger.append({
       type: "STEP_FINISHED",
@@ -497,6 +559,11 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
       },
     });
 
+  if (exec.stopped) {
+    finish("stopped");
+    return { stopped: true };
+  }
+
   const limit = exec.limitMs ? ` after ${formatLimit(exec.limitMs)} (workers.${stepDef.worker}.timeoutMs sets the limit)` : "";
   const timeout = exec.timedOut ? `timeout${limit}` : null;
 
@@ -509,7 +576,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     const reason = `read-only step ${step} modified the workspace`;
     blocked("step.readonly", reason);
     finish("blocked");
-    return context.end("CANCELLED", `${reason}${timeout ? `; ${timeout}` : ""}; its report is not a verdict on the commit`);
+    return end("CANCELLED", `${reason}${timeout ? `; ${timeout}` : ""}; its report is not a verdict on the commit`);
   }
 
   let envelopeRaw = exec.envelope;
@@ -587,22 +654,23 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
           ? "exit 75 (worker reports its environment unavailable)"
           : `exit ${exec.exitCode} without a verdict`;
     }
-    return context.end(
+    return end(
       "CANCELLED",
       `worker infrastructure failure at ${step}: ${cause}; not a candidate defect`,
     );
   }
   if (stepStatus !== "succeeded") {
-    return context.end(
+    return end(
       "FAILED",
       `${step} failed (exit ${exec.exitCode})${exec.requirementFailure ? `: ${exec.requirementFailure}` : ""}`,
     );
   }
 
-  let blockingFindings = [];
-  const preExistingFindings = [];
   // Only a reviewer's report is review evidence, never a verifier's.
-  if (stepDef.readonly && envelope?.findings) {
+  if (stepDef.readonly) {
+    if (!envelope.findings) {
+      return { blocking: [], preExisting: [] };
+    }
     recordReviewFindings(context.repoRoot, ledger.state.run.work, {
       run: ledger.state.run.id,
       step,
@@ -610,47 +678,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
       findings: envelope.findings,
       ts: now(),
     });
-    // A fingerprint a person dismissed stays visible in the evidence but no
-    // longer blocks: settled verdicts do not reopen without a person.
-    // Pre-existing findings are listed separately and do not block unless a
-    // person explicitly accepts them for this work.
-    const adjudicated = latestAdjudications(
-      readFindingsAccount(context.repoRoot, ledger.state.run.work),
-    );
-    const suppressed = [];
-    blockingFindings = envelope.findings.filter((finding) => {
-      const fp = fingerprintFinding(finding);
-      const verdict = adjudicated.get(fp);
-      if (verdict?.action === "dismiss") {
-        suppressed.push(fp);
-        return false;
-      }
-      if (isPreExisting(finding) && verdict?.action !== "accept") {
-        preExistingFindings.push(finding);
-        return false;
-      }
-      return finding.severity === "P0" || finding.severity === "P1";
-    });
-    ledger.append({
-      type: "EVIDENCE_RECORDED",
-      actor: KERNEL,
-      ts: now(),
-      data: {
-        evidenceRef: toRepoRef(context.repoRoot, outputPath),
-        kind: "review",
-        subject: tree.head,
-        digest: sha256(canonicalJson(envelope)),
-        status: blockingFindings.length > 0 ? "failed" : "passed",
-        grade: "L2",
-        findings: envelope.findings,
-        ...(suppressed.length > 0
-          ? { suppressedFingerprints: suppressed }
-          : {}),
-      },
-    });
-  }
-  if (stepDef.readonly) {
-    return { blocking: blockingFindings, preExisting: preExistingFindings };
+    return recordReviewEvidence(context, { path: outputPath, subject: tree.head, envelope });
   }
 
   // What the runner checks on the commit itself, once verify passed.
@@ -660,9 +688,9 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   // are always in scope; its work.md is bound by digest.
   if (context.allowedPaths) {
     const records = `delivery/work/${ledger.state.run.work}/`;
-    const landed = context.landed && listChangedPaths(workspace.worktreePath, context.landed);
+    const landed = context.landed && listChangedPaths(checkout, context.landed);
     const violations = listChangedPaths(
-      workspace.worktreePath,
+      checkout,
       context.reference,
     ).filter(
       (path) =>
@@ -677,11 +705,11 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     if (violations.length > 0) {
       const reason = `the commit changes paths outside the allowed scope: ${violations.slice(0, 5).join(", ")}`;
       blocked("workspace.scope", reason);
-      return context.end("FAILED", reason);
+      return end("FAILED", reason);
     }
   }
   if (tree.dirty) {
-    return context.end(
+    return end(
       "FAILED",
       `step ${step} left a dirty checkout; verify must leave the commit as it found it`,
     );
@@ -692,30 +720,147 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   // have the reviewer and the approval look at a commit nobody sent.
   const candidate = ledger.state.workspaces[workspace.workspaceId].candidate;
   if (tree.head !== candidate) {
-    return context.end(
+    return end(
       "FAILED",
       `step ${step} moved the checkout from ${candidate.slice(0, 7)} to ${tree.head.slice(0, 7)}; a review judges the commit it was given`,
     );
   }
-  return { blocking: blockingFindings, preExisting: preExistingFindings };
+  return { blocking: [], preExisting: [] };
 }
 
-// Verify, then review, each once (verify alone when no reviewer is
-// configured). Ends the run, or leaves it waiting for the person's decision
-// on the commit.
-function runSteps(context) {
-  const { ledger, workspace, now, steps } = context;
-  let blocking = [];
-  let preExisting = [];
-  for (const [index, stepDef] of steps.entries()) {
-    const started = beginStep(context, stepDef);
-    const ran = executeStep(context, stepDef, started);
-    const result = recordStepResult(context, stepDef, started, ran);
-    if (result === null) {
-      return;
+async function runStep(context, stepDef, signal) {
+  const started = beginStep(context, stepDef);
+  return recordStepResult(context, stepDef, started, await executeStep(context, stepDef, started, signal));
+}
+
+// Verify and review at the same time. Either can settle the round: something
+// to fix in the review, or a reviewer that broke, stops verify; a machine that
+// cannot verify stops the review. A commit that fails verify does not: what
+// the reviewer finds is wanted for the same fix.
+async function runTogether(context, [verifyDef, reviewDef]) {
+  const stops = { verify: new AbortController(), review: new AbortController() };
+  const stopAll = (error) => {
+    stops.verify.abort();
+    stops.review.abort();
+    throw error;
+  };
+  const verifying = runStep(context, verifyDef, stops.verify.signal).then((result) => {
+    if (result.ended?.status === "CANCELLED") {
+      stops.review.abort();
     }
-    blocking = result.blocking;
-    preExisting = result.preExisting;
+    return result;
+  }).catch(stopAll);
+  const reviewing = runStep(context, reviewDef, stops.review.signal).then((result) => {
+    if (result.ended || result.blocking?.length > 0) {
+      stops.verify.abort();
+    }
+    return result;
+  }).catch(stopAll);
+  // Both are over before anything is taken down, whatever went wrong.
+  const settled = await Promise.allSettled([verifying, reviewing]);
+  const broken = settled.find((one) => one.status === "rejected");
+  if (broken) {
+    throw broken.reason;
+  }
+  return settled.map((one) => one.value);
+}
+
+// The review a rerun of the same commit does not have to pay for again: an
+// earlier run of this work reviewed this very commit under the same accepted
+// work.md, but its tests did not get through (stopped, failed, or the machine
+// was not ready), and nothing it found still stands. Null when there is none;
+// a commit that was verified and reviewed once is reviewed anew when asked.
+function standingReview(context, planDigest) {
+  const { repoRoot, ledger, workspace } = context;
+  const { id, work } = ledger.state.run;
+  const { candidate, base } = ledger.state.workspaces[workspace.workspaceId];
+  const earlier = runLedgers(repoRoot)
+    .filter(({ entry }) => entry !== id)
+    .map(({ path }) => EventLedger.open(path))
+    .filter(({ corruption, state }) => !corruption && state.run?.pass && state.run.work === work)
+    .filter(({ state }) => {
+      const bound = state.workspaces[state.run.id];
+      return bound?.candidate === candidate && bound.base === base && state.run.planDigest === planDigest;
+    })
+    .sort((a, b) => String(b.events[0].ts).localeCompare(String(a.events[0].ts)));
+  for (const { state } of earlier) {
+    if (state.steps.verify?.status === "SUCCEEDED") {
+      return null;
+    }
+    const report = reviewerReports(state.evidence).at(-1);
+    if (!report) {
+      continue;
+    }
+    let envelope;
+    try {
+      ({ envelope } = parseEnvelope(readFileSync(resolveRepoRef(repoRoot, report.ref), "utf8")));
+    } catch {
+      return null;
+    }
+    if (!envelope?.findings || sha256(canonicalJson(envelope)) !== report.digest) {
+      return null;
+    }
+    // Nothing may be left that stops verify, or that refuses the approval
+    // (maxReviewSeverity: P3 holds a commit for its P2 findings too).
+    if (judgeFindings(repoRoot, work, envelope.findings).blocking.length > 0 || !reviewStands(repoRoot, state, candidate)) {
+      return null;
+    }
+    return { envelope, from: report.reused ?? { run: state.run.id, evidenceRef: report.ref, digest: report.digest } };
+  }
+  return null;
+}
+
+// Verify alone, with the review an earlier run made of this commit.
+async function runWithStandingReview(context, [verifyDef], { envelope, from }) {
+  const { ledger, workspace } = context;
+  const dir = join(context.runtimeDir, "runs", ledger.state.run.id, "outputs");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "review-1.json");
+  writeFileSync(path, `${JSON.stringify(envelope, null, 2)}\n`, "utf8");
+  const { candidate } = ledger.state.workspaces[workspace.workspaceId];
+  const review = recordReviewEvidence(context, { path, subject: candidate, envelope, reused: from });
+  return [await runStep(context, verifyDef), review];
+}
+
+// One after the other: verify alone when no reviewer is configured, and a UI
+// work, whose reviewer looks at the screenshots verify leaves.
+async function runInTurn(context, steps) {
+  const results = [];
+  for (const stepDef of steps) {
+    const result = await runStep(context, stepDef);
+    results.push(result);
+    if (result.ended) {
+      break;
+    }
+  }
+  return results;
+}
+
+// Runs the steps, each once, and ends the run, or leaves it waiting for the
+// person's decision on the commit.
+async function runSteps(context) {
+  const { ledger, workspace, now, steps } = context;
+  const { standing } = context;
+  const inTurn = steps.length === 1 || ledger.state.run.deliveryChecks?.requireScreenshot === true;
+  const results = standing
+    ? await runWithStandingReview(context, steps, standing)
+    : inTurn
+      ? await runInTurn(context, steps)
+      : await runTogether(context, steps);
+  const blocking = results.flatMap((result) => result.blocking ?? []);
+  const preExisting = results.flatMap((result) => result.preExisting ?? []);
+  // A verdict on the commit counts more than tooling that broke beside it.
+  const endings = results.map((result) => result.ended).filter(Boolean);
+  const ended = endings.find(({ status }) => status === "FAILED") ?? endings[0];
+  if (ended) {
+    context.end(
+      ended.status,
+      blocking.length > 0 ? `${ended.reason}; the review found ${blocking.length} blocking finding(s)` : ended.reason,
+    );
+    return;
+  }
+  for (const [index, stepDef] of steps.entries()) {
+    const { stopped, blocking: found = [] } = results[index];
     ledger.append({
       type: "TRANSITION",
       actor: KERNEL,
@@ -723,12 +868,14 @@ function runSteps(context) {
       data: {
         from: stepDef.id,
         to: steps[index + 1]?.id ?? "wait-merge",
-        cause: `outcome:${blocking.length > 0 ? "findings-blocking" : "succeeded"}`,
+        cause: `outcome:${stopped ? "stopped" : found.length > 0 ? "findings-blocking" : "succeeded"}`,
       },
     });
   }
+  const testsStopped = results[0].stopped === true;
   const candidate = ledger.state.workspaces[workspace.workspaceId].candidate;
-  const lastEvidence = ledger.state.evidence[ledger.state.evidence.length - 1];
+  // What the person decides on: the review, when there is one.
+  const lastEvidence = reviewerReports(ledger.state.evidence).at(-1) ?? ledger.state.evidence.at(-1);
   const formatLine = (finding, tag = "") => {
     const loc = formatFindingLocation(finding);
     return `[${finding.severity} ${fingerprintFinding(finding)}${tag}]${loc ? ` ${loc}` : ""} ${finding.summary.slice(0, 200)}`;
@@ -777,6 +924,7 @@ function runSteps(context) {
       ? [
           `review found ${blocking.length} blocking finding(s); approval is refused until each is dismissed, or a fixed commit is reviewed`,
           ...blocking.slice(0, 5).map((finding) => formatLine(finding)),
+          ...(testsStopped ? ["verify was stopped: this code is about to change; if every finding is dismissed instead, review this commit again and only verify runs"] : []),
         ]
       : prRefused.length > 0
         ? prRefused.map(
@@ -893,18 +1041,15 @@ function settleInterruptedRuns(repoRoot, workId, newRunId, now) {
         ts: now(),
         data: { cause: "process lost during a review" },
       });
-      if (state.currentStep) {
-        ledger.append({
-          type: "STEP_FINISHED",
-          actor: KERNEL,
-          ts: now(),
-          data: {
-            step: state.currentStep,
-            attempt: state.steps[state.currentStep].attempts,
-            status: "crashed",
-            infra: true,
-          },
-        });
+      for (const [step, { status, attempts }] of Object.entries(state.steps)) {
+        if (status === "RUNNING") {
+          ledger.append({
+            type: "STEP_FINISHED",
+            actor: KERNEL,
+            ts: now(),
+            data: { step, attempt: attempts, status: "crashed", infra: true },
+          });
+        }
       }
       ledger.append({
         type: "RUN_TERMINAL",
@@ -916,7 +1061,15 @@ function settleInterruptedRuns(repoRoot, workId, newRunId, now) {
         },
       });
       writeRunRecord({ repoRoot, ledger, ts: now() });
-      // Its checkout and branch, when they are still there.
+      // Its checkouts and branch, when they are still there. A run that never
+      // got to its reviewer may have failed because that path was taken.
+      if (state.steps.review?.attempts > 0) {
+        try {
+          withRepoGitLock(repoRoot, () => discardReviewCheckout({ repoRoot, runId: entry }));
+        } catch {
+          // already gone
+        }
+      }
       const bound = state.workspaces[entry];
       if (bound) {
         try {
@@ -942,7 +1095,7 @@ function settleInterruptedRuns(repoRoot, workId, newRunId, now) {
 // One run over one commit. How it ends:
 //   FAILED         verify failed, or the commit broke a rule the runner
 //                  checks (paths outside allowedPaths, a dirty checkout, a
-//                  moved HEAD)
+//                  moved HEAD); what the review found is recorded all the same
 //   CANCELLED      the tooling failed (timeout, crash, exit 75, no review
 //                  report, a reviewer that wrote or exited non-zero): no
 //                  verdict on the commit
@@ -953,7 +1106,9 @@ function settleInterruptedRuns(repoRoot, workId, newRunId, now) {
 // The checkout and its branch are removed before this returns. The subject
 // of the decision is a commit, which cannot change, so the approval reads
 // the ledger and Git, not a checkout.
-export function reviewCommit(options) {
+//
+// `say` is told, while the run goes on, what the caller could not know.
+export async function reviewCommit(options) {
   const { repoRoot, workId, runId, base, commit, planDigest } = options;
   if (!repoRoot || !workId || !runId || !base || !commit) {
     throw new OrchestratorError(
@@ -983,13 +1138,14 @@ export function reviewCommit(options) {
   }
   const now = options.now ?? (() => new Date().toISOString());
 
-  return withRunLock(repoRoot, runId, () => {
+  return withRunLock(repoRoot, runId, async () => {
     const interrupted = settleInterruptedRuns(repoRoot, workId, runId, now);
     const workspace = withRepoGitLock(repoRoot, () =>
       createWorkspace({ repoRoot, runId, base, at: commit }),
     );
     let result;
     let leftover = null;
+    let ownReviewCheckout = false;
     try {
       // The checkout is the final word on what the reviewer is shown.
       if (options.verifyCheckout) {
@@ -1004,6 +1160,7 @@ export function reviewCommit(options) {
         runtimeDir: join(repoRoot, ".buildbeat", "runtime"),
         ledger,
         workspace,
+        checkouts: { verify: workspace.worktreePath, review: workspace.worktreePath },
         allowedPaths: options.allowedPaths ?? null,
         reference: options.reference ?? workspace.base,
         landed: options.landed ?? null,
@@ -1080,7 +1237,14 @@ export function reviewCommit(options) {
           candidate,
         },
       });
-      runSteps(context);
+      context.standing = flow.steps.length > 1 ? standingReview(context, ledger.state.run.planDigest) : null;
+      if (context.standing) {
+        options.say?.(`the review of this commit in ${context.standing.from.run} stands; only verify runs`);
+      } else if (flow.steps.length > 1) {
+        context.checkouts.review = withRepoGitLock(repoRoot, () => createReviewCheckout({ repoRoot, runId, commit: candidate }));
+        ownReviewCheckout = true;
+      }
+      await runSteps(context);
       result = {
         runId,
         workId,
@@ -1092,12 +1256,14 @@ export function reviewCommit(options) {
         interrupted,
       };
     } finally {
-      try {
-        withRepoGitLock(repoRoot, () => discardWorkspace(workspace));
-      } catch (error) {
-        // Evidence lives in the run directory; a checkout that could not be
-        // removed is reported, it does not change what the run found.
-        leftover = `${workspace.worktreePath}: ${error.message}`;
+      for (const discard of [...(ownReviewCheckout ? [() => discardReviewCheckout({ repoRoot, runId })] : []), () => discardWorkspace(workspace)]) {
+        try {
+          withRepoGitLock(repoRoot, discard);
+        } catch (error) {
+          // Evidence lives in the run directory; a checkout that could not be
+          // removed is reported, it does not change what the run found.
+          leftover = [leftover, error.message].filter(Boolean).join("; ");
+        }
       }
     }
     return leftover ? { ...result, checkoutLeft: leftover } : result;

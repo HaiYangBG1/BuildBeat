@@ -166,9 +166,9 @@ test("with requireScreenshot a rendering verify records screenshot evidence the 
   assert.equal(statusRow(root, WORK).latest.status, "SUCCEEDED");
 });
 
-test("a verify that passes without leaving a screenshot fails as a failure of the commit", () => {
+test("a verify that passes without leaving a screenshot fails as a failure of the commit", async () => {
   const { root } = uiWork();
-  const result = reviewWith(root, WORK, SHOTS);
+  const result = await reviewWith(root, WORK, SHOTS);
   assert.equal(result.state.terminal.status, "FAILED");
   assert.equal(result.state.terminal.reason, "verify failed (exit 0): requireScreenshot is on, but verify left no PNG screenshot in BUILDBEAT_SCREENSHOT_DIR");
   assert.equal(result.state.steps.review, undefined, "nothing was reviewed");
@@ -234,7 +234,7 @@ const release = (extra = []) => ["release", "--repo", ".", "--work", WORK, ...ex
 const close = (extra = []) => ["decide", "--repo", ".", "--work", WORK, "--action", "close", "--by", "owner", "--as", "human", ...extra];
 const overview = (root) => JSON.parse(ok(root, ["status", "--repo", ".", "--work", WORK, "--json"])).works[0];
 
-test("a work with a release closes only after a passing release readback", () => {
+test("a work with a release closes only after a passing release readback", async () => {
   const { root } = fixture({
     prefix: "bb-shot-",
     work: WORK,
@@ -242,7 +242,7 @@ test("a work with a release closes only after a passing release readback", () =>
     workConfig: yaml(["redact:", '  - "token=\\\\S+"', ...RELEASE, "  env:", "    RELEASE_FLAG: on"]),
   });
   const dir = join(root, "delivery", "work", WORK);
-  const { sha } = approved(root, WORK, CHANGE);
+  const { sha } = await approved(root, WORK, CHANGE);
   const merged = overview(root);
   assert.equal(merged.stage, "MERGED");
   assert.match(merged.next, /^candidate \w{7} \(RUN-S-01\) is on main; release it \(a human action\), then buildbeat release --repo \. --work WORK-S; then write delivery\/work\/WORK-S\/result\.md, /);
@@ -299,10 +299,10 @@ test("a work with a release closes only after a passing release readback", () =>
   assert.match(again.err, /already closed/);
 });
 
-test("the project's release: is only the default command; a readback, once recorded, must pass before the work closes", () => {
+test("the project's release: is only the default command; a readback, once recorded, must pass before the work closes", async () => {
   const { root } = fixture({ prefix: "bb-shot-", work: WORK, projectConfig: PROJECT_CONFIG + yaml(RELEASE) });
   const dir = join(root, "delivery", "work", WORK);
-  const { sha } = approved(root, WORK, CHANGE);
+  const { sha } = await approved(root, WORK, CHANGE);
   // The work has no release: of its own, so nothing asks it for a readback.
   const merged = statusRow(root, WORK);
   assert.equal(merged.stage, "MERGED");
@@ -328,7 +328,7 @@ test("the project's release: is only the default command; a readback, once recor
   assert.equal(statusRow(root, WORK).stage, "CLOSED");
 });
 
-test("records written by hand under the without-runtime guide are honoured by the runtime", () => {
+test("records written by hand under the without-runtime guide are honoured by the runtime", async () => {
   const { root } = fixture({ prefix: "bb-shot-", work: WORK, accept: false });
   const dir = join(root, "delivery", "work", WORK);
   const sha256 = (name) => createHash("sha256").update(readFileSync(join(dir, name))).digest("hex");
@@ -343,7 +343,7 @@ test("records written by hand under the without-runtime guide are honoured by th
   writeFileSync(join(dir, "decisions.jsonl"), `${JSON.stringify(example)}\n`);
   assert.equal(statusRow(root, WORK).stage, "READY_TO_RUN");
   // The approval checks the acceptance again, and takes the hand-written one.
-  approved(root, WORK);
+  await approved(root, WORK);
   assert.equal(statusRow(root, WORK).stage, "MERGED");
 
   // A work that needs no release closes with the guide's close-work line,
@@ -359,9 +359,9 @@ test("records written by hand under the without-runtime guide are honoured by th
   assert.match(closed.next, /: docs only · written into the project: 0$/);
 });
 
-test("images that are empty, mislabelled or symlinked are not screenshots", () => {
+test("images that are empty, mislabelled or symlinked are not screenshots", async () => {
   const { root } = uiWork();
-  const result = reviewWith(root, WORK, {
+  const result = await reviewWith(root, WORK, {
     ...SHOTS,
     verifier: rendering((dir) => {
       writeFileSync(join(dir, "empty.png"), "");
@@ -383,11 +383,11 @@ test("images that are empty, mislabelled or symlinked are not screenshots", () =
   assert.equal(screenshots(result.state).length, 0);
 });
 
-test("approval refuses a screenshot whose file no longer matches its digest", () => {
+test("approval refuses a screenshot whose file no longer matches its digest", async () => {
   const { root, sha } = uiWork();
   // The requirement was frozen with the run: the approval reads it from
   // there, whatever a run config says by then.
-  const result = reviewWith(root, WORK, { ...SHOTS, verifier: rendering() });
+  const result = await reviewWith(root, WORK, { ...SHOTS, verifier: rendering() });
   assert.equal(result.state.run.status, "WAITING_HUMAN");
   rmSync(runFile(root, result.runId, "screenshots", "verify-1", "home.png"));
   const decisions = readFileSync(join(root, "delivery", "work", WORK, "decisions.jsonl"), "utf8");
@@ -396,13 +396,13 @@ test("approval refuses a screenshot whose file no longer matches its digest", ()
   assert.equal(EventLedger.open(result.ledgerPath).state.terminal, null);
 });
 
-test("a screenshot lost before the decision is replaced by reviewing the same commit again", () => {
+test("a screenshot lost before the decision is replaced by reviewing the same commit again", async () => {
   const { root, sha } = uiWork();
-  const first = reviewWith(root, WORK, { ...SHOTS, verifier: rendering() });
+  const first = await reviewWith(root, WORK, { ...SHOTS, verifier: rendering() });
   rmSync(runFile(root, first.runId, "screenshots", "verify-1", "home.png"));
   // The reviewer of the second run is shown the new file.
   let shown = null;
-  const second = reviewWith(root, WORK, {
+  const second = await reviewWith(root, WORK, {
     ...SHOTS,
     verifier: rendering(),
     reviewer: worker(({ input }) => {
@@ -422,10 +422,10 @@ test("a screenshot lost before the decision is replaced by reviewing the same co
   assert.equal(approve(root, sha).state.terminal.status, "SUCCEEDED");
 });
 
-test("release records the requested ref and the checkout it ran in, with unique logs", () => {
+test("release records the requested ref and the checkout it ran in, with unique logs", async () => {
   const { root, base } = fixture({ prefix: "bb-shot-", work: WORK, projectConfig: PROJECT_CONFIG + yaml(RELEASE) });
   const dir = join(root, "delivery", "work", WORK);
-  const { sha } = approved(root, WORK, CHANGE);
+  const { sha } = await approved(root, WORK, CHANGE);
   git(root, ["branch", "before", base]);
   git(root, ["branch", "released", "HEAD"]);
   // The main checkout moves on after the release.
@@ -468,7 +468,7 @@ test("concurrent readbacks keep separate logs whose digests match their records"
     work: WORK,
     projectConfig: PROJECT_CONFIG + yaml(["release:", "  command: bash", "  args:", "    - -c", "    - sleep 1; echo health ok"]),
   });
-  approved(root, WORK);
+  await approved(root, WORK);
   // Both processes read the same (empty) releases.jsonl before either
   // appends: an allocator keyed on its row count would hand out one log.
   const launch = () =>
@@ -565,9 +565,9 @@ test("the screenshot check accepts decodable PNGs and nothing else", () => {
   );
 });
 
-test("a screenshot recorded under looser rules does not carry a merge", () => {
+test("a screenshot recorded under looser rules does not carry a merge", async () => {
   const { root, sha } = uiWork();
-  const result = reviewWith(root, WORK, { ...SHOTS, verifier: rendering() });
+  const result = await reviewWith(root, WORK, { ...SHOTS, verifier: rendering() });
   // A WebP file recorded by an earlier rule set, with a matching digest.
   const ledger = EventLedger.open(result.ledgerPath);
   const verify = ledger.state.evidence.find((item) => item.kind === "command" && item.ref.endsWith("verify-1.log"));
@@ -590,9 +590,9 @@ test("a screenshot recorded under looser rules does not carry a merge", () => {
   assert.equal(EventLedger.open(result.ledgerPath).state.terminal, null);
 });
 
-test("rejected files are reported even when another screenshot passes", () => {
+test("rejected files are reported even when another screenshot passes", async () => {
   const { root } = uiWork();
-  const result = reviewWith(root, WORK, {
+  const result = await reviewWith(root, WORK, {
     ...SHOTS,
     verifier: rendering((dir) => {
       writeFileSync(join(dir, "home.png"), PNG_BYTES);

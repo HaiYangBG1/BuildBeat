@@ -14,7 +14,7 @@ import { sha256Text } from "../src/policy/policy.js";
 import { EventLedger } from "../src/storage/event-ledger.js";
 import { addWork, commit, emptyRepo, git, record, reviewWith } from "./support/review.js";
 
-test("a planted bug fails verify; the fixed commit is verified, reviewed and approved", () => {
+test("a planted bug fails verify; the fixed commit is verified, reviewed and approved", async () => {
   const root = emptyRepo("bb-mvp-");
   commit(root, "baseline", {
     ".gitignore": ".buildbeat/\n",
@@ -47,16 +47,18 @@ test("a planted bug fails verify; the fixed commit is verified, reviewed and app
 
   // add() subtracts.
   const buggy = commit(root, "add lib.js", { "lib.js": "export function add(a, b) { return a - b; }\n" });
-  const red = reviewWith(root, work, workers);
+  const red = await reviewWith(root, work, workers);
   assert.equal(red.runId, "RUN-MVP-01");
   assert.equal(red.state.terminal.status, "FAILED");
   assert.match(red.state.terminal.reason, /^verify failed \(exit 1\)$/);
-  assert.equal(red.state.steps.review, undefined, "a commit that fails verify is not reviewed");
-  assert.deepEqual(red.state.evidence.map((item) => [item.kind, item.status, item.subject]), [["command", "failed", buggy]]);
+  assert.deepEqual(
+    red.state.evidence.filter((item) => item.ref.endsWith("verify-1.log")).map((item) => [item.kind, item.status, item.subject]),
+    [["command", "failed", buggy]],
+  );
   assert.equal(record(root, work, "RUN-MVP-01").terminal.status, "FAILED");
 
   const fixed = commit(root, "fix add()", { "lib.js": "export function add(a, b) { return a + b; }\n" });
-  const green = reviewWith(root, work, workers);
+  const green = await reviewWith(root, work, workers);
   const state = green.state;
   assert.equal(green.runId, "RUN-MVP-02");
   assert.equal(state.run.status, "WAITING_HUMAN");
@@ -69,7 +71,8 @@ test("a planted bug fails verify; the fixed commit is verified, reviewed and app
   assert.equal(state.pendingHuman.subject.planDigest, planDigest);
   assert.equal(state.pendingHuman.subject.candidate, fixed);
   assert.deepEqual(
-    state.evidence.map((item) => [item.kind, item.status, item.subject]),
+    // Verify and review end in either order.
+    state.evidence.map((item) => [item.kind, item.status, item.subject]).sort(),
     [["command", "passed", fixed], ["command", "passed", fixed], ["review", "passed", fixed]],
   );
 

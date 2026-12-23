@@ -104,6 +104,7 @@ src/runtime/release.js
 src/runtime/repo-ref.js
 src/runtime/run-record.js
 src/runtime/threads.js
+src/runtime/verify-log.js
 src/runtime/work-commits.js
 src/runtime/work-cost.js
 src/runtime/work-start.js

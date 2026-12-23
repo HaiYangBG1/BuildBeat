@@ -16,10 +16,10 @@ const KERNEL = { kind: "kernel", id: "orchestrator" };
 const TS = "2026-08-28T00:00:00.000Z";
 const ledgerPath = (root, run) => join(root, ".buildbeat", "runtime", "runs", run, "events.jsonl");
 
-test("verify then review leaves the run waiting; its records hold repo-relative paths and replay from the ledger", () => {
+test("verify then review leaves the run waiting; its records hold repo-relative paths and replay from the ledger", async () => {
   const { root, base, work } = fixture({ prefix: "bb-orch-" });
   const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const result = reviewWith(root, work);
+  const result = await reviewWith(root, work);
   const state = result.state;
   assert.equal(result.runId, "RUN-A-01");
   assert.equal(state.run.status, "WAITING_HUMAN");
@@ -48,31 +48,24 @@ test("verify then review leaves the run waiting; its records hold repo-relative 
   assert.deepEqual(reopened.state, state);
 });
 
-test("a verify that leaves the checkout dirty fails the run; nothing is reviewed", () => {
+test("a verify that leaves the checkout dirty fails the run, whatever the review says", async () => {
   const { root, work } = fixture({ prefix: "bb-orch-" });
   const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  let reviewed = false;
-  const result = reviewWith(root, work, {
+  const result = await reviewWith(root, work, {
     verifier: worker(({ workspacePath }) => {
       writeFileSync(join(workspacePath, "wip.txt"), "wip\n");
       return {};
-    }),
-    reviewer: worker(() => {
-      reviewed = true;
-      return { envelope: { findings: [] } };
     }),
   });
   const state = result.state;
   assert.equal(state.terminal.status, "FAILED");
   assert.match(state.terminal.reason, /step verify left a dirty checkout; verify must leave the commit as it found it/);
   assert.equal(state.pendingHuman, null);
-  assert.equal(reviewed, false);
-  assert.equal(state.steps.review, undefined);
   assert.equal(state.workspaces["RUN-A-01"].candidate, sha);
   assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01")), false);
 });
 
-test("the locks are released when the review returns, however it ended", () => {
+test("the locks are released when the review returns, however it ended", async () => {
   const { root, work } = fixture({ prefix: "bb-orch-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   const free = (...ids) => {
@@ -82,15 +75,15 @@ test("the locks are released when the review returns, however it ended", () => {
       releaseLock(root, id, { repository });
     }
   };
-  const waiting = reviewWith(root, work);
+  const waiting = await reviewWith(root, work);
   assert.equal(waiting.state.run.status, "WAITING_HUMAN");
   free("active-run", waiting.runId);
 
-  const failed = reviewWith(root, work, { verifier: worker({ exitCode: 1 }) });
+  const failed = await reviewWith(root, work, { verifier: worker({ exitCode: 1 }) });
   assert.equal(failed.state.terminal.status, "FAILED");
   free("active-run", failed.runId);
 
-  assert.throws(
+  await assert.rejects(
     () => reviewWith(root, work, { runId: "RUN-A-09", verifyCheckout: () => { throw new Error("not this checkout"); } }),
     /not this checkout/,
   );
@@ -128,7 +121,7 @@ function interruptedReview(root, work, runId, { base, sha, checkout = true, pass
   return workspace;
 }
 
-test("a review left running by a process that is gone is ended CANCELLED by the next review of the work", () => {
+test("a review left running by a process that is gone is ended CANCELLED by the next review of the work", async () => {
   const { root, base, work } = fixture({ prefix: "bb-orch-" });
   const otherBase = addWork(root, "WORK-B");
   const first = commit(root, "add the feature", { "src/feature.txt": "helo\n" });
@@ -137,7 +130,7 @@ test("a review left running by a process that is gone is ended CANCELLED by the 
   assert.equal(EventLedger.open(ledgerPath(root, "RUN-A-01")).state.run.status, "RUNNING");
 
   const second = commit(root, "fix the text", { "src/feature.txt": "hello\n" });
-  const result = reviewWith(root, work);
+  const result = await reviewWith(root, work);
   assert.equal(result.runId, "RUN-A-02");
   assert.deepEqual(result.interrupted, ["RUN-A-01"]);
   assert.deepEqual(result.superseded, []);
@@ -170,14 +163,14 @@ test("a review left running by a process that is gone is ended CANCELLED by the 
   assert.equal(other.run.status, "RUNNING");
 });
 
-test("a run an earlier version left running keeps its worktree when the work is reviewed", () => {
+test("a run an earlier version left running keeps its worktree when the work is reviewed", async () => {
   const { root, base, work } = fixture({ prefix: "bb-orch-old-" });
   const first = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   // The earlier version's builder was writing in this worktree.
   const workspace = interruptedReview(root, work, "RUN-A-01", { base, sha: first, pass: false });
   writeFileSync(join(workspace.worktreePath, "src", "unsaved.txt"), "not committed\n");
 
-  const result = reviewWith(root, work);
+  const result = await reviewWith(root, work);
   assert.deepEqual(result.interrupted, []);
   assert.equal(result.state.run.status, "WAITING_HUMAN");
   assert.equal(readFileSync(join(workspace.worktreePath, "src", "unsaved.txt"), "utf8"), "not committed\n");

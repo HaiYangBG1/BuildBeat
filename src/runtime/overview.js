@@ -161,13 +161,18 @@ function reviewedFindings(evidence) {
 // the whole round have been going, and whether the process that runs it is
 // gone.
 const runningNow = (repoRoot, run) => ({
-  step: run.state?.currentStep ?? null,
-  since: run.lastAt,
+  ...run.running,
   started: run.createdAt,
   gone: runnerGone(repoRoot, run.id),
 });
 
 export const RUNNER_GONE = "the process that ran it is gone; the next review of this work ends it";
+// The steps a run is in, verify and review usually both, and since when.
+export function runningSteps({ state, events }) {
+  const steps = Object.keys(state.steps).filter((step) => state.steps[step].status === "RUNNING");
+  const started = events.filter((event) => event.type === "STEP_STARTED" && steps.includes(event.data.step));
+  return { step: steps.join(" and ") || null, since: (started[0] ?? events.at(-1))?.ts ?? null };
+}
 // The time the step has taken and, after the first one, the round.
 export function runningFor({ since, started }) {
   const [step, round] = [since, started].map((ts) => formatMs(Date.now() - Date.parse(ts)));
@@ -194,6 +199,7 @@ export function runsFor(repoRoot, workId, ledgers = null) {
       candidate: state.workspaces[state.run.id]?.candidate ?? null,
       createdAt: ledger.events[0]?.ts ?? null,
       lastAt: ledger.events[ledger.events.length - 1]?.ts ?? null,
+      running: runningSteps(ledger),
       workflow: state.run.workflowRef ?? null,
       pass: state.run.pass === true,
       approval: state.run.deliveryChecks?.approval ?? null,

@@ -123,10 +123,10 @@ test("a worker that times out or crashes ends the review CANCELLED, not FAILED",
     },
   };
   for (const [name, { workers, reason }] of Object.entries(cases)) {
-    await t.test(name, () => {
+    await t.test(name, async () => {
       const { root, work } = fixture();
       commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-      const result = reviewWith(root, work, workers);
+      const result = await reviewWith(root, work, workers);
       assert.equal(result.state.terminal.status, "CANCELLED");
       assert.match(result.state.terminal.reason, reason);
       assert.equal(result.state.pendingHuman, null);
@@ -136,20 +136,20 @@ test("a worker that times out or crashes ends the review CANCELLED, not FAILED",
   }
 });
 
-test("a plain non-zero verify is a failure of the commit, not tool trouble", () => {
+test("a plain non-zero verify is a failure of the commit, not tool trouble", async () => {
   const { root, work } = fixture();
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const result = reviewWith(root, work, { verifier: worker({ exitCode: 1, stderr: "1 test failed" }) });
+  const result = await reviewWith(root, work, { verifier: worker({ exitCode: 1, stderr: "1 test failed" }) });
   assert.equal(result.state.terminal.status, "FAILED");
-  assert.equal(result.state.steps.review, undefined);
+  assert.equal(result.state.terminal.reason, "verify failed (exit 1)");
 });
 
-test("after a timed-out review the same commit can be reviewed again", () => {
+test("after a timed-out review the same commit can be reviewed again", async () => {
   const { root, work } = fixture();
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const first = reviewWith(root, work, { verifier: worker({ exitCode: null, signal: "SIGTERM", timedOut: true }) });
+  const first = await reviewWith(root, work, { verifier: worker({ exitCode: null, signal: "SIGTERM", timedOut: true }) });
   assert.equal(first.state.terminal.status, "CANCELLED");
-  const second = reviewWith(root, work);
+  const second = await reviewWith(root, work);
   assert.notEqual(second.runId, first.runId);
   assert.equal(second.state.run.status, "WAITING_HUMAN");
   const row = statusRow(root, work);

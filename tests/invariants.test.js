@@ -24,40 +24,38 @@ function fixtureRepo() {
   return { root };
 }
 
-function reviewed({ verifier, allowedPaths = null, files = { "src/feature.txt": "hello\n" } }) {
+async function reviewed({ verifier, allowedPaths = null, files = { "src/feature.txt": "hello\n" } }) {
   const { root, work } = fixture({ prefix: "bb-inv-" });
   const sha = commit(root, "add the feature", files);
-  const result = reviewWith(root, work, { verifier, allowedPaths });
+  const result = await reviewWith(root, work, { verifier, allowedPaths });
   return { root, sha, ...result };
 }
 
-test("a verifier that times out is recorded as timeout and ends the run without a verdict", () => {
-  const { state } = reviewed({
+test("a verifier that times out is recorded as timeout and ends the run without a verdict", async () => {
+  const { state } = await reviewed({
     verifier: createShellAdapter({ name: "shell:verifier", command: "bash", args: ["-c", "sleep 60"], timeoutMs: 1000 }),
   });
   assert.equal(state.steps.verify.detail, "timeout");
   assert.equal(state.terminal.status, "CANCELLED");
   assert.match(state.terminal.reason, /worker infrastructure failure at verify: timeout after 1s \(workers\.verifier\.timeoutMs sets the limit\); not a candidate defect/);
-  assert.equal(state.steps.review, undefined, "nothing was reviewed");
-  assert.equal(state.evidence[0].status, "failed");
+  assert.equal(state.evidence.find((item) => item.ref.endsWith("/verify-1.log")).status, "failed");
 });
 
-test("a verifier that cannot be started leaves unverified evidence and a crashed step", () => {
-  const { state } = reviewed({
+test("a verifier that cannot be started leaves unverified evidence and a crashed step", async () => {
+  const { state } = await reviewed({
     verifier: createShellAdapter({ name: "shell:verifier", command: "definitely-not-a-command-xyz" }),
   });
   assert.equal(state.steps.verify.detail, "crashed");
-  assert.equal(state.evidence[0].status, "unverified");
+  assert.equal(state.evidence.find((item) => item.ref.endsWith("/verify-1.log")).status, "unverified");
   assert.equal(state.terminal.status, "CANCELLED");
-  assert.equal(state.steps.review, undefined);
 });
 
-test("only one review runs in a repository at a time", () => {
+test("only one review runs in a repository at a time", async () => {
   const { root, work } = fixture({ prefix: "bb-inv-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   acquireLock(root, "active-run", { repository: true });
   try {
-    assert.throws(
+    await assert.rejects(
       () => reviewWith(root, work),
       (error) => error instanceof OrchestratorError && /another review is running in this repository/.test(error.message),
     );
@@ -65,7 +63,7 @@ test("only one review runs in a repository at a time", () => {
     releaseLock(root, "active-run", { repository: true });
   }
   // The refused review recorded nothing, so the run id is still free.
-  const result = reviewWith(root, work);
+  const result = await reviewWith(root, work);
   assert.equal(result.runId, "RUN-A-01");
   assert.equal(result.state.run.status, "WAITING_HUMAN");
 });
@@ -189,12 +187,11 @@ test("listChangedPaths keeps names with quotes, tabs, arrows and edge spaces as 
   assert.deepEqual(withGlobalConfig("", () => changedPaths(workspace)), [...committed, ...untracked].sort());
 });
 
-test("a file moved in from outside the scope fails the review, moved by the commit or staged by the verifier", () => {
+test("a file moved in from outside the scope fails the review, moved by the commit or staged by the verifier", async () => {
   const scopeFailure = (state) => {
     assert.equal(state.terminal.status, "FAILED");
     assert.match(state.terminal.reason, /outside the allowed scope: tools\/reviewer\.sh$/);
     assert.ok(state.policyLog.some((row) => row.policy === "workspace.scope" && row.result === "BLOCK"));
-    assert.equal(state.steps.review, undefined, "nothing was reviewed");
     assert.equal(state.pendingHuman, null);
   };
   // The commit itself moves tools/reviewer.sh into src/.
@@ -202,10 +199,10 @@ test("a file moved in from outside the scope fails the review, moved by the comm
   mkdirSync(join(root, "src"));
   git(root, ["mv", "tools/reviewer.sh", "src/reviewer.sh"]);
   commit(root, "move in");
-  scopeFailure(reviewWith(root, work, { allowedPaths: ["src"] }).state);
+  scopeFailure((await reviewWith(root, work, { allowedPaths: ["src"] })).state);
 
   // The commit is in scope; the verifier stages the move in the checkout.
-  const staged = reviewed({
+  const staged = await reviewed({
     allowedPaths: ["src"],
     verifier: createShellAdapter({ name: "shell:verifier", command: "bash", args: ["-c", "git mv tools/reviewer.sh src/reviewer.sh"] }),
   });

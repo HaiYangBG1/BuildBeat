@@ -19,10 +19,10 @@ for (const [label, result, detail, cause] of [
   ["garbage reviewer output", { envelope: "LGTM, no JSON here" }, "invalid-output", /at review: output is not a worker envelope; not a candidate defect/],
   ["findings without a severity", { envelope: { findings: [{ summary: "something" }] } }, "invalid-output", /at review: output is not a worker envelope/],
 ]) {
-  test(`${label} ends the run CANCELLED: no verdict, no finding, nothing to approve`, () => {
+  test(`${label} ends the run CANCELLED: no verdict, no finding, nothing to approve`, async () => {
     const { root, work } = fixture({ prefix: "bb-infra-" });
     const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-    const { state, runId } = reviewWith(root, work, { reviewer: worker(result) });
+    const { state, runId } = await reviewWith(root, work, { reviewer: worker(result) });
     assert.equal(state.run.status, "CANCELLED");
     assert.equal(state.terminal.status, "CANCELLED");
     assert.match(state.terminal.reason, /worker infrastructure failure/);
@@ -39,7 +39,7 @@ for (const [label, result, detail, cause] of [
     );
 
     // The same commit, once the tooling works again, is a new run.
-    const again = reviewWith(root, work);
+    const again = await reviewWith(root, work);
     assert.equal(again.runId, "RUN-A-02");
     assert.equal(again.state.run.status, "WAITING_HUMAN");
     assert.equal(again.state.pendingHuman.subject.candidate, sha);

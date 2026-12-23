@@ -12,10 +12,10 @@ import { DecisionError, approveReview, listInbox, rejectReview } from "../src/ru
 import { commit, fixture, git, jsonl, reviewWith, write } from "./support/review.js";
 
 // A repository whose work has one commit, reviewed and waiting for the person.
-function waiting() {
+async function waiting() {
   const { root, work } = fixture({ prefix: "bb-appr-" });
   const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const reviewed = reviewWith(root, work);
+  const reviewed = await reviewWith(root, work);
   return { root, work, sha, reviewed };
 }
 
@@ -23,8 +23,8 @@ const stale = (waitingFor, named) => (error) =>
   error instanceof DecisionError &&
   error.message === `approval stale: the commit waiting for a decision is ${waitingFor}, not ${named}`;
 
-test("the final decision is approved: the run succeeds, is compacted and the decision is on record", () => {
-  const { root, work, sha, reviewed } = waiting();
+test("the final decision is approved: the run succeeds, is compacted and the decision is on record", async () => {
+  const { root, work, sha, reviewed } = await waiting();
   assert.equal(reviewed.runId, "RUN-A-01");
   assert.equal(reviewed.state.run.status, "WAITING_HUMAN");
   assert.equal(reviewed.state.pendingHuman.transition, "enter-wait-merge");
@@ -52,8 +52,8 @@ test("the final decision is approved: the run succeeds, is compacted and the dec
   );
 });
 
-test("an approval of any commit other than the one waiting is stale", () => {
-  const { root, work, sha: first } = waiting();
+test("an approval of any commit other than the one waiting is stale", async () => {
+  const { root, work, sha: first } = await waiting();
   // The branch moves on after the review; the request still names the
   // commit that was reviewed, and nothing else can be approved through it.
   const second = commit(root, "polish", { "src/feature.txt": "hello!\n" });
@@ -64,7 +64,7 @@ test("an approval of any commit other than the one waiting is stale", () => {
   // The new commit is a new review, which supersedes the waiting one: the
   // old commit cannot be approved any more, the approval binds to the commit
   // that is actually there.
-  const again = reviewWith(root, work);
+  const again = await reviewWith(root, work);
   assert.equal(again.runId, "RUN-A-02");
   assert.deepEqual(again.superseded, ["RUN-A-01"]);
   assert.throws(() => approveReview(root, work, { candidate: first, by: "owner" }), stale(second, first));
@@ -73,8 +73,8 @@ test("an approval of any commit other than the one waiting is stale", () => {
   assert.equal(rebind.subject.candidate, git(root, ["rev-parse", "HEAD"]));
 });
 
-test("approval re-verifies the subject at decision time and refuses a work.md that changed since the review", () => {
-  const { root, work, sha } = waiting();
+test("approval re-verifies the subject at decision time and refuses a work.md that changed since the review", async () => {
+  const { root, work, sha } = await waiting();
   const ref = `delivery/work/${work}/work.md`;
   const reviewedText = readFileSync(join(root, ref), "utf8");
   write(root, ref, "# Add two features\n");
@@ -100,8 +100,8 @@ test("approval re-verifies the subject at decision time and refuses a work.md th
   );
 });
 
-test("reject cancels and compacts the run with the decision on record", () => {
-  const { root, work, sha } = waiting();
+test("reject cancels and compacts the run with the decision on record", async () => {
+  const { root, work, sha } = await waiting();
   const result = rejectReview(root, work, { by: "owner", reason: "not worth shipping" });
   assert.equal(result.runId, "RUN-A-01");
   assert.equal(result.candidate, sha);
@@ -117,8 +117,8 @@ test("reject cancels and compacts the run with the decision on record", () => {
   );
 });
 
-test("the inbox lists waiting runs and empties after the final decision", () => {
-  const { root, work, sha } = waiting();
+test("the inbox lists waiting runs and empties after the final decision", async () => {
+  const { root, work, sha } = await waiting();
   const rows = listInbox(root);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].run, "RUN-A-01");
