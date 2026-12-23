@@ -1,0 +1,152 @@
+{
+  "run": "RUN-SELF-REVIEW-05",
+  "work": "WORK-SELF-REVIEW",
+  "workflow": "software-delivery",
+  "pass": true,
+  "deliveryChecks": {
+    "artifact": "work",
+    "requireAcceptance": true,
+    "requireIntent": false,
+    "maxSeverity": "P2"
+  },
+  "terminal": {
+    "status": "SUPERSEDED",
+    "reason": "superseded by RUN-SELF-REVIEW-06 (same work WORK-SELF-REVIEW)"
+  },
+  "events": {
+    "from": 1,
+    "to": 15,
+    "lastDigest": "sha256:c579e56b19f4188717d7bba2732a2f5599e72e264b4650a65f35b0de028645b8"
+  },
+  "startedAt": "2026-12-23T03:05:02.190Z",
+  "finishedAt": "2026-12-23T03:15:49.602Z",
+  "attempts": {
+    "verify": 1,
+    "review": 1
+  },
+  "budgets": {},
+  "cost": {
+    "reviewRounds": 1,
+    "humanWaits": 1,
+    "waits": {
+      "decided": {
+        "count": 0,
+        "ms": 0
+      },
+      "superseded": {
+        "count": 1,
+        "ms": 259347
+      },
+      "stopped": {
+        "count": 0,
+        "ms": 0
+      },
+      "open": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "infraFailures": 0,
+    "workerMs": 388027,
+    "stepMs": {
+      "verify": 181037,
+      "review": 206990
+    }
+  },
+  "workspaces": {
+    "RUN-SELF-REVIEW-05": {
+      "repo": ".",
+      "branch": "run/RUN-SELF-REVIEW-05",
+      "worktreePath": ".buildbeat/worktrees/RUN-SELF-REVIEW-05",
+      "base": "c23381d0adc564f9631b60e5508319c031a47103",
+      "candidate": "bb0f04016509197afc094525e6d35e439ca3f746"
+    }
+  },
+  "evidence": [
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-05/logs/verify-1.log",
+      "kind": "command",
+      "subject": "bb0f04016509197afc094525e6d35e439ca3f746",
+      "digest": "sha256:47c43d0438bc591acfa920dbbe89eede132a4436b50bb8e5f1c96009b74987cd",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-05/logs/review-1.log",
+      "kind": "command",
+      "subject": "bb0f04016509197afc094525e6d35e439ca3f746",
+      "digest": "sha256:64990e8b1aa6102ef0fdc28b89372a09f3f2d604d7a92d52bea25ab89e893ddb",
+      "status": "passed",
+      "grade": "L2"
+    },
+    {
+      "ref": ".buildbeat/runtime/runs/RUN-SELF-REVIEW-05/outputs/review-1.json",
+      "kind": "review",
+      "subject": "bb0f04016509197afc094525e6d35e439ca3f746",
+      "digest": "sha256:cbfbddcbbff85b98f6d08075acf963d66bb3323a8908c76d0741ec9aa7238321",
+      "status": "failed",
+      "grade": "L2",
+      "findings": [
+        {
+          "severity": "P1",
+          "summary": "按快速开始使用 --test 运行会生成报告或更新快照的测试时，命令仍直接修改作者工作目录，结束后不会恢复，未忽略的报告还会进入下一轮审查，先前的仓库隔离问题仍未解决。",
+          "file": "src/review/self-review.js",
+          "line": 151,
+          "category": "workspace-isolation",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "撤掉尚未合并的分支并从主线用同名分支开始另一项工作时，新逻辑只检查旧提交与主线的差异，即使新旧改动完全无关，也会沿用旧需求、阻断意见和驳回记录，并把旧工作的撤销当成本轮增量。",
+          "file": "src/review/self-review.js",
+          "line": 80,
+          "category": "state",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "源码行改用摘要后仍无法区分同一文件不同函数中的相同语句，且本轮把匹配扩大到标准 must_fix 报告，审查者只报告新位置的同名问题时，旧驳回记录会直接过滤掉这条新问题。",
+          "file": "src/review/self-review.js",
+          "line": 320,
+          "category": "dismissal",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "驳回记录只用于过滤 mustFix，后续审查者将相同问题降为 minor 返回时，终端和 JSON 仍会再次列出已驳回的问题。",
+          "file": "src/review/self-review.js",
+          "line": 330,
+          "category": "dismissal",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "本轮将源码字段 code 改为摘要 about，但已有状态仍按原版本读取，旧意见会继续携带整行源码进入 JSON 输出，旧驳回记录也会因缺少 about 而无法与新报告匹配。",
+          "file": "src/review/self-review.js",
+          "line": 304,
+          "category": "redaction",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "宿主被强制终止后，下一次运行仍只回收检出和锁，没有回收脱离父进程的审查及测试进程，强制中断测试仍在第 330 行手动终止审查者。",
+          "file": "src/review/session.js",
+          "line": 110,
+          "category": "process-cleanup",
+          "scope": "new"
+        },
+        {
+          "severity": "P2",
+          "summary": "中英文指南将三次大改动对比概括为 Claude Code 挑出的问题少很多，但对比报告只统计必须改的条数，并明确指出 Claude Code 会把不少问题归为小问题，现有数据无法支持全部问题检出数的比较。",
+          "file": "docs/guide/14-self-review.md",
+          "line": 48,
+          "category": "documentation",
+          "scope": "new"
+        }
+      ]
+    }
+  ],
+  "decisions": [],
+  "approvals": [],
+  "unverified": []
+}
