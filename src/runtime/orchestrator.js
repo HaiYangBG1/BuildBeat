@@ -595,6 +595,9 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   // findings to stdout only and the step counted as passed.
   const reportMissing =
     stepDef.readonly && (envelopeRaw === undefined || envelopeRaw === null);
+  // Neither does a report that does not say what it found: `{}` counted as a
+  // review with nothing to fix, and only the approval was refused (#200).
+  const findingsMissing = stepDef.readonly && Boolean(envelope) && !envelope.findings;
 
   let stepStatus;
   if (exec.spawnError) {
@@ -609,13 +612,15 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     // The command passed but a requirement the runner checks did not (no
     // screenshots): a failure of the commit.
     stepStatus = "failed";
-  } else if (envelopeError || reportMissing) {
+  } else if (envelopeError || reportMissing || findingsMissing) {
     stepStatus = "invalid-output";
   } else {
     stepStatus = "succeeded";
   }
   let outputProblem = null;
-  if (stepStatus === "invalid-output" && !envelopeError) {
+  if (stepStatus === "invalid-output" && findingsMissing) {
+    outputProblem = 'the reviewer\'s report has no "findings" list; a review that found nothing writes "findings": []';
+  } else if (stepStatus === "invalid-output" && !envelopeError) {
     const stdoutBytes = Buffer.byteLength(String(exec.stdout ?? "").trim());
     outputProblem =
       "the reviewer exited 0 without writing a report to $BUILDBEAT_OUTPUT (stdout is not read)" +
@@ -668,9 +673,6 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
 
   // Only a reviewer's report is review evidence, never a verifier's.
   if (stepDef.readonly) {
-    if (!envelope.findings) {
-      return { blocking: [], preExisting: [] };
-    }
     recordReviewFindings(context.repoRoot, ledger.state.run.work, {
       run: ledger.state.run.id,
       step,
@@ -855,7 +857,12 @@ async function runSteps(context) {
   if (ended) {
     context.end(
       ended.status,
-      blocking.length > 0 ? `${ended.reason}; the review found ${blocking.length} blocking finding(s)` : ended.reason,
+      [
+        ended.reason,
+        ...(blocking.length > 0 ? [`the review found ${blocking.length} blocking finding(s)`] : []),
+        // The commit failed and the other step broke: both are said.
+        ...endings.filter((other) => other !== ended).map((other) => other.reason),
+      ].join("; "),
     );
     return;
   }

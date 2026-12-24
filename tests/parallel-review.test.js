@@ -151,6 +151,21 @@ test("a commit that fails verify still gets its review, and both are told at onc
   assert.equal(decide(root, WORK, ["--action", "approve", "--candidate", sha]).status, 1);
 });
 
+test("a commit that fails verify says too that its review was not done", () => {
+  const { root, scripts, count } = project({
+    verify: "exit 1",
+    reviewer: `${waitFor("../../runtime/runs/RUN-A-01/logs/verify-1.log")}; echo '{}' > "$BUILDBEAT_OUTPUT"`,
+  });
+  const result = review(root);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /terminal: FAILED \(verify failed \(exit 1\); worker infrastructure failure at review: the reviewer's report has no "findings" list; a review that found nothing writes "findings": \[\]; not a candidate defect\)/);
+  // No review was made, so none stands for the next run.
+  assert.doesNotMatch(result.out, /the review stands/);
+  scripts({ verify: "true", reviewer: report([]) });
+  assert.match(review(root).out, /verified and reviewed with no blocking finding/);
+  assert.equal(count("reviewer"), 2);
+});
+
 test("verify that failed and then passes on the same code is called not steady, and the review is not made twice", () => {
   const { root, scripts, count } = project({ verify: "exit 1", reviewer: report([]) });
   const failed = review(root);

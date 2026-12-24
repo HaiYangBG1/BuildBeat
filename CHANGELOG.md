@@ -2,6 +2,11 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- A review report without a `findings` list (`{}`, or only a `status`) ends the round `CANCELLED` as trouble with the review tool, and says what the report lacks (#200). It was shown as `verified and reviewed with no blocking finding`, and only the approval was refused. `{"findings": []}` is a finished review, as before.
+- When a commit fails verify and its review could not be done either, the round still ends `FAILED`, and its reason now says both. The trouble with the review tool was left out.
+
 ## v6.9.0 — 2026-12-24（送审时测试和审查同时跑，测试失败直接说原因）
 
 > **Published.** `@haiyangbg/buildbeat@6.9.0` was published on 2026-12-24 from `main` (release PR #202, merge commit `a78bf09`, annotated tag `v6.9.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.9.0` (run 51498831367; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.9.0, integrity `sha512-yvSTOIQuOvJmXm8A4GYBDjF9RSboIfdBaspTeUNdVgVfVdhvKT/RZnwJUqrJ1oFH4+y7KSfco8JR58cjxqBLZw==`, shasum `1c86c56b02eb69d4240edbb80760ec861c0ed6cf`, 125 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.9.0` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified. The Claude Code plugin is 0.16.0.

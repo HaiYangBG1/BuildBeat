@@ -328,6 +328,10 @@ test("a tooling failure ends the run CANCELLED, which is no verdict on the commi
       config: ["workers:", "  reviewer:", "    command: sh", "    args:", "      - -c", "      - echo looks fine"],
       reason: /worker infrastructure failure at review: the reviewer exited 0 without writing a report/,
     },
+    "the reviewer's report does not say what it found": {
+      config: ["workers:", "  reviewer:", "    command: sh", "    args:", "      - -c", "      - echo {} > $BUILDBEAT_OUTPUT"],
+      reason: /worker infrastructure failure at review: the reviewer's report has no "findings" list/,
+    },
     "the reviewer exits non-zero": {
       config: ["workers:", "  reviewer:", "    command: sh", "    args:", "      - -c", "      - exit 3"],
       reason: /worker infrastructure failure at review: exit 3 without a verdict; not a candidate defect/,
