@@ -18,6 +18,8 @@ for (const [label, result, detail, cause] of [
   ["a reviewer crash", { exitCode: null, signal: "SIGKILL" }, "crashed", /at review: crashed; not a candidate defect/],
   ["garbage reviewer output", { envelope: "LGTM, no JSON here" }, "invalid-output", /at review: output is not a worker envelope; not a candidate defect/],
   ["findings without a severity", { envelope: { findings: [{ summary: "something" }] } }, "invalid-output", /at review: output is not a worker envelope/],
+  ["a report without findings", { envelope: {} }, "invalid-output", /at review: the reviewer's report has no "findings" list; a review that found nothing writes "findings": \[\]; not a candidate defect/],
+  ["a report with nothing but a status", { envelope: { status: "succeeded" } }, "invalid-output", /has no "findings" list/],
 ]) {
   test(`${label} ends the run CANCELLED: no verdict, no finding, nothing to approve`, async () => {
     const { root, work } = fixture({ prefix: "bb-infra-" });
@@ -45,3 +47,11 @@ for (const [label, result, detail, cause] of [
     assert.equal(again.state.pendingHuman.subject.candidate, sha);
   });
 }
+
+test("an empty findings list is a finished review, and what verify writes needs none", async () => {
+  const { root, work } = fixture({ prefix: "bb-infra-" });
+  commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  const { state } = await reviewWith(root, work, { verifier: worker({ envelope: {} }), reviewer: worker({ envelope: { findings: [] } }) });
+  assert.equal(state.run.status, "WAITING_HUMAN");
+  assert.deepEqual(state.evidence.filter((item) => item.kind === "review").map((item) => item.status), ["passed"]);
+});
