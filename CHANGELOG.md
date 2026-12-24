@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.9.1 — 2026-12-24（审查工具交空报告，不再显示审查通过）
 
 - A review report without a `findings` list (`{}`, or only a `status`) ends the round `CANCELLED` as trouble with the review tool, and says what the report lacks (#200). It was shown as `verified and reviewed with no blocking finding`, and only the approval was refused. `{"findings": []}` is a finished review, as before.
 - When a commit fails verify and its review could not be done either, the round still ends `FAILED`, and its reason now says both. The trouble with the review tool was left out.
