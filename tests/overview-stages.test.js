@@ -7,7 +7,7 @@ import { rejectReview } from "../src/runtime/decisions.js";
 import { computeOverview, renderOverview } from "../src/runtime/overview.js";
 import { addWork, commit, emptyRepo, reviewWith, write } from "./support/review.js";
 
-test("a merged commit behind an earlier version's CANCELLED run reads as MERGED; a rejected review of this version does not", () => {
+test("a merged commit behind an earlier version's CANCELLED run reads as MERGED; a rejected review of this version does not", async () => {
   // Once a run's review budget ran out, the work was finished outside the
   // run, the commit shipped and the run was cancelled: status said the
   // shipped work was STOPPED_CANCELLED. Such runs only exist in records
@@ -39,7 +39,7 @@ test("a merged commit behind an earlier version's CANCELLED run reads as MERGED;
   // so being there says nothing: rejected is stopped, not merged.
   addWork(root, "WORK-N");
   commit(root, "change for WORK-N\n\nWork: WORK-N", { "src/other.txt": "done\n" });
-  reviewWith(root, "WORK-N");
+  await reviewWith(root, "WORK-N");
   rejectReview(root, "WORK-N", { by: "owner", as: "human", reason: "not this way" });
   const [rejected] = computeOverview(root, { work: "WORK-N" });
   assert.equal(rejected.stage, "STOPPED_CANCELLED");

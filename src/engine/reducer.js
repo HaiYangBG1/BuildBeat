@@ -133,7 +133,8 @@ export function applyEvent(state, event) {
           `no running attempt ${data.attempt} for step ${data.step} to finish`,
         );
       }
-      next.steps[data.step].status = data.status === "succeeded" ? "SUCCEEDED" : "FAILED";
+      next.steps[data.step].status =
+        data.status === "succeeded" ? "SUCCEEDED" : data.status === "stopped" ? "CANCELLED" : "FAILED";
       next.steps[data.step].detail = data.status;
       if (data.infra === true) {
         // A worker-infrastructure failure (backend outage, timeout, garbage
@@ -143,7 +144,10 @@ export function applyEvent(state, event) {
       if (data.free === true) {
         next.steps[data.step].freeAttempts = (step.freeAttempts ?? 0) + 1;
       }
-      next.currentStep = null;
+      // Verify and review of one commit run next to each other.
+      next.currentStep = state.run.pass
+        ? (Object.keys(next.steps).find((id) => next.steps[id].status === "RUNNING") ?? null)
+        : null;
       break;
     }
     case "CANDIDATE_PINNED": {

@@ -138,7 +138,7 @@ test("a review refuses a config its commit does not carry, and names the file", 
     assert.match(result.err, new RegExp(`^error: ${files} from the version in commit \\w{7}; commit the change or undo it, then review again`));
     nothingRecorded(root);
   };
-  await t.test("the project's, edited", () => {
+  await t.test("the project's, edited", async () => {
     const { root } = fixture();
     commit(root, "add the feature", { "src/feature.txt": "hello\n" });
     write(root, "delivery/run-config.yaml", PROJECT_CONFIG.replace("test -f src/feature.txt", "true"));
@@ -158,7 +158,7 @@ test("a review refuses a config its commit does not carry, and names the file", 
     const committed = review(root);
     assert.equal(committed.status, 0, committed.all);
   });
-  await t.test("the work's, added, or both", () => {
+  await t.test("the work's, added, or both", async () => {
     const { root } = fixture();
     commit(root, "add the feature", { "src/feature.txt": "hello\n" });
     write(root, CONFIG_REF, yaml(["requireScreenshot: false"]));
@@ -166,13 +166,13 @@ test("a review refuses a config its commit does not carry, and names the file", 
     write(root, "delivery/run-config.yaml", `${PROJECT_CONFIG}maxReviewSeverity: P3\n`);
     refused(root, `delivery/run-config\\.yaml and ${CONFIG_REF} differ`);
   });
-  await t.test("the work's, removed", () => {
+  await t.test("the work's, removed", async () => {
     const { root } = fixture({ workConfig: yaml(SCOPE) });
     commit(root, "add the feature and more", { "src/feature.txt": "hello\n", "docs/extra.md": "extra\n" });
     rmSync(join(root, CONFIG_REF));
     refused(root, `${CONFIG_REF} differs`);
   });
-  await t.test("one Git is told to ignore", () => {
+  await t.test("one Git is told to ignore", async () => {
     const { root } = fixture({ projectConfig: null });
     commit(root, "add the feature", { "src/feature.txt": "hello\n", ".gitignore": ".buildbeat/\ndelivery/run-config.yaml\n" });
     write(root, "delivery/run-config.yaml", PROJECT_CONFIG);
@@ -241,7 +241,7 @@ test("what merging the mainline brings in is not the work's change", () => {
   assert.deepEqual(outside(root), ["docs/new.md"]);
 });
 
-test("what a branch underneath changed is not the work's change", () => {
+test("what a branch underneath changed is not the work's change", async () => {
   const repo = cloned();
   const { root } = repo;
   const lines = (first, last) => `${[first, 2, 3, 4, 5, 6, 7, last].join("\n")}\n`;
@@ -268,14 +268,14 @@ test("what a branch underneath changed is not the work's change", () => {
     told = input.base;
     return { envelope: { findings: [] } };
   });
-  assert.equal(reviewWith(root, WORK, { base, reference, reviewer, allowedPaths: ["src"] }).state.terminal, null);
+  assert.equal((await reviewWith(root, WORK, { base, reference, reviewer, allowedPaths: ["src"] })).state.terminal, null);
   assert.equal(git(root, ["diff", reference, told]), "");
 
   // The work's own change to a file of theirs or of the lower work counts,
   // until it is undone. One that takes the mainline's version lands nothing.
   commit(root, "touch them", { "docs/lower.md": "lower, mine\n", "docs/both.md": lines(1, "theirs"), "docs/new.md": null });
   assert.deepEqual(outside(root), ["docs/lower.md", "docs/new.md"]);
-  assert.match(reviewWith(root, WORK, { ...start(root), allowedPaths: ["src"] }).state.terminal.reason, /outside the allowed scope: docs\/lower\.md, docs\/new\.md$/);
+  assert.match((await reviewWith(root, WORK, { ...start(root), allowedPaths: ["src"] })).state.terminal.reason, /outside the allowed scope: docs\/lower\.md, docs\/new\.md$/);
   commit(root, "leave them", { "docs/lower.md": "lower\n", "docs/both.md": lines("lower", "theirs"), "docs/new.md": "new\n" });
   assert.deepEqual(outside(root), []);
 
@@ -325,18 +325,18 @@ test("the mainline is the remote's default branch, whatever its name and however
     commit(repo.root, "add the feature", { "src/feature.txt": "hello\n" });
     assert.deepEqual(outside(repo.root), []);
   };
-  await t.test("another name", () => {
+  await t.test("another name", async () => {
     const repo = cloned({ main: "trunk" });
     onFeature(repo);
     assert.equal(start(repo.root).mainline, "origin/trunk");
   });
-  await t.test("a remote that does not say which branch is the default", () => {
+  await t.test("a remote that does not say which branch is the default", async () => {
     const repo = cloned({ main: "master" });
     onFeature(repo);
     git(repo.root, ["remote", "set-head", "origin", "--delete"]);
     assert.equal(start(repo.root).mainline, "origin/master");
   });
-  await t.test("a local main left behind, or ahead", () => {
+  await t.test("a local main left behind, or ahead", async () => {
     const repo = cloned();
     onFeature(repo);
     assert.notEqual(head(repo.root, "main"), head(repo.root, "origin/main"));
@@ -345,7 +345,7 @@ test("the mainline is the remote's default branch, whatever its name and however
     commit(repo.root, "polish", { "src/feature.txt": "hello!\n" });
     assert.equal(start(repo.root).mainline, "origin/main");
   });
-  await t.test("no remote: the local main, unless it holds the commit itself", () => {
+  await t.test("no remote: the local main, unless it holds the commit itself", async () => {
     const { root, base } = fixture();
     commit(root, "add the feature", { "src/feature.txt": "hello\n" });
     assert.deepEqual(start(root), whole(base));

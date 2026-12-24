@@ -14,10 +14,10 @@ import { EventLedger } from "../src/storage/event-ledger.js";
 import { commit, fixture, reviewWith, worker } from "./support/review.js";
 
 // Reviews a commit with a reviewer that returns `result` (see worker()).
-function reviewOutcome(result) {
+async function reviewOutcome(result) {
   const { root, work } = fixture({ prefix: "bb-replay-followups-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const reviewed = reviewWith(root, work, { reviewer: worker(result) });
+  const reviewed = await reviewWith(root, work, { reviewer: worker(result) });
   const events = EventLedger.open(reviewed.ledgerPath).events;
   const finished = events.filter((event) => event.type === "STEP_FINISHED" && event.data.step === "review");
   return { state: reviewed.state, events, finished: finished.at(-1) };
@@ -25,8 +25,8 @@ function reviewOutcome(result) {
 
 const MISSING = "the reviewer exited 0 without writing a report to $BUILDBEAT_OUTPUT (stdout is not read)";
 
-test("a review that exits 0 without a report ends as a tooling failure", () => {
-  const { state, events, finished } = reviewOutcome({});
+test("a review that exits 0 without a report ends as a tooling failure", async () => {
+  const { state, events, finished } = await reviewOutcome({});
   assert.equal(finished.data.status, "invalid-output");
   assert.equal(finished.data.infra, true);
   assert.equal(finished.data.reason, MISSING);
@@ -40,9 +40,9 @@ test("a review that exits 0 without a report ends as a tooling failure", () => {
     "no review evidence for a review that reported nothing");
 });
 
-test("a report printed only to stdout is pointed at $BUILDBEAT_OUTPUT", () => {
+test("a report printed only to stdout is pointed at $BUILDBEAT_OUTPUT", async () => {
   const report = JSON.stringify({ findings: [{ severity: "P1", summary: "printed to stdout only" }] });
-  const { state, finished } = reviewOutcome({ stdout: report });
+  const { state, finished } = await reviewOutcome({ stdout: report });
   assert.equal(finished.data.status, "invalid-output");
   assert.equal(
     finished.data.reason,
@@ -51,8 +51,8 @@ test("a report printed only to stdout is pointed at $BUILDBEAT_OUTPUT", () => {
   assert.equal(state.terminal.status, "CANCELLED");
 });
 
-test("a review that hands in an empty report still passes", () => {
-  const { state, events, finished } = reviewOutcome({ envelope: { findings: [] } });
+test("a review that hands in an empty report still passes", async () => {
+  const { state, events, finished } = await reviewOutcome({ envelope: { findings: [] } });
   assert.equal(finished.data.status, "succeeded");
   assert.equal(finished.data.reason, undefined);
   assert.equal(state.pendingHuman.kind, "final-decision");

@@ -2,7 +2,7 @@
 
 [简体中文](04-adapter-guide.md)
 
-The verifier and the reviewer are each one command in the config, run in a temporary checkout of the commit. The model, authentication and capability come from the tool you use. The shipped `templates/envelope/worker.sh` passes the prompt to the review tool as the last argument and hands its output back; to change tools, change only the command after `--`.
+The verifier and the reviewer are each one command in the config. They run at the same time, each in a temporary checkout of the commit of its own, and do not see what the other installs or writes. The model, authentication and capability come from the tool you use. The shipped `templates/envelope/worker.sh` passes the prompt to the review tool as the last argument and hands its output back; to change tools, change only the command after `--`.
 
 What the runtime gives a command:
 

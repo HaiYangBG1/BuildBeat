@@ -40,18 +40,18 @@ test("a work.md nobody accepted yet shows as a draft, and looking writes nothing
   assert.equal(git(root, ["status", "--porcelain"]), "");
 });
 
-test("status of one work shows that work only", () => {
+test("status of one work shows that work only", async () => {
   const { root } = fixture({ prefix: "bb-simple-" });
   addWork(root, "WORK-B");
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  assert.equal(reviewWith(root, WORK).runId, "RUN-A-01");
-  assert.equal(reviewWith(root, "WORK-B").runId, "RUN-B-01");
+  assert.equal((await reviewWith(root, WORK)).runId, "RUN-A-01");
+  assert.equal((await reviewWith(root, "WORK-B")).runId, "RUN-B-01");
   const scoped = cli(["status", "--repo", root, "--work", WORK]).out;
   assert.match(scoped, /RUN-A-01/);
   assert.doesNotMatch(scoped, /WORK-B|RUN-B/);
 });
 
-test("a run id that only shares the prefix of the work's runs is not counted as one of them", () => {
+test("a run id that only shares the prefix of the work's runs is not counted as one of them", async () => {
   const { root, base } = fixture({ prefix: "bb-simple-" });
   const other = new EventLedger(ledgerPath(root, "RUN-A-OTHER-01"));
   other.append({
@@ -63,7 +63,7 @@ test("a run id that only shares the prefix of the work's runs is not counted as 
   });
   const before = readFileSync(ledgerPath(root, "RUN-A-OTHER-01"), "utf8");
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const result = reviewWith(root, WORK);
+  const result = await reviewWith(root, WORK);
   assert.equal(result.runId, "RUN-A-01");
   assert.equal(result.state.run.work, WORK);
   assert.equal(result.state.pendingHuman.transition, "enter-wait-merge");
@@ -107,10 +107,10 @@ test("a run an earlier version left waiting stays readable and cannot be approve
   assert.equal(row.latest.status, "WAITING_HUMAN");
 });
 
-test("an approval is held to the severity floor frozen when the commit was reviewed", () => {
+test("an approval is held to the severity floor frozen when the commit was reviewed", async () => {
   const { root } = fixture({ prefix: "bb-simple-" });
   const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const reviewed = reviewWith(root, WORK, {
+  const reviewed = await reviewWith(root, WORK, {
     findings: [{ severity: "P2", summary: "src/feature.txt:1 needs a clearer label" }],
     checks: { maxSeverity: "P3" },
   });
@@ -130,10 +130,10 @@ test("an approval is held to the severity floor frozen when the commit was revie
   assert.equal(state.terminal, null);
 });
 
-test("a checkout that fails the start check is discarded before anything is recorded", () => {
+test("a checkout that fails the start check is discarded before anything is recorded", async () => {
   const { root } = fixture({ prefix: "bb-simple-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  assert.throws(
+  await assert.rejects(
     () => reviewWith(root, WORK, {
       runId: "RUN-A-01",
       verifyCheckout: () => {
@@ -146,7 +146,7 @@ test("a checkout that fails the start check is discarded before anything is reco
   assert.equal(git(root, ["branch", "--list", "run/RUN-A-01"]), "");
   assert.equal(existsSync(ledgerPath(root, "RUN-A-01")), false);
   // The same run id is free again.
-  const started = reviewWith(root, WORK, { runId: "RUN-A-01" });
+  const started = await reviewWith(root, WORK, { runId: "RUN-A-01" });
   assert.equal(started.state.run.id, "RUN-A-01");
   assert.equal(started.state.run.status, "WAITING_HUMAN");
 });

@@ -14,6 +14,9 @@ import {
   readFindingsFile,
 } from "../runtime/findings.js";
 export class PolicyError extends Error {}
+// The review stopped verify (orchestrator.js): there is nothing to approve on.
+const VERIFY_STOPPED =
+  "verify was stopped when the review found something to fix; once every blocking finding is dismissed, review this commit again and only verify runs";
 const GRADES = { L0: 0, L1: 1, L2: 2, L3: 3, L4: 4 };
 const SEVERITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
 export function sha256Text(text) {
@@ -159,6 +162,14 @@ export function reviewClear(atMost, ctx) {
       : `no findings above ${atMost}`,
   };
 }
+// Whether nothing a run's review found keeps its commit from an approval.
+export function reviewStands(repoRoot, state, candidate) {
+  return reviewClear(state.run.deliveryChecks?.maxSeverity ?? "P2", {
+    state,
+    candidate,
+    workDir: join(repoRoot, "delivery", "work", state.run.work),
+  }).ok === true;
+}
 // Nobody reviewed a verify-only commit, so every finding of the work above the
 // floor, fixed or not, holds it until a person dismisses it (owner's choice).
 export function verifyOnlyBlockers(rows, atMost) {
@@ -197,6 +208,8 @@ export function mergeChecks(
     { kind: "command", minGrade: "L2", step: "verify" },
     ctx,
   );
+  if (verdict.ok !== true && ctx.state?.steps?.verify?.detail === "stopped")
+    verdict = { ...verdict, why: VERIFY_STOPPED };
   if (verdict.ok === true && requireAcceptance) verdict = workAccepted(ctx);
   // UI work proves its real render: screenshots the verify step left for
   // this commit (lessons.md "静态稿拍板 → 返工螺旋").

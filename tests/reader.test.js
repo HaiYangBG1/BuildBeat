@@ -87,9 +87,9 @@ test("a reader of work.md is not checked by machine, with or without commits and
   assert.deepEqual(runReaderTest({ repoRoot: root, workId: WORK, adapter: reader(WORK_ANSWERS) }).checks, []);
 });
 
-test("a reader of result.md is checked on the approved commit and on the write-back lines Git confirms", () => {
+test("a reader of result.md is checked on the approved commit and on the write-back lines Git confirms", async () => {
   const { root } = fixture({ prefix: "bb-reader-" });
-  const { sha } = approved(root, WORK);
+  const { sha } = await approved(root, WORK);
   const noted = commit(root, "docs: notes", { "docs/notes.md": "a rule\n" });
   const merge = commit(root, "later work on main", { "README.md": "more\n" });
   write(root, `delivery/work/${WORK}/result.md`, `# ${WORK}\n\nShipped.\n\n## Written into the project\n- docs/notes.md @ ${noted.slice(0, 7)} — the rule\n- docs/missing.md @ ${noted.slice(0, 7)} — not in that commit\n`);

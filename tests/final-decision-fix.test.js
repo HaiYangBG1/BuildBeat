@@ -32,10 +32,10 @@ afterEach(() => {
   Object.assign(process.env, savedGitEnvironment);
 });
 
-test("the runtime reviews a commit and records its approval", () => {
+test("the runtime reviews a commit and records its approval", async () => {
   const { root, work } = fixture();
   const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const reviewed = reviewWith(root, work);
+  const reviewed = await reviewWith(root, work);
   assert.equal(reviewed.candidate, sha);
   assert.equal(reviewed.state.pendingHuman.kind, "final-decision");
   const approved = approveReview(root, work, { candidate: sha, by: "owner", as: "human" });
@@ -151,7 +151,7 @@ function statusOf(root, ...args) {
 }
 const history = (root, ...args) => cli(["history", "--repo", root, "--path", "src/feature.txt", ...args]).out;
 
-test("a repair adopted at the merge decision is shown as a hand-in, not as a merge approval", () => {
+test("a repair adopted at the merge decision is shown as a hand-in, not as a merge approval", async () => {
   const { root, work, sha } = handedIn();
   const views = [statusOf(root), statusOf(root, "--work", work), statusOf(root, "--run", OLD_RUN)];
   for (const view of views) assert.doesNotMatch(view, /merge approved by an AI session/);
@@ -167,7 +167,7 @@ test("a repair adopted at the merge decision is shown as a hand-in, not as a mer
 
   // The session approving the merge itself is still called out, by that
   // approval's reference.
-  const reviewed = reviewWith(root, work);
+  const reviewed = await reviewWith(root, work);
   assert.deepEqual(reviewed.superseded, [OLD_RUN]);
   const approval = approveReview(root, work, { actor: SESSION, candidate: sha });
   assert.equal(approval.state.terminal.status, "SUCCEEDED");
@@ -182,9 +182,9 @@ test("a repair adopted at the merge decision is shown as a hand-in, not as a mer
   assert.match(history(root), new RegExp(`^ {4}approved: \\S+ by claude-code \\(AI session\\) \\(${reviewed.runId}\\)$`, "m"));
 });
 
-test("after a hand-in, a person's merge approval leaves no AI-approval note", () => {
+test("after a hand-in, a person's merge approval leaves no AI-approval note", async () => {
   const { root, work, sha } = handedIn();
-  const reviewed = reviewWith(root, work);
+  const reviewed = await reviewWith(root, work);
   approveReview(root, work, { by: "owner", as: "human", candidate: sha });
   for (const view of [statusOf(root), statusOf(root, "--work", work), statusOf(root, "--run", reviewed.runId)]) {
     assert.doesNotMatch(view, /merge approved by an AI session/);

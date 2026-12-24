@@ -14,14 +14,14 @@ import { acceptWork } from "../src/runtime/decisions.js";
 import { addWork, commit, fixture, git, reviewWith } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
 
-test("a review blocked by the repository lock names the process that holds it", () => {
+test("a review blocked by the repository lock names the process that holds it", async () => {
   // Real incident: a session waited 3h23m behind another work's run with
   // only "another run is active" to go on.
   const { root, work } = fixture({ prefix: "bb-lock-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   acquireLock(root, "active-run", { repository: true });
   try {
-    assert.throws(
+    await assert.rejects(
       () => reviewWith(root, work),
       (error) =>
         error instanceof OrchestratorError &&
@@ -37,7 +37,7 @@ test("a review blocked by the repository lock names the process that holds it", 
     releaseLock(root, "active-run", { repository: true });
   }
   // Once the holder is done the same review goes through.
-  assert.equal(reviewWith(root, work).state.run.status, "WAITING_HUMAN");
+  assert.equal((await reviewWith(root, work)).state.run.status, "WAITING_HUMAN");
 });
 
 // WORK-WORKTREE-LOCK: the git worktrees of one repository are one
@@ -52,12 +52,12 @@ function secondWorktree(root) {
   return other;
 }
 
-test("a review in one worktree waits for no review in another worktree of the same repository", () => {
+test("a review in one worktree waits for no review in another worktree of the same repository", async () => {
   const { root } = fixture({ prefix: "bb-lock-" });
   const other = secondWorktree(root);
   acquireLock(root, "active-run", { repository: true });
   try {
-    assert.throws(
+    await assert.rejects(
       () => reviewWith(other, "WORK-B"),
       (error) =>
         error instanceof OrchestratorError &&
@@ -69,7 +69,7 @@ test("a review in one worktree waits for no review in another worktree of the sa
   } finally {
     releaseLock(root, "active-run", { repository: true });
   }
-  assert.equal(reviewWith(other, "WORK-B").state.run.status, "WAITING_HUMAN");
+  assert.equal((await reviewWith(other, "WORK-B")).state.run.status, "WAITING_HUMAN");
 });
 
 test("the repository locks are shared by its worktrees; a run's own lock stays in its checkout", () => {
@@ -84,7 +84,7 @@ test("the repository locks are shared by its worktrees; a run's own lock stays i
   assert.ok(!lockPathFor(root, "active-run", { repository: true }).startsWith(join(root, ".buildbeat")));
 });
 
-test("a review from another worktree does not reuse a run number whose branch is still there", () => {
+test("a review from another worktree does not reuse a run number whose branch is still there", async () => {
   // A killed review leaves its run branch, shared by every worktree, while
   // its ledger stays in its own checkout: another worktree numbered its run
   // onto that branch and could not start.
@@ -97,12 +97,12 @@ test("a review from another worktree does not reuse a run number whose branch is
 
   acceptWork(other, work, { by: "owner", as: "human" });
   commit(other, "add the feature here", { "src/feature.txt": "hello\n" });
-  const second = reviewWith(other, work);
+  const second = await reviewWith(other, work);
   assert.equal(second.runId, "RUN-A-02");
   assert.equal(second.state.run.status, "WAITING_HUMAN");
 });
 
-test("a review killed in one worktree leaves the repository lock, and another worktree takes it over", () => {
+test("a review killed in one worktree leaves the repository lock, and another worktree takes it over", async () => {
   const { root } = fixture({ prefix: "bb-lock-" });
   const other = secondWorktree(root);
   // What the killed review in the first worktree left: the shared lock,
@@ -113,7 +113,7 @@ test("a review killed in one worktree leaves the repository lock, and another wo
   writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: gone, host: hostname(), acquiredAt: "2026-01-01T00:00:00.000Z", command: "review" }));
   git(root, ["branch", "run/RUN-B-01"]);
 
-  const result = reviewWith(other, "WORK-B");
+  const result = await reviewWith(other, "WORK-B");
   assert.equal(result.runId, "RUN-B-02");
   assert.equal(result.state.run.status, "WAITING_HUMAN");
   assert.equal(existsSync(lock), false);

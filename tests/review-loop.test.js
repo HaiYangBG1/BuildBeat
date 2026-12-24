@@ -24,8 +24,8 @@ test("a report that is not a valid envelope is a tooling failure, not a verdict 
     "a finding without a severity": JSON.stringify({ findings: [{ summary: "something is off" }] }),
   };
   for (const [name, text] of Object.entries(reports)) {
-    await t.test(name, () => {
-      const result = reviewWith(root, work, {
+    await t.test(name, async () => {
+      const result = await reviewWith(root, work, {
         reviewer: worker(({ outputPath }) => {
           writeFileSync(outputPath, text);
           return {};

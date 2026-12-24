@@ -86,10 +86,10 @@ test("review, status, decide and history never print or record the repository's 
   assertNoHostPath(check.all, root, "check");
 });
 
-test("the pending list of status names a placeholder when the repository is reached through a symlink", () => {
+test("the pending list of status names a placeholder when the repository is reached through a symlink", async () => {
   const { root } = fixture({ prefix: "bb-cli-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  assert.equal(reviewWith(root, WORK).state.run.status, "WAITING_HUMAN");
+  assert.equal((await reviewWith(root, WORK)).state.run.status, "WAITING_HUMAN");
   const works = cli(["status", "--repo", root]);
   assert.equal(works.status, 0, works.all);
   assert.match(works.out, /^ {4}next: buildbeat decide --repo <repo-path> --work WORK-A --action approve /m);
@@ -123,7 +123,7 @@ test("a worker's env: and inheritEnv reach it as check describes them", async (t
   const verifier = (lines) => yaml(["workers:", "  verifier:", "    command: bash", ...lines]);
   const run = (root, args) => cli(args, { env: hostEnv, cwd: root });
 
-  await t.test("env: adds variables to the allowlist; host variables stay out", () => {
+  await t.test("env: adds variables to the allowlist; host variables stay out", async () => {
     const { root } = fixture({
       prefix: "bb-cli-env-",
       workConfig: verifier([
@@ -142,7 +142,7 @@ test("a worker's env: and inheritEnv reach it as check describes them", async (t
     assert.match(reviewed.out, /status: WAITING_HUMAN/);
   });
 
-  await t.test("inheritEnv: true hands over the host's environment, and check says so", () => {
+  await t.test("inheritEnv: true hands over the host's environment, and check says so", async () => {
     const { root } = fixture({
       prefix: "bb-cli-env-inherit-",
       workConfig: verifier([

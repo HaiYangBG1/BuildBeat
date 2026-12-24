@@ -359,7 +359,7 @@ export function renderPrBody(repoRoot, workId) {
           /(?:^|\/)verify-[0-9]+\.log$/.test(item.ref ?? ""),
       );
     lines.push(
-      `- **Verification**: ${latestVerify ? `${latestVerify.status} (${latestVerify.grade ?? "?"})` : "not recorded"}`,
+      `- **Verification**: ${latestVerify ? `${latestVerify.status} (${latestVerify.grade ?? "?"})` : latest.status === "WAITING_HUMAN" ? "stopped when the review found something to fix" : "not recorded"}`,
     );
     const screenshots = latestVerify
       ? latest.evidence.filter(

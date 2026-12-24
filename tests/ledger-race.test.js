@@ -56,10 +56,10 @@ test("a writer keeps appending after its own writes", (t) => {
 });
 
 // A real repository with one reviewed commit waiting for the decision on it.
-function waitingRun() {
+async function waitingRun() {
   const { root, work } = fixture({ prefix: "bb-ledger-race-" });
   const sha = commit(root, "add the feature", { "src/feature.txt": "hello\n" });
-  const reviewed = reviewWith(root, work);
+  const reviewed = await reviewWith(root, work);
   assert.equal(reviewed.state.pendingHuman.transition, "enter-wait-merge");
   return { root, work, sha, runId: reviewed.runId, ledgerPath: reviewed.ledgerPath };
 }
@@ -94,7 +94,7 @@ function intact(ledgerPath) {
 }
 
 test("five concurrent approvals: exactly one lands and the ledger stays intact", async () => {
-  const f = waitingRun();
+  const f = await waitingRun();
   const approve = decide(f, "--action", "approve", "--candidate", f.sha);
   const results = await race(Array.from({ length: 5 }, () => approve), 3);
   const ledger = intact(f.ledgerPath);
@@ -112,7 +112,7 @@ test("five concurrent approvals: exactly one lands and the ledger stays intact",
 });
 
 test("reject racing approve: one decision lands, the run ends once and the ledger stays intact", async () => {
-  const f = waitingRun();
+  const f = await waitingRun();
   const results = await race([
     decide(f, "--action", "approve", "--candidate", f.sha),
     decide(f, "--action", "reject", "--reason", "race"),
@@ -169,8 +169,8 @@ function interleave(t, ledgerPath, competingWrite) {
   return { outcome, restore: () => (EventLedger.open = open) };
 }
 
-test("an approval cannot be written through a read another session wrote past", (t) => {
-  const f = waitingRun();
+test("an approval cannot be written through a read another session wrote past", async (t) => {
+  const f = await waitingRun();
   const { outcome, restore } = interleave(t, f.ledgerPath, () =>
     rejectReview(f.root, f.work, { by: "other-session", as: "human", reason: "raced" }),
   );

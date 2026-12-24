@@ -72,13 +72,15 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
           cost.workerMs += ms;
           // A step closed by a later review (after RUN_INTERRUPTED), long
           // after its process died: that time ran nothing.
-          if (!interrupted) {
+          // Neither is a step that was stopped half way: its time says
+          // nothing about how long the step takes.
+          if (!interrupted && event.data.status !== "stopped") {
             cost.stepMs[event.data.step] = (cost.stepMs[event.data.step] ?? 0) + ms;
           }
         }
         open.delete(key);
       }
-      if (event.data.step === "review") {
+      if (event.data.step === "review" && event.data.status !== "stopped") {
         cost.reviewRounds += 1;
       }
       if (event.data.infra === true) {
@@ -162,18 +164,31 @@ export function reviewerReports(evidence) {
   );
 }
 
-// The review a run finished: "failed" when it raised a blocking finding,
-// "passed" when it raised none. A run that ended CANCELLED without ever
-// asking a person ended on broken tooling, so its report is no verdict (a
-// reviewer that timed out may have written one first); a run a person
-// rejected also ends CANCELLED, after its review was done. Only runs this
-// version made count (pass: true, one review each): earlier versions
-// retried and waited within a run, and their records cannot tell which
-// report was a finished review.
-function reviewOutcomes({ id, startedAt, evidence, terminal, humanWaits }) {
+export function verifyLogs(evidence) {
+  return (evidence ?? []).filter(
+    (item) => item.kind === "command" && /(?:^|\/)verify-\d+\.log$/.test(String(item.ref ?? "")),
+  );
+}
+
+// The reports of a run that are finished reviews. In a run that ended
+// CANCELLED without ever asking a person the tooling broke. When its verify
+// had passed, that was the reviewer, and earlier versions recorded what a
+// reviewer that timed out had written first: no verdict. When it had not, it
+// was verify, beside a review that was done. A run a person rejected also ends
+// CANCELLED, after its review was done.
+export function finishedReviews(evidence, terminal, humanWaits) {
   const reviews = reviewerReports(evidence);
-  if (terminal?.status === "CANCELLED" && !(humanWaits > 0)) reviews.pop();
-  return reviews.map((item, index) => ({ id, index, startedAt, outcome: item.status }));
+  const reviewerBroke =
+    terminal?.status === "CANCELLED" && !(humanWaits > 0) && verifyLogs(evidence).at(-1)?.status === "passed";
+  return reviewerBroke ? reviews.slice(0, -1) : reviews;
+}
+
+// The review a run finished: "failed" when it raised a blocking finding,
+// "passed" when it raised none. Only runs this version made count (pass: true,
+// one review each): earlier versions retried and waited within a run, and
+// their records cannot tell which report was a finished review.
+function reviewOutcomes({ id, startedAt, evidence, terminal, humanWaits }) {
+  return finishedReviews(evidence, terminal, humanWaits).map((item, index) => ({ id, index, startedAt, outcome: item.status }));
 }
 
 // How many of the latest reviews in a row raised a blocking finding. A run
@@ -222,14 +237,14 @@ export function largeDiffAdvisory(lines) {
 
 // Escalation packet printed under `stop:` so a person can rule on remaining
 // blocking findings in one pass instead of continuing mechanical fix rounds.
-export function renderBlockingEscalation({ repoRoot, workId, repoLabel, findings = [] }) {
+export function renderBlockingEscalation({ repoRoot, workId, repoLabel, findings = [], atMost = "P2" }) {
   const rows = readFindingsAccount(repoRoot, workId);
   const adjudicated = latestAdjudications(rows);
   const blocking = findings.filter((finding) => {
     const verdict = adjudicated.get(fingerprintFinding(finding));
     if (verdict?.action === "dismiss") return false;
     if (isPreExisting(finding) && verdict?.action !== "accept") return false;
-    return finding.severity === "P0" || finding.severity === "P1";
+    return finding.severity === "P0" || finding.severity === "P1" || finding.severity < atMost;
   });
   const lines = [];
   for (const finding of blocking) {

@@ -101,18 +101,19 @@ test("changes over 1000 lines outside the work folder print a non-blocking split
   assert.match(bigOut.out, /status: WAITING_HUMAN/);
 });
 
-test("a round that reviewed nothing is skipped; a clean review ends the streak", () => {
+test("a round that reviewed nothing is skipped; a clean review ends the streak", async () => {
   const { root, work } = fixture({ prefix: "bb-circling-" });
   const p1 = [{ severity: "P1", summary: "wrong" }];
   for (let n = 0; n < 2; n += 1) {
     commit(root, `try\n\nWork: ${work}`, { "src/feature.txt": `try ${n}\n` });
-    reviewWith(root, work, { findings: p1 });
+    await reviewWith(root, work, { findings: p1 });
   }
   assert.equal(computeWorkCost(root, work).blockingStreak, 2);
 
-  // Verification fails: nothing was reviewed, the streak stands.
+  // Verification fails and the reviewer broke: nothing was reviewed, the
+  // streak stands.
   commit(root, `broken\n\nWork: ${work}`, { "src/feature.txt": "broken\n" });
-  const failed = reviewWith(root, work, { verifier: worker({ exitCode: 1 }) });
+  const failed = await reviewWith(root, work, { verifier: worker({ exitCode: 1 }), reviewer: worker({ exitCode: 3 }) });
   assert.equal(failed.state.terminal.status, "FAILED");
   assert.equal(computeWorkCost(root, work).blockingStreak, 2);
 
@@ -130,23 +131,23 @@ test("a round that reviewed nothing is skipped; a clean review ends the streak",
   assert.equal(statusRow(root, work).blockingStreak, 1);
 });
 
-test("only reviews the reviewer finished count: not a verifier's report, not a reviewer that timed out", () => {
+test("only reviews the reviewer finished count: not a verifier's report, not a reviewer that timed out", async () => {
   const { root, work } = fixture({ prefix: "bb-circling-" });
   const p1 = [{ severity: "P1", summary: "wrong" }];
   for (let n = 0; n < 3; n += 1) {
     commit(root, `try\n\nWork: ${work}`, { "src/feature.txt": `try ${n}\n` });
-    reviewWith(root, work, { findings: p1 });
+    await reviewWith(root, work, { findings: p1 });
   }
   // The reviewer wrote a report, then timed out: the tooling broke.
   commit(root, `slow\n\nWork: ${work}`, { "src/feature.txt": "slow\n" });
-  const slow = reviewWith(root, work, { reviewer: worker({ timedOut: true, exitCode: null, envelope: { findings: p1 } }) });
+  const slow = await reviewWith(root, work, { reviewer: worker({ timedOut: true, exitCode: null, envelope: { findings: p1 } }) });
   assert.equal(slow.state.terminal.status, "CANCELLED");
   assert.equal(computeWorkCost(root, work).blockingStreak, 3);
 
   // A verifier that reports findings is not the review: the clean review
   // after it ends the streak.
   commit(root, `clean\n\nWork: ${work}`, { "src/feature.txt": "clean\n" });
-  reviewWith(root, work, { verifier: worker({ envelope: { findings: p1 } }) });
+  await reviewWith(root, work, { verifier: worker({ envelope: { findings: p1 } }) });
   assert.equal(computeWorkCost(root, work).blockingStreak, 0);
 });
 
@@ -177,15 +178,15 @@ test("a work past its decision does not show the streak", () => {
   assert.doesNotMatch(renderOverview([{ ...row, stage: "CLOSED" }]), /blocking streak/);
 });
 
-test("a review a person rejected still counts as a review without blocking findings", () => {
+test("a review a person rejected still counts as a review without blocking findings", async () => {
   const { root, work } = fixture({ prefix: "bb-circling-" });
   const p1 = [{ severity: "P1", summary: "wrong" }];
   for (let n = 0; n < 4; n += 1) {
     commit(root, `try\n\nWork: ${work}`, { "src/feature.txt": `try ${n}\n` });
-    reviewWith(root, work, { findings: p1 });
+    await reviewWith(root, work, { findings: p1 });
   }
   commit(root, `clean\n\nWork: ${work}`, { "src/feature.txt": "clean\n" });
-  reviewWith(root, work);
+  await reviewWith(root, work);
   const rejected = decide(root, work, ["--action", "reject", "--reason", "not what I want"]);
   assert.equal(rejected.status, 0, rejected.all);
   assert.equal(computeWorkCost(root, work).blockingStreak, 0);

@@ -85,11 +85,11 @@ test("the fixed workflow is verify, a read-only review, then the person's decisi
   );
 });
 
-test("a run pins the fixed workflow by name and digest and walks its steps in order", () => {
+test("a run pins the fixed workflow by name and digest and walks its steps in order", async () => {
   const { root } = fixture({ prefix: "bb-workflow-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   const seen = [];
-  const { state } = reviewWith(root, "WORK-A", {
+  const { state } = await reviewWith(root, "WORK-A", {
     verifier: { name: "v", envMode: "allowlist", execute: (args) => (seen.push(args.step), ok()) },
     reviewer: { name: "r", envMode: "allowlist", execute: (args) => (seen.push(args.step), { ...ok(), envelope: { findings: [] } }) },
   });

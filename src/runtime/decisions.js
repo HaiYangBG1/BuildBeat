@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { mergeChecks, sha256Text } from "../policy/policy.js";
+import { mergeChecks, reviewStands, sha256Text } from "../policy/policy.js";
 import { EventLedger } from "../storage/event-ledger.js";
 import { acquireLock, releaseLock } from "../workspace/workspace-manager.js";
 import { actorFrom } from "./actor.js";
@@ -425,6 +425,20 @@ export function settlePrReview(repoRoot, workId, { ts } = {}) {
   } finally {
     releaseLock(repoRoot, runId);
   }
+}
+
+// The commit a review left waiting, when it lacks nothing but its verify: the
+// review stopped it, and a person has dismissed since what the review found.
+// Null otherwise.
+export function onlyVerifyMissing(repoRoot, workId) {
+  const waiting = waitingReview(repoRoot, workId);
+  if (!waiting) {
+    return null;
+  }
+  const { state } = EventLedger.open(ledgerPathFor(repoRoot, waiting.runId));
+  return state.steps.verify?.detail === "stopped" && reviewStands(repoRoot, state, waiting.candidate)
+    ? waiting.candidate
+    : null;
 }
 
 // Every run that waits for a person, as status lists them.

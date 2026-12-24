@@ -11,19 +11,19 @@ import { listInbox } from "../src/runtime/decisions.js";
 import { EventLedger } from "../src/storage/event-ledger.js";
 import { addWork, commit, fixture, reviewWith } from "./support/review.js";
 
-test("a new review of the same work supersedes the one still waiting; another work's review is left alone", () => {
+test("a new review of the same work supersedes the one still waiting; another work's review is left alone", async () => {
   const { root } = fixture({ prefix: "bb-supersede-", work: "WORK-S" });
   addWork(root, "WORK-OTHER");
   commit(root, "add the feature", { "src/feature.txt": "helo\n" });
-  const first = reviewWith(root, "WORK-S");
+  const first = await reviewWith(root, "WORK-S");
   assert.equal(first.runId, "RUN-S-01");
   assert.equal(first.state.run.status, "WAITING_HUMAN");
-  const other = reviewWith(root, "WORK-OTHER");
+  const other = await reviewWith(root, "WORK-OTHER");
   assert.equal(other.state.run.status, "WAITING_HUMAN");
   assert.deepEqual(other.superseded, []);
 
   commit(root, "fix the text", { "src/feature.txt": "hello\n" });
-  const second = reviewWith(root, "WORK-S");
+  const second = await reviewWith(root, "WORK-S");
   assert.equal(second.runId, "RUN-S-02");
   assert.deepEqual(second.superseded, ["RUN-S-01"]);
   assert.deepEqual(second.supersedeSkipped, []);

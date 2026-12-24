@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { runningFor } from "../src/runtime/overview.js";
 import { lockPathFor } from "../src/workspace/workspace-manager.js";
 import { CLI, PROJECT_CONFIG, ROOT, cli, commit, decide as decideWork, fixture, git, jsonl as rows, record as runRecord, review as reviewWork, statusRow, write, yaml } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
@@ -285,7 +286,7 @@ test("an approval names the full commit; a rejection says why and ends the run",
   assert.equal(jsonl(root, "decisions.jsonl").at(-1).reason, "not this way");
 });
 
-test("a failed verify ends the run FAILED: nothing waits, nothing was reviewed", () => {
+test("a failed verify ends the run FAILED: nothing waits, a clean review does not make up for it", () => {
   const { root } = fixture();
   const sha = commit(root, "add something else", { "src/other.txt": "hello\n" });
 
@@ -293,10 +294,9 @@ test("a failed verify ends the run FAILED: nothing waits, nothing was reviewed",
   assert.equal(reviewed.status, 1);
   assert.match(reviewed.out, /terminal: FAILED \(verify failed \(exit 1\)\)/);
   assert.match(reviewed.out, /next: fix it, commit, then buildbeat review --repo \S+ --work WORK-A/);
-  assert.doesNotMatch(reviewed.out, /step review/);
   const run = record(root, "RUN-A-01");
   assert.equal(run.terminal.status, "FAILED");
-  assert.deepEqual(run.attempts, { verify: 1 });
+  assert.deepEqual(run.attempts, { verify: 1, review: 1 });
   assert.equal(run.workspaces["RUN-A-01"].candidate, sha);
   assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01")), false);
 
@@ -363,9 +363,8 @@ test("a verifier that moves the checkout off the commit under review fails the r
   const reviewed = review(root);
   assert.equal(reviewed.status, 1, reviewed.all);
   assert.match(reviewed.out, new RegExp(`terminal: FAILED \\(step verify moved the checkout from ${sha.slice(0, 7)} to \\w{7}; a review judges the commit it was given\\)`));
-  // Nothing was reviewed, the candidate is still the commit that was sent,
-  // and the commit the verifier made went away with the checkout.
-  assert.doesNotMatch(reviewed.out, /step review/);
+  // The candidate is still the commit that was sent, and the commit the
+  // verifier made went away with the checkout.
   const run = record(root, "RUN-A-01");
   assert.equal(run.terminal.status, "FAILED");
   assert.equal(run.workspaces["RUN-A-01"].candidate, sha);
@@ -381,8 +380,8 @@ test("status says how long the step and the round of a running review have taken
   const { root } = fixture({
     workConfig: yaml([
       "workers:",
-      "  verifier:", "    command: sh", "    args:", "      - -c", "      - sh ask.sh verify; sleep 1",
-      "  reviewer:", "    command: sh", "    args:", "      - -c", "      - sh ask.sh review; sh tools/reviewer.sh",
+      "  verifier:", "    command: sh", "    args:", "      - -c", "      - until [ -f ../../reviewing ]; do sleep 0.05; done; sh ask.sh both; touch ../../asked",
+      "  reviewer:", "    command: sh", "    args:", "      - -c", "      - touch ../../reviewing; until [ -f ../../asked ]; do sleep 0.05; done; until [ -f ../../runtime/runs/RUN-A-01/logs/verify-1.log ]; do sleep 0.05; done; sleep 0.3; sh ask.sh review; sh tools/reviewer.sh",
     ]),
   });
   const ask = `node "${CLI}" status --repo ../../..`;
@@ -394,12 +393,13 @@ test("status says how long the step and the round of a running review have taken
   assert.equal(reviewed.status, 0, reviewed.all);
   const said = (name) => readFileSync(join(root, ".buildbeat", `${name}.txt`), "utf8");
   const latest = `latest RUN-A-01 RUNNING candidate ${sha.slice(0, 7)} @ \\S+ —`;
-  assert.match(said("verify"), new RegExp(`${latest} verify for \\d+[sm]`));
-  assert.match(said("review"), new RegExp(`${latest} review for \\d+[sm], \\d+[sm] in all$`, "m"));
-  // The verifier took a second at least, so the round has taken longer.
-  const [, step, round] = said("review").match(/^in flight: review since \S+ \((\d+[sm]), (\d+[sm]) in all\)$/m);
-  const seconds = (text) => Number.parseInt(text, 10) * (text.endsWith("m") ? 60 : 1);
-  assert.ok(seconds(round) > seconds(step), `${round} in all, ${step} for the step`);
+  assert.match(said("both"), new RegExp(`${latest} verify and review for \\d+[sm]`));
+  assert.match(said("review"), new RegExp(`${latest} review for \\d+[sm]`));
+  assert.match(said("both"), /^in flight: verify and review since \S+ \(\d+[sm]/m);
+  assert.match(said("review"), /^in flight: review since \S+ \(\d+[sm]/m);
+  // A step that began after another one says how long the round has taken too.
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  assert.equal(runningFor({ since: ago(2_000), started: ago(9_000) }), "2s, 9s in all");
 });
 
 test("a review whose process died is ended by the next review of the work", () => {
@@ -417,9 +417,10 @@ test("a review whose process died is ended by the next review of the work", () =
   // Left as it fell: recorded as running, with its checkout.
   assert.equal(stage(root).stage, "RUNNING");
   assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01")), true);
+  assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01-review")), true);
   const lost = "the process that ran it is gone; the next review of this work ends it";
   assert.match(cli(["status", "--repo", root, "--work", WORK]).out, new RegExp(`latest RUN-A-01 RUNNING candidate ${first.slice(0, 7)} @ \\S+ — ${lost}`));
-  assert.match(cli(["status", "--repo", root, "--run", "RUN-A-01"]).out, new RegExp(`in flight: verify since \\S+ \\(${lost}\\)`));
+  assert.match(cli(["status", "--repo", root, "--run", "RUN-A-01"]).out, new RegExp(`in flight: verify and review since \\S+ \\(${lost}\\)`));
 
   commit(root, "drop the trap", { "kill-me": null });
   const reviewed = review(root);
@@ -432,6 +433,7 @@ test("a review whose process died is ended by the next review of the work", () =
   assert.match(run.terminal.reason, /interrupted: the process that ran this review is gone; superseded by RUN-A-02/);
   assert.equal(run.workspaces["RUN-A-01"].candidate, first);
   assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01")), false);
+  assert.equal(existsSync(join(root, ".buildbeat", "worktrees", "RUN-A-01-review")), false);
   assert.equal(git(root, ["branch", "--list", "run/*"]), "");
   assert.equal(stage(root).stage, "MERGE_DECISION");
 });

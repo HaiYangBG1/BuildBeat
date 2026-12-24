@@ -141,7 +141,7 @@ test("a work with a release, or a run config that cannot be read, still needs a 
   assert.equal(existsSync(join(ship, "decisions.jsonl")), false);
 });
 
-test("a work cannot be closed underneath its own run in progress", () => {
+test("a work cannot be closed underneath its own run in progress", async () => {
   const { root } = fixture({ work: "LIVE" });
   const dir = join(root, "delivery", "work", "LIVE");
   commitAll(root, "feat: the feature", {
@@ -149,7 +149,7 @@ test("a work cannot be closed underneath its own run in progress", () => {
     "delivery/work/LIVE/result.md": "# LIVE result\n\nNot done yet.\n",
   });
   // A reviewed commit nobody has decided on yet.
-  assert.equal(reviewWith(root, "LIVE").state.run.status, "WAITING_HUMAN");
+  assert.equal((await reviewWith(root, "LIVE")).state.run.status, "WAITING_HUMAN");
   const refused = close(root, "LIVE");
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /LIVE has a run in progress \(RUN-LIVE-01 WAITING_HUMAN\); finish or stop it before closing/);
@@ -289,13 +289,13 @@ test("a work nobody ran shows COMMITTED once code commits on the branch name it"
   assert.equal(statusRow(root, "TRAILER").stage, "COMMITTED");
 });
 
-test("a work with a run or a close keeps its stage", () => {
+test("a work with a run or a close keeps its stage", async () => {
   const { root } = fixture({ work: "RAN" });
   work(root, "CONFIGURED", { "run-config.yaml": config() });
   work(root, "SHUT", { "result.md": "# SHUT result\n\nDone.\n" });
   commitAll(root, "docs: works");
   // One commit names all three; RAN's review of it is approved.
-  const { sha } = approved(root, "RAN", { "src/c.js": "c\n" }, { message: "feat: c\n\nWork: CONFIGURED\nWork: RAN\nWork: SHUT" });
+  const { sha } = await approved(root, "RAN", { "src/c.js": "c\n" }, { message: "feat: c\n\nWork: CONFIGURED\nWork: RAN\nWork: SHUT" });
   const shut = close(root, "SHUT");
   assert.equal(shut.status, 0, shut.stderr);
 

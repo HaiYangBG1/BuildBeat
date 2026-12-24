@@ -280,6 +280,26 @@ export function releaseLock(repoRoot, runId, { repository = false } = {}) {
   rmSync(lockPathFor(repoRoot, runId, { repository }), { recursive: true, force: true });
 }
 
+// Protected Actions (B WP4.4): the reliable form of "workers must not
+// push" is capability removal, not a prompt. Worktree-scoped pushurl
+// overrides make any push from inside the workspace fail while the main
+// checkout keeps its remotes untouched.
+function blockPushes(repoRoot, worktreePath) {
+  const remotes = git(repoRoot, ["remote"]).split("\n").filter(Boolean);
+  if (remotes.length > 0) {
+    git(repoRoot, ["config", "extensions.worktreeConfig", "true"]);
+    for (const remote of remotes) {
+      git(worktreePath, [
+        "config",
+        "--worktree",
+        `remote.${remote}.pushurl`,
+        "protected://push-blocked-by-buildbeat",
+      ]);
+    }
+  }
+  return remotes;
+}
+
 // `at` checks the workspace out at an existing commit instead of at base (a
 // run that reviews one commit): the commit must come after base, so that
 // base..commit is the change under review.
@@ -310,26 +330,7 @@ export function createWorkspace({ repoRoot, runId, base, branch, protectPush = t
   }
   git(repoRoot, ["worktree", "add", "-b", branchName, worktreePath, start]);
 
-  // Protected Actions (B WP4.4): the reliable form of "workers must not
-  // push" is capability removal, not a prompt. Worktree-scoped pushurl
-  // overrides make any push from inside the workspace fail while the main
-  // checkout keeps its remotes untouched.
-  let protectedRemotes = [];
-  if (protectPush) {
-    const remotes = git(repoRoot, ["remote"]).split("\n").filter(Boolean);
-    if (remotes.length > 0) {
-      git(repoRoot, ["config", "extensions.worktreeConfig", "true"]);
-      for (const remote of remotes) {
-        git(worktreePath, [
-          "config",
-          "--worktree",
-          `remote.${remote}.pushurl`,
-          "protected://push-blocked-by-buildbeat",
-        ]);
-      }
-      protectedRemotes = remotes;
-    }
-  }
+  const protectedRemotes = protectPush ? blockPushes(repoRoot, worktreePath) : [];
   return {
     workspaceId: runId,
     repoRoot,
@@ -370,6 +371,30 @@ export function listChangedPaths(worktreePath, base) {
     .filter(Boolean)
     .map((entry) => entry.slice(3));
   return [...new Set([...committed, ...dirty])];
+}
+
+// A second checkout of the commit a run reviews, on no branch: the reviewer
+// reads there while verify writes in the first one.
+const reviewCheckoutPath = (repoRoot, runId) => join(repoRoot, ".buildbeat", "worktrees", `${runId}-review`);
+
+export function createReviewCheckout({ repoRoot, runId, commit }) {
+  const path = reviewCheckoutPath(repoRoot, runId);
+  // git refuses a path that is taken; what is there is not this run's.
+  git(repoRoot, ["worktree", "add", "--detach", path, commit]);
+  try {
+    blockPushes(repoRoot, path);
+  } catch (error) {
+    discardReviewCheckout({ repoRoot, runId });
+    throw error;
+  }
+  return path;
+}
+
+export function discardReviewCheckout({ repoRoot, runId }) {
+  const path = reviewCheckoutPath(repoRoot, runId);
+  if (existsSync(path)) {
+    git(repoRoot, ["worktree", "remove", "--force", path]);
+  }
 }
 
 // Undoes createWorkspace for a run that never started (nothing was written

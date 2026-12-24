@@ -125,7 +125,7 @@ test("while a takeover is in progress every other acquirer is kept out", (t) => 
   assert.equal(existsSync(lockPath(root, "RUN-A")), true);
 });
 
-test("a reclaimer that died mid-takeover does not wedge the lock", (t) => {
+test("a reclaimer that died mid-takeover does not wedge the lock", async (t) => {
   const root = tempRoot(t);
   const dead = owner(deadPid());
   plantLock(root, "RUN-A", dead);
@@ -209,7 +209,7 @@ test("an alive claimer keeps its claim however long it pauses", (t) => {
 // the repository lock and its run lock behind. Nothing is deleted by hand:
 // the next review takes them over. tests/review-commit.test.js kills a
 // real review process; here the locks are planted.
-test("a review takes over the locks a dead process left and releases them when it is done", () => {
+test("a review takes over the locks a dead process left and releases them when it is done", async () => {
   const { root, work } = fixture({ prefix: "bb-stale-locks-" });
   commit(root, "add the feature", { "src/feature.txt": "hello\n" });
   const gone = deadPid();
@@ -217,7 +217,7 @@ test("a review takes over the locks a dead process left and releases them when i
   mkdirSync(activeLock, { recursive: true });
   writeFileSync(join(activeLock, "owner.json"), JSON.stringify(owner(gone, { command: "review" })));
   plantLock(root, "RUN-A-01", owner(gone, { command: "review" }));
-  const result = reviewWith(root, work, { runId: "RUN-A-01" });
+  const result = await reviewWith(root, work, { runId: "RUN-A-01" });
   assert.equal(result.state.run.status, "WAITING_HUMAN");
   assert.equal(existsSync(activeLock), false);
   assert.equal(existsSync(lockPath(root, "RUN-A-01")), false);

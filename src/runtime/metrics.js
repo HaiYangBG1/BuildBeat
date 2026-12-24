@@ -8,6 +8,8 @@
 // runtime ledgers first, run records for runs whose runtime is gone.
 // Nothing is written. Merge time is the project's, not counted.
 
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,7 +22,7 @@ import {
 import { readRunLedgers } from "./overview-repos.js";
 import { formatMs } from "./hints.js";
 import { readJsonl } from "./overview.js";
-import { ledgerCost, reviewerReports } from "./work-cost.js";
+import { finishedReviews, ledgerCost, verifyLogs } from "./work-cost.js";
 
 const SEVERITIES = ["P0", "P1", "P2", "P3"];
 const BLOCKING = new Set(["P0", "P1"]);
@@ -51,7 +53,7 @@ function roundMean(values) {
 // What one run contributes: when it ran, how it ended, how long verify and
 // review took (null for records written before cost.stepMs), how long it
 // waited for the person's decision.
-function runFacts({ id, startedAt, finishedAt, status, cost, pass, reviewed }) {
+function runFacts({ id, startedAt, finishedAt, status, cost, pass, reviewed, candidate, verified }) {
   const requested = cost?.waits?.decided?.count > 0 && finishedAt
     ? new Date(Date.parse(finishedAt) - cost.waits.decided.ms).toISOString()
     : null;
@@ -67,6 +69,8 @@ function runFacts({ id, startedAt, finishedAt, status, cost, pass, reviewed }) {
     // When the review finished and the run began waiting for a person.
     reviewedAt: requested,
     reviewed,
+    candidate: candidate ?? null,
+    verified,
   };
 }
 
@@ -85,6 +89,8 @@ function workRuns(repoRoot, workId, ledgers) {
       status: state.terminal?.status ?? state.run.status,
       cost,
       reviewed: reachedVerdict(state.evidence, state.terminal, cost.humanWaits),
+      candidate: state.workspaces[state.run.id]?.candidate,
+      verified: verifyVerdict(state.evidence, state.terminal),
     }));
   }
   const dir = join(repoRoot, "delivery", "work", workId, "runs");
@@ -106,6 +112,8 @@ function workRuns(repoRoot, workId, ledgers) {
         status: record.terminal?.status ?? null,
         cost: record.cost,
         reviewed: reachedVerdict(record.evidence, record.terminal, record.cost?.humanWaits),
+        candidate: record.workspaces?.[entry]?.candidate,
+        verified: verifyVerdict(record.evidence, record.terminal),
       }));
     }
   }
@@ -117,13 +125,62 @@ function workRuns(repoRoot, workId, ledgers) {
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || attempt(a.id) - attempt(b.id));
 }
 
-// Whether a run's reviewer reached a verdict: a report that passed or
-// failed, and not a run that ended CANCELLED without ever asking a person
-// (broken tooling; a reviewer that timed out may have written a report
-// first). Only such runs count as reviewed rounds for findings.
+// Whether a run's reviewer reached a verdict of its own: a review taken over
+// from an earlier run of the same commit is that run's. Only such runs count
+// as reviewed rounds for findings.
 function reachedVerdict(evidence, terminal, humanWaits) {
-  if (reviewerReports(evidence).length === 0) return false;
-  return !(terminal?.status === "CANCELLED" && !(humanWaits > 0));
+  return finishedReviews(evidence, terminal, humanWaits).some((item) => !item.reused);
+}
+
+// What verify said about a run's commit: "passed", "failed", or null when it
+// said nothing (stopped, timed out, or the machine was not ready).
+function verifyVerdict(evidence, terminal) {
+  const last = verifyLogs(evidence).at(-1);
+  if (last?.status === "passed") return "passed";
+  return last?.status === "failed" && terminal?.status === "FAILED" ? "failed" : null;
+}
+
+// Two commits of a work with the same key are the same code to its verify:
+// they differ in nothing but the work's own records, of which only its run
+// config says what verify runs. A commit that is not in this clone is the same as itself.
+function codeKey(repoRoot, workId, commit) {
+  try {
+    const records = `delivery/work/${workId}/`;
+    const files = execFileSync("git", ["-C", repoRoot, "ls-tree", "-r", "-z", "--full-tree", commit], {
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).split("\0").filter((entry) => {
+      const path = entry.slice(entry.indexOf("\t") + 1);
+      return !path.startsWith(records) || path === `${records}run-config.yaml`;
+    });
+    return createHash("sha256").update(files.join("\0")).digest("hex");
+  } catch {
+    return commit;
+  }
+}
+
+// For a run whose verify said something: the other runs whose verify said the
+// opposite about the same code. Then the tests or the machine are not steady:
+// of 135 failed verifies in the pilot projects, 64 passed later with nothing
+// changed.
+function contradictions(repoRoot, workId, runs) {
+  const keys = new Map();
+  const keyOf = ({ candidate }) => {
+    if (!keys.has(candidate)) keys.set(candidate, candidate ? codeKey(repoRoot, workId, candidate) : null);
+    return keys.get(candidate);
+  };
+  return (run) => runs.filter((other) =>
+    run.verified !== null && other.verified !== null && other.verified !== run.verified &&
+    keyOf(run) !== null && keyOf(other) === keyOf(run));
+}
+
+// The latest earlier run whose verify said the opposite about the same code
+// as run `runId` has, or null.
+export function verifyContradicted(repoRoot, workId, runId) {
+  const runs = workRuns(repoRoot, workId, readRunLedgers(repoRoot)).filter(isCurrent);
+  const at = runs.findIndex(({ id }) => id === runId);
+  return at === -1 ? null : contradictions(repoRoot, workId, runs.slice(0, at))(runs[at]).at(-1) ?? null;
 }
 
 const isCurrent = (run) => run.pass;
@@ -150,6 +207,10 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
     ? releases.find((row) => row.run === approval.run && row.status === "passed") ?? null
     : null;
   const rounds = approvedRun ? runs.filter((run) => Date.parse(run.startedAt) <= Date.parse(approvedRun.startedAt)) : runs;
+
+  const verifyFailed = rounds.filter((run) => run.verified === "failed").length;
+  const opposite = contradictions(repoRoot, workId, rounds);
+  const verifyUnsteady = rounds.filter((run) => run.verified === "failed" && opposite(run).length > 0).length;
 
   // Findings per review round, and how many blocking ones came in rounds
   // after the first: those review only the change since the last reviewed
@@ -201,6 +262,8 @@ export function workMetrics(repoRoot, workId, { ledgers = readRunLedgers(repoRoo
     },
     rounds: rounds.length,
     roundsFailedOrCancelled: rounds.filter((run) => ["FAILED", "CANCELLED"].includes(run.status)).length,
+    verifyFailed,
+    verifyUnsteady,
     verifyMs: rounds.map((run) => run.verifyMs).filter((value) => value !== null),
     reviewMs: rounds.map((run) => run.reviewMs).filter((value) => value !== null),
     blockingPerRound: reviewed.map((run) => blockingByRun.get(run.id) ?? 0),
@@ -276,6 +339,8 @@ export function repositoryMetrics(repoRoot, { since = null, work = null } = {}) 
     },
     rounds: works.reduce((sum, work) => sum + work.rounds, 0),
     roundsFailedOrCancelled: works.reduce((sum, work) => sum + work.roundsFailedOrCancelled, 0),
+    verifyFailed: works.reduce((sum, work) => sum + work.verifyFailed, 0),
+    verifyUnsteady: works.reduce((sum, work) => sum + work.verifyUnsteady, 0),
     worksOverThreeRounds: works.filter((work) => work.rounds > 3).length,
     severity,
     blocking,
@@ -301,6 +366,7 @@ export function renderMetrics(metrics) {
     `    verify per round                ${pair(s.verifyPerRound)}`,
     `    review per round                ${pair(s.reviewPerRound)}`,
     `    rounds failed or cancelled      ${metrics.roundsFailedOrCancelled} of ${metrics.rounds}`,
+    `    verify failed, not the code     ${metrics.verifyFailed === 0 ? "-" : `${metrics.verifyUnsteady} of ${metrics.verifyFailed} (passed on the same code in another round)`}`,
     `  reviewed -> approved (a person)   ${pair(s.waitForDecision)}`,
     `  approved -> first readback        ${pair(s.approvalToReadback)}`,
     `  blocking findings per round       ${pair(s.blockingPerRound, count)}`,

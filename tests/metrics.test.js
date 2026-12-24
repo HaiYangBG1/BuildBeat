@@ -134,7 +134,10 @@ test("a review that broke without asking anyone reached no verdict", () => {
   write(root, `delivery/work/${WORK}/runs/RUN-A-02/run-record.json`, JSON.stringify({
     run: "RUN-A-02", work: WORK, pass: true, startedAt: new Date(Date.now() + 1000).toISOString(),
     terminal: { status: "CANCELLED" }, cost: { humanWaits: 0 },
-    evidence: [{ kind: "review", ref: ".buildbeat/runtime/runs/RUN-A-02/outputs/review-1.json", status: "passed" }],
+    evidence: [
+      { kind: "command", ref: ".buildbeat/runtime/runs/RUN-A-02/logs/verify-1.log", status: "passed" },
+      { kind: "review", ref: ".buildbeat/runtime/runs/RUN-A-02/outputs/review-1.json", status: "passed" },
+    ],
   }));
   const metrics = workMetrics(root, WORK);
   assert.equal(metrics.rounds, 2);
