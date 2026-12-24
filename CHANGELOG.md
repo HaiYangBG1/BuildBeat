@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.9.0 — 2026-12-24（送审时测试和审查同时跑，测试失败直接说原因）
 
 - A review with `--work` runs verify and the reviewer at the same time, each in a checkout of its own, as the self review does. A blocking finding, or a reviewer that broke, stops verify; a machine that cannot verify (exit 75, a timeout) stops the review; a commit that fails verify still gets its review, so both sets of problems arrive in one round. In 884 rounds of the pilot projects the verifier ran to its end although 527 of them had found something to fix. With `requireScreenshot` the reviewer still waits for the screenshots.
 - The same commit sent again keeps a review that was finished, when its verify had been stopped, had failed or found the machine not ready, and nothing the review found still blocks: only verify runs. The new run record carries the review and names the run it was made in (`reused`). After dismissing every blocking finding this is the last step, and `decide --action dismiss` and the refused approval say so.
