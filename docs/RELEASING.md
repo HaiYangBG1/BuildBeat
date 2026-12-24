@@ -2,7 +2,7 @@
 
 This runbook governs BuildBeat's public npm distribution. The canonical package is `@haiyangbg/buildbeat` in `HaiYangBG1/BuildBeat`; the only executable is `buildbeat`. No other package name or executable alias receives publications.
 
-Release evidence at source package version `@haiyangbg/buildbeat@6.9.0`; latest independently verified BuildBeat npm distribution `@haiyangbg/buildbeat@6.9.0` (dist-tags `latest` and `next`), anchored by annotated tag `v6.9.0` at commit `a78bf09` and workflow run [51498831367](https://github.com/HaiYangBG1/BuildBeat/actions/runs/51498831367). The previous stable, 6.8.1, was published on 2026-12-23 from tag `v6.8.1` at `ccc75b4` (run [51296404944](https://github.com/HaiYangBG1/BuildBeat/actions/runs/51296404944)). From 6.0 on, the evidence of a release (run id, tag, commit, readback) is the publication paragraph of its `CHANGELOG.md` entry; the evidence files of earlier releases are in the repository at tag `v5.5.0` under `docs/releases/`.
+Release evidence at source package version `@haiyangbg/buildbeat@6.9.1`; latest independently verified BuildBeat npm distribution `@haiyangbg/buildbeat@6.9.0` (dist-tags `latest` and `next`), anchored by annotated tag `v6.9.0` at commit `a78bf09` and workflow run [51498831367](https://github.com/HaiYangBG1/BuildBeat/actions/runs/51498831367). The previous stable, 6.8.1, was published on 2026-12-23 from tag `v6.8.1` at `ccc75b4` (run [51296404944](https://github.com/HaiYangBG1/BuildBeat/actions/runs/51296404944)). From 6.0 on, the evidence of a release (run id, tag, commit, readback) is the publication paragraph of its `CHANGELOG.md` entry; the evidence files of earlier releases are in the repository at tag `v5.5.0` under `docs/releases/`.
 
 ## Channels and branches
 
