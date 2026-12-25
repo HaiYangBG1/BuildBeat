@@ -1065,9 +1065,9 @@ function commandDecide(flags) {
       if (settled.settled) {
         result.settledRun = settled.runId;
         const { state } = EventLedger.open(join(repoRoot, ".buildbeat", "runtime", "runs", settled.runId, "events.jsonl"));
-        const [note] = minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: false });
-        if (note) {
-          result.note = note;
+        const [left] = minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: false });
+        if (left) {
+          result.notBlocking = left; // `note` is what the person wrote
         }
       } else {
         const unverified = onlyVerifyMissing(repoRoot, workId);

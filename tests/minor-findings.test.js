@@ -65,9 +65,10 @@ test("a project that also holds commits for P2 has them among the blocking ones"
 test("dismissing the last blocking finding settles the run and says the same", () => {
   const { root } = fixture({ projectConfig: `approval: pr\n${PROJECT_CONFIG}` });
   send(root, [P1, P2]);
-  const ruled = JSON.parse(decide(root, "WORK-A", ["--fingerprint", fingerprintFinding(P1), "--action", "dismiss", "--reason", "it cannot happen"]).out);
+  const ruled = JSON.parse(decide(root, "WORK-A", ["--fingerprint", fingerprintFinding(P1), "--action", "dismiss", "--note", "it cannot happen"]).out);
   assert.equal(ruled.settledRun, "RUN-A-01");
-  assert.equal(ruled.note.match(LEFT)?.[1], "1", ruled.note);
+  assert.equal(ruled.note, "it cannot happen");
+  assert.equal(ruled.notBlocking.match(LEFT)?.[1], "1", ruled.notBlocking);
 });
 
 test("what was there before is not among them, even once accepted", () => {
