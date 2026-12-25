@@ -45,6 +45,7 @@ import {
   computeWorkCost,
   largeDiffAdvisory,
   renderBlockingEscalation,
+  renderMinorFindings,
   reviewerReports,
 } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
@@ -160,6 +161,19 @@ function repoLabelFor(repoRoot, typed) {
     return "<repo-path>";
   }
   return rel;
+}
+
+// What the last review of a run found that holds nothing.
+function minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange }) {
+  const last = reviewerReports(state.evidence).at(-1);
+  return !last ? [] : renderMinorFindings({
+    repoRoot,
+    workId: state.run.work,
+    repoLabel,
+    findings: last.findings ?? [],
+    atMost: state.run.deliveryChecks?.maxSeverity,
+    codeWillChange,
+  });
 }
 
 function printNextReply(repoLabel, state) {
@@ -744,6 +758,12 @@ async function commandReview(flags) {
       }
     }
   }
+  // Nothing to say after tool trouble: the code neither passed nor has to change.
+  if (state.terminal?.status !== "CANCELLED") {
+    for (const line of minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: !stands || state.terminal?.status === "FAILED" })) {
+      console.log(line);
+    }
+  }
   // A run that ended FAILED or CANCELLED reviewed nothing ready for merge; in
   // pull-request approval mode (`approval: pr`), SUCCEEDED means verified and
   // reviewed with no blocking finding so the records can go into the PR.
@@ -1048,6 +1068,11 @@ function commandDecide(flags) {
       const settled = settlePrReview(repoRoot, workId);
       if (settled.settled) {
         result.settledRun = settled.runId;
+        const { state } = EventLedger.open(join(repoRoot, ".buildbeat", "runtime", "runs", settled.runId, "events.jsonl"));
+        const [left] = minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: false });
+        if (left) {
+          result.notBlocking = left; // `note` is what the person wrote
+        }
       } else {
         const unverified = onlyVerifyMissing(repoRoot, workId);
         if (unverified) {
