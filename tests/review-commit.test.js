@@ -319,6 +319,7 @@ test("a tooling failure ends the run CANCELLED, which is no verdict on the commi
     "the verifier hangs": {
       config: ["workers:", "  verifier:", "    command: bash", "    args:", "      - -c", "      - sleep 600", "    timeoutMs: 1500"],
       reason: /worker infrastructure failure at verify: timeout after 1\.5s \(workers\.verifier\.timeoutMs sets the limit\); not a candidate defect/,
+      next: /next: find out what the tests wait for, then run them again: buildbeat review .*--commit/,
     },
     "the reviewer writes into the checkout": {
       config: ["workers:", "  reviewer:", "    command: sh", "    args:", "      - -c", "      - echo scribble > note.txt"],
@@ -337,14 +338,14 @@ test("a tooling failure ends the run CANCELLED, which is no verdict on the commi
       reason: /worker infrastructure failure at review: exit 3 without a verdict; not a candidate defect/,
     },
   };
-  for (const [name, { config, reason }] of Object.entries(cases)) {
+  for (const [name, { config, reason, next = /next: once the tooling works again, buildbeat review/ }] of Object.entries(cases)) {
     await t.test(name, () => {
       const { root } = fixture({ workConfig: yaml(config) });
       commit(root, "add the feature", { "src/feature.txt": "hello\n" });
       const reviewed = review(root);
       assert.equal(reviewed.status, 1, reviewed.all);
       assert.match(reviewed.out, /terminal: CANCELLED/);
-      assert.match(reviewed.out, /next: once the tooling works again, buildbeat review/);
+      assert.match(reviewed.out, next);
       const run = record(root, "RUN-A-01");
       assert.equal(run.terminal.status, "CANCELLED");
       assert.match(run.terminal.reason, reason);

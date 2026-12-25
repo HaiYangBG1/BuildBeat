@@ -56,7 +56,7 @@ test("check names the files it read and what a review of the work will use", () 
   const project = check(root, []);
   assert.equal(project.status, 0, project.all);
   assert.match(project.out, /^run config: delivery\/run-config\.yaml$/m);
-  assert.match(project.out, /^ {2}verifier: bash -lc test -f src\/feature\.txt \(timeout 1h\)$/m);
+  assert.match(project.out, /^ {2}verifier: bash -lc test -f src\/feature\.txt \(timeout 1h; stopped after 5m without output or CPU use\)$/m);
   assert.match(project.out, /^ {2}reviewer: sh tools\/reviewer\.sh \(timeout 20m\)$/m);
   assert.match(project.out, /^ {4}environment: allowlist; host credentials withheld$/m);
   assert.match(project.out, /^ {2}merge checks: accepted work\.md, verify passed on the commit, no undismissed finding above P2$/m);

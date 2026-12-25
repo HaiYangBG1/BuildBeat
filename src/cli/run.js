@@ -722,6 +722,8 @@ async function commandReview(flags) {
   const ledger = EventLedger.open(result.ledgerPath);
   printState(ledger.state, ledger, { repoLabel });
   const { state } = ledger;
+  // Ended by the time limit, or for hanging: what it was doing is in the log.
+  const verifyTimedOut = state.steps.verify?.detail === "timeout";
   if (state.steps.verify?.status === "FAILED") {
     const log = verifyLogOf(runId);
     console.log(`verify log (${log}):`);
@@ -777,7 +779,9 @@ async function commandReview(flags) {
       console.log(
         ledger.state.terminal.status === "FAILED"
           ? `next: fix it, commit, then ${again}${rerun}`
-          : `next: once the tooling works again, ${again}`,
+          : verifyTimedOut
+            ? `next: find out what the tests wait for, then run them again: ${again} --commit ${commit}${stands ? "   # the review stands, only verify runs" : ""}`
+            : `next: once the tooling works again, ${again}`,
       );
       process.exitCode = 1;
     }
@@ -855,7 +859,7 @@ function commandCheck(flags) {
   for (const [name, spec] of Object.entries(options.adapterConfigs)) {
     const env = Object.keys(spec.env ?? {});
     console.log(
-      `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatLimit(spec.timeoutMs)})` : ""}`,
+      `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatLimit(spec.timeoutMs)}${spec.stallMs && spec.stallMs < spec.timeoutMs ? `; stopped after ${formatLimit(spec.stallMs)} without output or CPU use` : ""})` : ""}`,
     );
     console.log(
       `    environment: ${spec.inheritEnv === true ? "the host's (inheritEnv: true)" : "allowlist; host credentials withheld"}${env.length ? `, plus ${env.join(", ")}` : ""}`,

@@ -13,7 +13,7 @@
 运行时不写代码、不重试、不修复。收场有三种（开启 `approval: pr` 时清洁通过直接收口）：
 
 - `FAILED`：验证没过，提交改了 `allowedPaths` 之外的目录，或验证后检出不干净、HEAD 被挪动。这是提交的问题，修好再送。
-- `CANCELLED`：超时、崩溃、exit 75、审查者没交报告或报告读不懂、审查者动了文件。这是工具的问题，不是对提交的判定，环境好了再送。
+- `CANCELLED`：超时、测试卡死、崩溃、exit 75、审查者没交报告或报告读不懂、审查者动了文件。这是工具的问题，不是对提交的判定，环境好了再送。
 - 等人决定（或 PR 就绪）：验证过了、审完了（或者没配审查者、只验证了）。还有没裁决的 P0、P1 时，本地批准会被拒，PR 模式也会停在 `WAITING_HUMAN`；配置了 `approval: pr` 且全部检查通过时，运行直接结束为 `SUCCEEDED`（`approvals: []`）并写好 `run-record.json` 供 PR 携带。
 
 验证没过时，`review` 直接打印日志里点名失败的那几行和日志末尾。同一份代码（只差这项工作自己的记录也算）两次验证结果不同，会打印一行 `verify is not steady`，说明是测试或机器不稳，不是代码的问题。
@@ -32,7 +32,7 @@
 
 项目一份 `delivery/run-config.yaml`，样板是 `templates/run-config.example.yaml`：
 
-- `workers.verifier`、`workers.reviewer`：两条命令（`command`、`args`，可写 `timeoutMs`、`env`、`inheritEnv`）。验证必填；审查可以先不配，也可以用你手上那个工具，见[只有一个 AI 工具，或者先不配审查](04-adapter-guide.md#只有一个-ai-工具或者先不配审查)。可选的 `workers.reader` 是[读者测试](07-approval-guide.md)用的，不写就用审查者的命令。验证可以写 `deferred`，列出项目有意不在送审里跑、放在别处跑的检查（每项 `name` 和 `where`），审查者会收到这张表，不因为验证日志里没跑而要求补跑。
+- `workers.verifier`、`workers.reviewer`：两条命令（`command`、`args`，可写 `timeoutMs`、`env`、`inheritEnv`，验证还可写 `stallMs`）。验证必填；审查可以先不配，也可以用你手上那个工具，见[只有一个 AI 工具，或者先不配审查](04-adapter-guide.md#只有一个-ai-工具或者先不配审查)。可选的 `workers.reader` 是[读者测试](07-approval-guide.md)用的，不写就用审查者的命令。验证可以写 `deferred`，列出项目有意不在送审里跑、放在别处跑的检查（每项 `name` 和 `where`），审查者会收到这张表，不因为验证日志里没跑而要求补跑。
 - `envelope`：审查提示词所在目录和变量。
 - `requires`：开跑前要有的命令和最低版本，缺了直接报清楚。
 - `redact`：证据日志落盘前脱敏用的正则。

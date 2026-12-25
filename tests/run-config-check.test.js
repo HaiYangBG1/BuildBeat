@@ -144,7 +144,7 @@ test("the CLI reports the problem list instead of an internal error", () => {
 
   const fine = cli(["check", "--repo", project(WORKERS)]);
   assert.equal(fine.status, 0, fine.all);
-  assert.match(fine.out, /^run config: delivery\/run-config\.yaml\n  verifier: bash -lc npm test \(timeout 1h\)\n/);
+  assert.match(fine.out, /^run config: delivery\/run-config\.yaml\n  verifier: bash -lc npm test \(timeout 1h; stopped after 5m without output or CPU use\)\n/);
   assert.match(fine.out, /\nready\n$/);
 });
 

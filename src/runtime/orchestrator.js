@@ -565,7 +565,11 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
   }
 
   const limit = exec.limitMs ? ` after ${formatLimit(exec.limitMs)} (workers.${stepDef.worker}.timeoutMs sets the limit)` : "";
-  const timeout = exec.timedOut ? `timeout${limit}` : null;
+  const timeout = !exec.timedOut
+    ? null
+    : exec.stalledMs
+      ? `it hung: no output and no CPU use for ${formatLimit(exec.stalledMs)} (workers.${stepDef.worker}.stallMs sets this)`
+      : `timeout${limit}`;
 
   // Read-only enforcement: a reviewer that changed the checkout reviewed
   // something other than the commit, and its report counts for nothing.
@@ -642,6 +646,7 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     exitCode: exec.exitCode,
     ...(exec.requirementFailure ? { reason: exec.requirementFailure } : {}),
     ...(outputProblem ? { reason: outputProblem } : {}),
+    ...(exec.stalledMs ? { reason: timeout } : {}),
     ...(exec.screenshotsRejected
       ? { screenshotsRejected: exec.screenshotsRejected }
       : {}),

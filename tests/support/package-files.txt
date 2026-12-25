@@ -73,6 +73,7 @@ src/evidence/image.js
 src/policy/policy.js
 src/review/change.js
 src/review/goal.js
+src/review/idle.js
 src/review/process.js
 src/review/prompt.js
 src/review/prompts/again.md
