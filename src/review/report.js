@@ -69,7 +69,8 @@ export function sayReview(say, { review, reviewer, toReview, nothingNew, state, 
   }
   say(`\nmust fix: ${open.length}${review ? ` (reviewed in ${formatMs(review.ms)})` : ""}`);
   sayItems(say, open);
-  if (review && state.minor.length > 0) {
+  // Said again while there is something to fix anyway.
+  if ((review || open.length > 0) && state.minor?.length > 0) {
     say(`minor: ${state.minor.length}`);
     for (const item of state.minor) {
       say(`- ${oneLine(item)}`);
@@ -103,7 +104,7 @@ export function sayNext(say, { status, stop, rounds, again, given, state, tests,
     return;
   }
   if (status === "must-fix") {
-    say(`next: fix them and run ${again}; it looks only at what changed. To leave one as it is: ${again} --dismiss <number> --reason "<why>"`);
+    say(`next: fix them${state.minor?.length > 0 ? ", with the minor ones worth it," : ""} and run ${again}; it looks only at what changed. To leave one as it is: ${again} --dismiss <number> --reason "<why>"`);
     return;
   }
   if (status === "tests") {
