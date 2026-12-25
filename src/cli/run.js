@@ -839,7 +839,7 @@ function commandCheck(flags) {
   for (const [name, spec] of Object.entries(options.adapterConfigs)) {
     const env = Object.keys(spec.env ?? {});
     console.log(
-      `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatLimit(spec.timeoutMs)}${spec.stallMs ? `; stopped after ${formatLimit(spec.stallMs)} without output or CPU use` : ""})` : ""}`,
+      `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatLimit(spec.timeoutMs)}${spec.stallMs && spec.stallMs < spec.timeoutMs ? `; stopped after ${formatLimit(spec.stallMs)} without output or CPU use` : ""})` : ""}`,
     );
     console.log(
       `    environment: ${spec.inheritEnv === true ? "the host's (inheritEnv: true)" : "allowlist; host credentials withheld"}${env.length ? `, plus ${env.join(", ")}` : ""}`,

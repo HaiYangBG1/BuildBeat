@@ -40,7 +40,10 @@ for (const [name, run] of Object.entries(runners)) {
     assert.equal(got.hung, true, got.log);
     assert.equal(got.timedOut, true);
     assert.match(got.log, /^begun\n/);
-    assert.match(got.log, /nothing was printed and no CPU used for 1\.5s\. Still running then:\n  sh stuck\.test\.mjs \(pid \d+\)\n  node stuck\.test\.mjs \(pid \d+\)\n$/);
+    assert.match(got.log, /nothing was printed and no CPU used for 1\.5s\. Still running then:\n(?:  .* \(pid \d+\)\n){2}$/);
+    // In the order of their pids, which start over at some point.
+    assert.match(got.log, /\n  sh stuck\.test\.mjs \(pid \d+\)\n/);
+    assert.match(got.log, /\n  node stuck\.test\.mjs \(pid \d+\)\n/);
     assert.doesNotMatch(got.log, /secret|internal|after/);
   });
 
@@ -60,7 +63,8 @@ for (const [name, run] of Object.entries(runners)) {
     const dir = tempDir("bb-idle-");
     writeFileSync(join(dir, "waits.test.mjs"), "import { spawnSync } from 'node:child_process'; spawnSync('sh', ['-c', 'sleep 600; echo done']);\n");
     const got = await run(dir, ["sh", "-c", "node waits.test.mjs; echo after"], STALL_MS);
-    assert.match(got.log, /Still running then:\n[^]*  node waits\.test\.mjs \(pid \d+\)\n[^]*  sleep \(pid \d+\)\n/);
+    assert.match(got.log, /Still running then:\n[^]*  node waits\.test\.mjs \(pid \d+\)\n/);
+    assert.match(got.log, /Still running then:\n[^]*  sleep \(pid \d+\)\n/);
   });
 
   test(`${name}: with 0 nothing is called hanging`, { skip }, async () => {
