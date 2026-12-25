@@ -2,8 +2,10 @@
 // waits for something that never comes used to hold the review until the time
 // limit, and sessions killed the whole review after a few minutes instead.
 //
-// It hangs when, for `stallMs`, it prints nothing, none of its processes
-// starts or ends, and together they use next to no CPU. Where the processes
+// It hangs when, for `stallMs`, it prints nothing, no process of it is seen to
+// start or end, and together they use next to no CPU. A script that waits in
+// silence and only starts checks too short to be seen looks the same: neither
+// ps nor its CPU time tells them apart. Where the processes
 // cannot be seen (Windows, a `ps` without these options) nothing is called
 // hanging, and only the time limit counts.
 
@@ -13,7 +15,6 @@ import { basename } from "node:path";
 const LOOK_EVERY_MS = 10_000;
 // An idle runtime still wakes up now and then: 3 s of CPU in 5 minutes.
 const IDLE_CPU_SHARE = 0.01;
-const NAMED = 8;
 
 function ps(args) {
   return new Promise((resolvePs) => {
@@ -44,23 +45,27 @@ export function commandProcesses(table, leader) {
       }
     }
   }
+  // Those that wait for no other one, and who started them: a test file may
+  // itself wait for something it started.
   const parents = new Set([...found.values()].map((one) => one.parent));
+  const last = [...found.keys()].filter((pid) => !parents.has(pid));
+  const waiting = new Set([...last.map((pid) => found.get(pid).parent).filter((pid) => found.has(pid)), ...last]);
   const cpu = [...found.values()].reduce((sum, one) => sum + one.cpu, 0);
   return found.size === 0 || Number.isNaN(cpu)
     ? null
-    : { ids: [...found.keys()].sort().join(" "), cpu, last: [...found.keys()].filter((pid) => !parents.has(pid)) };
+    : { ids: [...found.keys()].sort().join(" "), cpu, waiting: [...waiting] };
 }
 
-// A process by its program and the files it was given. The rest of a command
-// line may hold a password, and this text is shown.
-const FILE = /^[^-\s=:@"'`(){}$][^\s=:@"'`(){}$]{0,200}\.[A-Za-z]\w{0,4}$/;
+// A process by its program and the scripts it was given. The rest of a command
+// line may hold a password or a host, and this text is shown.
+const SCRIPT = /^[^-=:@][^=:@]*\.(?:[cm]?[jt]sx?|py|rb|sh|php|pl|lua|exs)$/;
 export function describe(row) {
   const [, pid, line] = row.match(/^\s*(\d+)\s+(.*)$/) ?? [];
   if (!pid) {
     return null;
   }
   const [program, ...args] = line.trim().split(/\s+/);
-  return `${[basename(program), ...args.filter((arg) => FILE.test(arg))].join(" ")} (pid ${pid})`;
+  return `${[basename(program), ...args.filter((arg) => SCRIPT.test(arg))].join(" ")} (pid ${pid})`;
 }
 
 // Watches `child`, which leads a process group. `onStall` gets the lines that
@@ -96,13 +101,17 @@ export function watchIdle(child, stallMs, onStall) {
       timer = setTimeout(look, every);
       return;
     }
-    const named = (await ps(["-ww", "-o", "pid=,args=", "-p", seen.last.slice(0, NAMED).join(",")])) ?? "";
-    if (!over) {
+    const named = await ps(["-ww", "-o", "pid=,args=", "-p", seen.waiting.join(",")]);
+    if (output && !over) {
+      idle = 0;
+      timer = setTimeout(look, every);
+    } else if (!over) {
+      const rows = new Map((named ?? "").split("\n").map((row) => [row.trim().split(/\s/)[0], describe(row)]));
       over = true;
       onStall(
         [
           `buildbeat: stopped, nothing was printed and no CPU used for ${stallMs / 1000}s. Still running then:`,
-          ...named.split("\n").map(describe).filter(Boolean).map((one) => `  ${one}`),
+          ...seen.waiting.map((pid) => `  ${rows.get(pid) ?? `pid ${pid}`}`),
           "",
         ].join("\n"),
       );

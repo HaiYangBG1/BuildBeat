@@ -4,7 +4,7 @@ Earlier history: see tag v5.5.0.
 
 ## Unreleased
 
-- A verifier that hangs is stopped after 5 minutes instead of at the 60-minute limit (#207): nothing printed, no process started or ended, next to no CPU used. The round ends `CANCELLED` as tool trouble, the end of the log and the output of `review` name the processes that were still running and the files they were given, and the same commit sent again only verifies when its review was finished. The self review does the same with its tests. `workers.verifier.stallMs` sets another time, 0 turns it off. In two pilot projects 33 of 34 interrupted rounds had been lost during verify in nine days, because sessions killed the review themselves.
+- A verifier that hangs is stopped after 5 minutes instead of at the 60-minute limit (#207): nothing printed, no process started or ended, next to no CPU used. The round ends `CANCELLED` as tool trouble, the end of the log and the output of `review` name the processes that were still running and the scripts they were given, and the same commit sent again only verifies when its review was finished. The self review does the same with its tests, and its `--json` names the log of the tests. `workers.verifier.stallMs` sets another time, 0 turns it off. In two pilot projects 33 of 34 interrupted rounds had been lost during verify in nine days, because sessions killed the review themselves.
 - After a verify that ran into its time limit, `review` shows the end of its log and how to run the same commit again.
 - Upgrading: a verifier that waits in silence for more than 5 minutes, for something outside its own processes, needs `stallMs`. Earlier versions refuse a run config with that key.
 

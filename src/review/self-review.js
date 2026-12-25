@@ -112,7 +112,8 @@ function planTests({ options, config, known, change, waiting }) {
   if (waiting) {
     return { skip: "not run: there is something to fix first" };
   }
-  return { label, command, spec };
+  // A command given here goes by the default; the project's own by its config.
+  return { label, command, spec, stallMs: command ? STALL_MS : spec.stallMs };
 }
 
 // One test run in a repository at a time, whoever started it: several at
@@ -147,7 +148,7 @@ function startTests({ plan, change, config, dir, session, say }) {
   // The author's own command runs where the author runs it: a fresh checkout
   // has none of the installed dependencies.
   const inPlace = () =>
-    start(plan.command, [], { cwd: repoRoot, env: process.env, shell: true, timeoutMs: TIME_LIMITS.verifier, stallMs: STALL_MS, logPath, clean: config?.clean });
+    start(plan.command, [], { cwd: repoRoot, env: process.env, shell: true, timeoutMs: TIME_LIMITS.verifier, stallMs: plan.stallMs, logPath, clean: config?.clean });
   let checkout = null;
   const inCheckout = () => {
     checkout = session.checkout(change.commit, "inside");
@@ -167,7 +168,7 @@ function startTests({ plan, change, config, dir, session, say }) {
         ...(promptPath ? { BUILDBEAT_PROMPT: promptPath } : {}),
       }),
       timeoutMs: plan.spec.timeoutMs,
-      stallMs: plan.spec.stallMs,
+      stallMs: plan.stallMs,
       logPath,
       clean: config.clean,
     });
@@ -206,7 +207,7 @@ function startTests({ plan, change, config, dir, session, say }) {
         return notRun("this machine is not set up for them (exit 75)", facts);
       }
       if (result.ended === "stalled") {
-        return notRun(`they hung: no output and no CPU use for ${formatLimit(plan.spec?.stallMs ?? STALL_MS)}`, facts);
+        return notRun(`they hung: no output and no CPU use for ${formatLimit(plan.stallMs)}`, facts);
       }
       if (result.ended || result.code === null) {
         return notRun(result.ended ? "timed out" : `ended by ${result.signal}`, facts);
@@ -452,7 +453,7 @@ export async function selfReview(options, { say, repoLabel }) {
       minor: review?.answer ? state.minor : [],
       fixed: (state?.items ?? []).filter((item) => item.status === "fixed"),
       dismissed: (state?.items ?? []).filter((item) => item.status === "dismissed"),
-      tests: tests ? { status: testsPassed ? "passed" : tests.moved ? "code-moved" : tests.status, reason: tests.moved ?? tests.reason, ms: tests.ms ?? null } : { status: plan.passed ? "passed" : "not-run", reason: plan.skip, ms: null },
+      tests: tests ? { status: testsPassed ? "passed" : tests.moved ? "code-moved" : tests.status, reason: tests.moved ?? tests.reason, ms: tests.ms ?? null, log: tests.logPath ?? null } : { status: plan.passed ? "passed" : "not-run", reason: plan.skip, ms: null, log: null },
     };
   } finally {
     session.close();
