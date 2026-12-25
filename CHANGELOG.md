@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.10.0 — 2026-12-25（测试卡死几分钟就停；小问题跟必须改的一起修）
 
 - A verifier that hangs is stopped after 5 minutes instead of at the 60-minute limit (#207): nothing printed, no process started or ended, next to no CPU used. The round ends `CANCELLED` as tool trouble, the end of the log and the output of `review` name the processes that were still running and the scripts they were given, and the same commit sent again only verifies when its review was finished. The self review does the same with its tests, and its `--json` names the log of the tests. `workers.verifier.stallMs` sets another time, 0 turns it off. In two pilot projects 33 of 34 interrupted rounds had been lost during verify in nine days, because sessions killed the review themselves.
 - After a verify that ran into its time limit, `review` shows the end of its log and how to run the same commit again.
