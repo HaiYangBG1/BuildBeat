@@ -163,6 +163,19 @@ function repoLabelFor(repoRoot, typed) {
   return rel;
 }
 
+// What the last review of a run found that holds nothing.
+function minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange }) {
+  const last = reviewerReports(state.evidence).at(-1);
+  return !last ? [] : renderMinorFindings({
+    repoRoot,
+    workId: state.run.work,
+    repoLabel,
+    findings: last.findings ?? [],
+    atMost: state.run.deliveryChecks?.maxSeverity,
+    codeWillChange,
+  });
+}
+
 function printNextReply(repoLabel, state) {
   const lines = nextReply({ repoLabel, state });
   if (lines.length === 0) {
@@ -744,15 +757,8 @@ async function commandReview(flags) {
     }
   }
   // Nothing to say after tool trouble: the code neither passed nor has to change.
-  if (thisReview && state.terminal?.status !== "CANCELLED") {
-    for (const line of renderMinorFindings({
-      repoRoot,
-      workId,
-      repoLabel,
-      findings: thisReview.findings ?? [],
-      atMost: state.run.deliveryChecks?.maxSeverity,
-      codeWillChange: !stands || state.terminal?.status === "FAILED",
-    })) {
+  if (state.terminal?.status !== "CANCELLED") {
+    for (const line of minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: !stands || state.terminal?.status === "FAILED" })) {
       console.log(line);
     }
   }
@@ -1058,6 +1064,11 @@ function commandDecide(flags) {
       const settled = settlePrReview(repoRoot, workId);
       if (settled.settled) {
         result.settledRun = settled.runId;
+        const { state } = EventLedger.open(join(repoRoot, ".buildbeat", "runtime", "runs", settled.runId, "events.jsonl"));
+        const [note] = minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: false });
+        if (note) {
+          result.note = note;
+        }
       } else {
         const unverified = onlyVerifyMissing(repoRoot, workId);
         if (unverified) {

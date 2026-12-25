@@ -69,7 +69,8 @@ export function sayReview(say, { review, reviewer, toReview, nothingNew, state, 
   }
   say(`\nmust fix: ${open.length}${review ? ` (reviewed in ${formatMs(review.ms)})` : ""}`);
   sayItems(say, open);
-  if (review && state.minor.length > 0) {
+  // Said again while there is something to fix anyway.
+  if ((review || open.length > 0) && state.minor?.length > 0) {
     say(`minor: ${state.minor.length}`);
     for (const item of state.minor) {
       say(`- ${oneLine(item)}`);

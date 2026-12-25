@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { fingerprintFinding } from "../src/runtime/findings.js";
-import { sayNext } from "../src/review/report.js";
+import { sayNext, sayReview } from "../src/review/report.js";
 import { commit, decide, fixture, PROJECT_CONFIG, review } from "./support/review.js";
 
 const P1 = { severity: "P1", summary: "loses the last row" };
@@ -62,12 +62,28 @@ test("a project that also holds commits for P2 has them among the blocking ones"
   assert.match(held.slice(held.search(TOGETHER)), /a typo in a comment/);
 });
 
+test("dismissing the last blocking finding settles the run and says the same", () => {
+  const { root } = fixture({ projectConfig: `approval: pr\n${PROJECT_CONFIG}` });
+  send(root, [P1, P2]);
+  const ruled = JSON.parse(decide(root, "WORK-A", ["--fingerprint", fingerprintFinding(P1), "--action", "dismiss", "--reason", "it cannot happen"]).out);
+  assert.equal(ruled.settledRun, "RUN-A-01");
+  assert.equal(ruled.note.match(LEFT)?.[1], "1", ruled.note);
+});
+
+test("what was there before is not among them, even once accepted", () => {
+  const { root } = fixture();
+  send(root, [OLD]);
+  assert.equal(decide(root, "WORK-A", ["--fingerprint", fingerprintFinding(OLD), "--action", "accept"]).status, 0);
+  assert.doesNotMatch(send(root, [OLD]), /^not blocking/m);
+});
+
 test("the self review says so with its next step", () => {
   const next = (minor) => {
     const said = [];
+    sayReview((line) => said.push(line), { review: null, toReview: false, nothingNew: true, state: { minor, items: [], rounds: [{}] }, open: [{ id: 1, problem: "wrong" }] });
     sayNext((line) => said.push(line), { status: "must-fix", again: "buildbeat review", state: { minor } });
     return said.join("\n");
   };
-  assert.match(next([{ problem: "a typo" }]), /next: fix them, with the minor ones worth it, and run buildbeat review;/);
+  assert.match(next([{ problem: "a typo" }]), /minor: 1\n- a typo\n\nnext: fix them, with the minor ones worth it, and run buildbeat review;/);
   assert.match(next([]), /next: fix them and run buildbeat review;/);
 });

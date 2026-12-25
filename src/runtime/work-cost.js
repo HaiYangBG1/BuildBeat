@@ -238,7 +238,8 @@ export function largeDiffAdvisory(lines) {
 // Escalation packet printed under `stop:` so a person can rule on remaining
 // blocking findings in one pass instead of continuing mechanical fix rounds.
 // What a review found that still counts, split by whether it holds the commit:
-// neither what was dismissed nor what was there before, unless accepted.
+// neither what was dismissed nor what was there before the change. Of the
+// latter only what a person accepted holds the commit, and it is never minor.
 function standingFindings(rows, findings, atMost) {
   const adjudicated = latestAdjudications(rows);
   const standing = findings.filter((finding) => {
@@ -246,7 +247,7 @@ function standingFindings(rows, findings, atMost) {
     return verdict?.action !== "dismiss" && (!isPreExisting(finding) || verdict?.action === "accept");
   });
   const holds = ({ severity }) => severity === "P0" || severity === "P1" || severity < atMost;
-  return { blocking: standing.filter(holds), minor: standing.filter((finding) => !holds(finding)) };
+  return { blocking: standing.filter(holds), minor: standing.filter((finding) => !holds(finding) && !isPreExisting(finding)) };
 }
 
 const findingLine = (finding) => {
