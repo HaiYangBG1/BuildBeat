@@ -91,8 +91,9 @@ export function createShellAdapter(config) {
     Object.assign(env, extraEnv ?? {});
 
     const limitMs = timeoutMs ?? config.timeoutMs ?? null;
+    const stallMs = config.stallMs || null;
     return {
-      payload: JSON.stringify({ command: config.command, args, env, limitMs, parent: process.pid }),
+      payload: JSON.stringify({ command: config.command, args, env, limitMs, stallMs, parent: process.pid }),
       backstopMs: limitMs === null ? undefined : Math.ceil(limitMs) + SUPERVISOR_MARGIN_MS,
       options: {
         cwd: workspacePath,
@@ -116,6 +117,8 @@ export function createShellAdapter(config) {
           // Ended by the caller before it was done.
           ...(cut ? { stopped: true } : {}),
           limitMs,
+          // Ended because it hung, not because its time was up.
+          ...(outcome?.stalled ? { stalledMs: stallMs } : {}),
           spawnError: timedOut || cut ? null : troubleOf(error, outcome),
           startedAt,
           finishedAt: new Date().toISOString(),

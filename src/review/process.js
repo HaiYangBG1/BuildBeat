@@ -1,9 +1,11 @@
 // Runs the reviewer and the tests next to each other. Each command leads a
 // process group of its own, so stopping it (a finding that makes the tests
-// moot, a timeout, Ctrl-C) also stops whatever it started.
+// moot, a timeout, a hang, Ctrl-C) also stops whatever it started.
 
 import { spawn } from "node:child_process";
 import { closeSync, openSync, readFileSync, writeSync } from "node:fs";
+
+import { watchIdle } from "./idle.js";
 
 export const KILL_AFTER_MS = 3_000;
 export const DRAIN_MS = 2_000;
@@ -43,8 +45,9 @@ export function killAll() {
 
 // Starts a command and returns { done, stop }. `done` never rejects: it says
 // what happened. Output goes to `logPath`; `clean` rewrites it first. `keep`
-// returns what it printed as `said` too, as it was.
-export function start(command, args, { cwd, env, input = "", timeoutMs, logPath, clean = (text) => text, shell = false, keep = false }) {
+// returns what it printed as `said` too, as it was. With `stallMs`, a command
+// that hangs for that long is ended as "stalled".
+export function start(command, args, { cwd, env, input = "", timeoutMs, stallMs = 0, logPath, clean = (text) => text, shell = false, keep = false }) {
   const log = openSync(logPath, "w");
   const startedAt = Date.now();
   let timer = null;
@@ -52,6 +55,8 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
   let ended = null;
   let settled = false;
   let said = "";
+  let idle = null;
+  let hung = "";
   const child = spawn(command, args, {
     cwd,
     env,
@@ -64,6 +69,7 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
       return;
     }
     ended = why;
+    idle?.stop();
     signalGroup(child, "SIGTERM");
     killer = setTimeout(() => signalGroup(child, "SIGKILL"), KILL_AFTER_MS);
   };
@@ -78,11 +84,15 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
       clearTimeout(timer);
       clearTimeout(killer);
       clearTimeout(drain);
+      idle?.stop();
       running.delete(child);
       // What it left running goes with it.
       signalGroup(child, "SIGKILL");
       child.stdout?.destroy();
       child.stderr?.destroy();
+      if (hung) {
+        writeSync(log, clean(`\n${hung}`));
+      }
       closeSync(log);
       resolveDone({ code, signal, error, ended, ms: Date.now() - startedAt, logPath, said });
     };
@@ -100,6 +110,7 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
       let rest = "";
       stream.setEncoding("utf8");
       stream.on("data", (chunk) => {
+        idle?.printed();
         if (keep && stream === child.stdout) {
           said += chunk;
         }
@@ -120,6 +131,15 @@ export function start(command, args, { cwd, env, input = "", timeoutMs, logPath,
   if (child.pid) {
     running.add(child);
     timer = setTimeout(() => end("timeout"), Math.min(timeoutMs, LONGEST_TIMER_MS));
+    if (stallMs) {
+      idle = watchIdle(child, stallMs, (lines) => {
+        // It may have ended while the processes were being named.
+        if (!ended && !settled && child.exitCode === null && child.signalCode === null) {
+          hung = lines;
+          end("stalled");
+        }
+      });
+    }
     // A command that does not read its input closes the pipe early.
     child.stdin.on("error", () => {});
     child.stdin.end(input);

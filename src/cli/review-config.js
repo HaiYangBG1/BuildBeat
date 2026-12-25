@@ -99,10 +99,14 @@ const WORKER_KEYS = ["command", "args", "timeoutMs", "inheritEnv", "env"];
 // The self review goes by the same numbers.
 const MINUTE = 60 * 1000;
 export const TIME_LIMITS = { verifier: 60 * MINUTE, reviewer: 20 * MINUTE, reader: 20 * MINUTE };
+// A verifier that prints nothing and uses no CPU for this long hangs (#207):
+// it is stopped long before its time is up. Not the reviewer: one that waits
+// for a model's answer looks the same.
+export const STALL_MS = 5 * MINUTE;
 // The verifier may also name the checks the project deliberately leaves out
 // of it and runs elsewhere (WORK-VERIFY-DEFERRED): the reviewer is told, so
 // a skipped check is not a finding.
-const VERIFIER_KEYS = [...WORKER_KEYS, "deferred"];
+const VERIFIER_KEYS = [...WORKER_KEYS, "stallMs", "deferred"];
 const DEFERRED_KEYS = ["name", "where"];
 
 function checkDeferred(where, deferred) {
@@ -156,6 +160,9 @@ function checkCommandSpec(where, spec, keys = WORKER_KEYS) {
     problems.push(
       `${where}.timeoutMs: must be a positive number, got ${JSON.stringify(spec.timeoutMs)}`,
     );
+  }
+  if (spec.stallMs !== undefined && keys.includes("stallMs") && !(typeof spec.stallMs === "number" && spec.stallMs >= 0)) {
+    problems.push(`${where}.stallMs: must be a number of milliseconds, or 0 to turn it off, got ${JSON.stringify(spec.stallMs)}`);
   }
   if (spec.inheritEnv !== undefined && typeof spec.inheritEnv !== "boolean") {
     problems.push(
@@ -350,13 +357,14 @@ export function loadReviewConfig(repoRoot, workId = null, { workers: needWorkers
   const adapters = {};
   const workerEnv = {};
   for (const name of KNOWN_WORKERS.filter((worker) => config.workers[worker])) {
-    const spec = { timeoutMs: TIME_LIMITS[name], ...config.workers[name] };
+    const spec = { timeoutMs: TIME_LIMITS[name], ...(name === "verifier" ? { stallMs: STALL_MS } : {}), ...config.workers[name] };
     config.workers[name] = spec;
     adapters[name] = createShellAdapter({
       name: `shell:${name}`,
       command: spec.command,
       args: spec.args ?? [],
       timeoutMs: spec.timeoutMs,
+      stallMs: spec.stallMs,
       inheritEnv: spec.inheritEnv === true,
       env: (workerEnv[name] = workerEnvOverrides(name, spec.env)),
     });

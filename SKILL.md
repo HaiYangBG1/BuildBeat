@@ -35,7 +35,7 @@ description: BuildBeat 请一个没参与写的 AI 只读审查改动，同时�
 1. **写一页 `work.md` 并接受**：只在 `delivery/work/<ID>/work.md` 记录审查与执行所需的精简上下文——Issue 链接（`- ref: <Issue URL 或 owner/repo#N>`）、目标、改动范围（做/不做）、关键技术决定、简明实施计划、验收（机器验证命令与人工确认项）和停止条件（不要抄整张 Issue）。先于代码提交 `work.md`，再执行：
    `buildbeat accept --repo . --work <ID> --as human --by <owner> [--note <原话>]`（用户已明确授权就直接记，不重复问）。
 2. **写代码并送审**：会话自己写代码、自己提交，提交信息末尾空一行写 `Work: <ID>`（从 `work.md` 第一次提交起的改动都算这项工作的，之后改 `work.md` 不会重算起点）。配置改动要先提交，然后执行：
-   `buildbeat review --repo . --work <ID> [--commit <sha>]`（不写就是 `HEAD`；可能跑很久，脱离宿主短超时启动）。
+   `buildbeat review --repo . --work <ID> [--commit <sha>]`（不写就是 `HEAD`；可能跑很久，脱离宿主短超时启动。测试卡死会自己停下并写明卡在哪，别中途杀掉重跑）。
 3. **修复或裁决阻断项**：验证没过，先看打印出来的失败行：是改动造成的就修，不是（`verify is not steady`、环境问题）就对同一个提交重跑，别为它改代码。审出 P0/P1（或超过 `maxReviewSeverity`）时停在 `WAITING_HUMAN`。修在新提交里再送审，旧轮自动作废；若不同意某条意见，把用户的裁决记入账本：
    `buildbeat decide --repo . --work <ID> --action accept|dismiss --fingerprint <fp> --as human --by <owner> --note <理由>`（审出阻断项时验证会被停掉：全部 `dismiss` 后，对同一个提交再跑一次 `review`，只补验证，不重审。PR 模式下验证已经过了的，全部 `dismiss` 后会自动压实 `run-record.json` 收口；`accept` 表示确认要修，仍会阻断直到修复并重新送审）。
 4. **就绪检查与 PR 摘要**：提交 `delivery/work/<ID>/` 下的送审记录，推送和开 PR 前执行：

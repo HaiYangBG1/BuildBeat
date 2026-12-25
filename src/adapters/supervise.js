@@ -2,9 +2,10 @@
 // that nothing of it outlives the step. The adapter waits synchronously, so
 // buildbeat itself could only end its direct child at the time limit, and
 // Ctrl-C ends buildbeat alone. This process keeps the time and notices when
-// buildbeat is gone; either way it stops the command with everything it
-// started. Output passes through here, so that what is being stopped can
-// still write, and nothing left running can keep the adapter waiting.
+// the command hangs or buildbeat is gone; either way it stops the command with
+// everything it started. Output passes through here, so that what is being
+// stopped can still write, and nothing left running can keep the adapter
+// waiting.
 //
 // The command comes as JSON on stdin (its environment may hold secrets); how
 // it ended goes to descriptor 3.
@@ -12,6 +13,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";
 
+import { watchIdle } from "../review/idle.js";
 import { DRAIN_MS, groupAlive, KILL_AFTER_MS, LONGEST_TIMER_MS, signalGroup } from "../review/process.js";
 
 const PARENT_CHECK_MS = 500;
@@ -23,6 +25,8 @@ let endedAt = 0;
 let closed = false; // whether its output has ended as well
 let timedOut = false;
 let stopping = false;
+let idle = null;
+let hung = null; // what was still running when it was stopped for hanging
 
 function passOn(fd, bytes) {
   for (let at = 0; at < bytes.length; ) {
@@ -57,12 +61,19 @@ function stop() {
     return;
   }
   stopping = true;
+  idle?.stop();
   // Stopped before it was done: what it exits with now is no result.
-  const outcome = { ...(ended ?? { code: null, signal: "SIGTERM" }), timedOut };
+  const outcome = { ...(ended ?? { code: null, signal: "SIGTERM" }), timedOut, stalled: hung !== null };
   signalGroup(child, "SIGTERM");
   whenGone(KILL_AFTER_MS, () => {
     signalGroup(child, "SIGKILL");
-    whenGone(KILL_AFTER_MS, () => finish(outcome));
+    whenGone(KILL_AFTER_MS, () => {
+      // Last, so that it is found at the end of the log.
+      if (hung) {
+        passOn(2, Buffer.from(`\n${hung}`));
+      }
+      finish(outcome);
+    });
   });
 }
 
@@ -72,7 +83,7 @@ function stop() {
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(signal, stop);
 }
-const { command, args, env, limitMs, parent } = JSON.parse(readFileSync(0, "utf8"));
+const { command, args, env, limitMs, stallMs, parent } = JSON.parse(readFileSync(0, "utf8"));
 try {
   child = spawn(command, args, { env, stdio: "pipe", detached: process.platform !== "win32" });
 } catch (error) {
@@ -81,12 +92,17 @@ try {
 child.on("error", (error) => finish({ error: error.message }));
 child.stdin.on("error", () => {});
 child.stdin.end();
-child.stdout.on("data", (bytes) => passOn(1, bytes));
-child.stderr.on("data", (bytes) => passOn(2, bytes));
+for (const [fd, stream] of [[1, child.stdout], [2, child.stderr]]) {
+  stream.on("data", (bytes) => {
+    idle?.printed();
+    passOn(fd, bytes);
+  });
+}
 // What the command left running gets a moment to finish, then goes too.
 child.on("exit", (code, signal) => {
   ended = { code, signal };
   endedAt = Date.now();
+  idle?.stop();
   setTimeout(stop, DRAIN_MS);
 });
 child.on("close", () => {
@@ -100,6 +116,15 @@ if (limitMs !== null) {
       stop();
     }
   }, Math.min(limitMs, LONGEST_TIMER_MS));
+}
+if (stallMs && child.pid) {
+  idle = watchIdle(child, stallMs, (lines) => {
+    if (!ended && !stopping) {
+      timedOut = true;
+      hung = lines;
+      stop();
+    }
+  });
 }
 setInterval(() => {
   if (process.ppid !== parent) {

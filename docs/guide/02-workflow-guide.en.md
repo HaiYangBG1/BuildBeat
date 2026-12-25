@@ -13,7 +13,7 @@ What a round does is fixed and cannot be configured:
 The runtime does not write code, retry or repair. A round ends in one of three ways (with clean PR-mode runs finishing `SUCCEEDED` directly):
 
 - `FAILED`: the verification failed, the commit changed a directory outside `allowedPaths`, or after the verification the checkout was not clean or HEAD had moved. This is a problem with the commit; fix it and send again.
-- `CANCELLED`: a timeout, a crash, exit 75, a reviewer that handed in no report or an unreadable one, or a reviewer that changed files. This is a problem with a tool, not a verdict on the commit; send again when the environment is back.
+- `CANCELLED`: a timeout, tests that hang, a crash, exit 75, a reviewer that handed in no report or an unreadable one, or a reviewer that changed files. This is a problem with a tool, not a verdict on the commit; send again when the environment is back.
 - Waiting for the human decision (or PR-ready): verification passed and the review is done (or, with no reviewer configured, only verified). While a P0 or P1 finding is undecided, local approval is refused and `approval: pr` also stops in `WAITING_HUMAN`; under `approval: pr` with every check passing, the run finishes `SUCCEEDED` (`approvals: []`) and writes `run-record.json` for the PR.
 
 When the verification fails, `review` prints the lines of the log that name what failed and the end of the log. When two verifications of the same code (nothing but the work's own records in between) disagree, it prints `verify is not steady`: the tests or the machine changed the outcome, not the code.
@@ -30,7 +30,7 @@ To see where the time goes, `buildbeat status --repo . --metrics [--work <ID>] [
 
 A project has one `delivery/run-config.yaml`; the sample is `templates/run-config.example.yaml`:
 
-- `workers.verifier`, `workers.reviewer`: the two commands (`command`, `args`, and optionally `timeoutMs`, `env`, `inheritEnv`). The verifier is required; the reviewer can wait, or be the tool you already use, see [Only one AI tool, or no review yet](04-adapter-guide.en.md#only-one-ai-tool-or-no-review-yet). The optional `workers.reader` is for the [reader test](07-approval-guide.en.md); without it the reviewer's command is used. The verifier may list under `deferred` the checks the project deliberately runs elsewhere instead of at review (each with `name` and `where`); the reviewer is given the list and does not ask for them because the verify log lacks them.
+- `workers.verifier`, `workers.reviewer`: the two commands (`command`, `args`, and optionally `timeoutMs`, `env`, `inheritEnv`, and `stallMs` for the verifier). The verifier is required; the reviewer can wait, or be the tool you already use, see [Only one AI tool, or no review yet](04-adapter-guide.en.md#only-one-ai-tool-or-no-review-yet). The optional `workers.reader` is for the [reader test](07-approval-guide.en.md); without it the reviewer's command is used. The verifier may list under `deferred` the checks the project deliberately runs elsewhere instead of at review (each with `name` and `where`); the reviewer is given the list and does not ask for them because the verify log lacks them.
 - `envelope`: the directory of the review prompts, and variables.
 - `requires`: commands and minimum versions that must be there before a round starts; a missing one is reported plainly at once.
 - `redact`: regular expressions for masking evidence logs before they are written to disk.

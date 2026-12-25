@@ -31,6 +31,7 @@ requires:
 #     - scripts/readback.sh
 # worker 以这个提交的临时检出为 cwd 运行；delivery/envelope/worker.sh 已随仓库进检出。
 # 不写 timeoutMs（毫秒）时，verifier 最多跑 60 分钟，reviewer 最多 20 分钟；到点连它启动的进程一起停掉。
+# verifier 连续 5 分钟没有输出也不用 CPU，按卡死提前停掉；要改就给 verifier 写 stallMs（毫秒），0 是关掉。
 workers:
   # 真实测试命令；环境不满足就 exit 75（记为工具故障，不算这个提交的问题）
   verifier:

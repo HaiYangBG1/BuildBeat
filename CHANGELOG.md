@@ -2,6 +2,12 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- A verifier that hangs is stopped after 5 minutes instead of at the 60-minute limit (#207): nothing printed, no process started or ended, next to no CPU used. The round ends `CANCELLED` as tool trouble, the end of the log and the output of `review` name the processes that were still running and the files they were given, and the same commit sent again only verifies when its review was finished. The self review does the same with its tests. `workers.verifier.stallMs` sets another time, 0 turns it off. In two pilot projects 33 of 34 interrupted rounds had been lost during verify in nine days, because sessions killed the review themselves.
+- After a verify that ran into its time limit, `review` shows the end of its log and how to run the same commit again.
+- Upgrading: a verifier that waits in silence for more than 5 minutes, for something outside its own processes, needs `stallMs`. Earlier versions refuse a run config with that key.
+
 ## v6.9.1 — 2026-12-24（审查工具交空报告，不再显示审查通过）
 
 > **Published.** `@haiyangbg/buildbeat@6.9.1` was published on 2026-12-24 from `main` (release PR #205, merge commit `550a0d7`, annotated tag `v6.9.1`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.9.1` (run 51526626683; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.9.1, integrity `sha512-JS5Y4S4dg4OtyK07XIj3km6LkQ4pqrtkEpUHM80c+8T8LgsGeOtn3Nz/0W0zObCYIo1GnK3vcQb5K8IA63Elpw==`, shasum `c5cd1e75c8c22b7dff8bb797ecf4d13e405d645d`, 125 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.9.1` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified; the reproduction in #200, run with the published package, ends `CANCELLED`. The Claude Code plugin stays at 0.16.0.
