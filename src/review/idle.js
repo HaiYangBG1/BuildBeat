@@ -41,19 +41,14 @@ export function commandProcesses(table, leader) {
     before = found.size;
     for (const [pid, parent, group, time] of rows) {
       if (pid === String(leader) || group === String(leader) || found.has(parent)) {
-        found.set(pid, { parent, cpu: cpuMs(time) });
+        found.set(pid, cpuMs(time));
       }
     }
   }
-  // Those that wait for no other one, and who started them: a test file may
-  // itself wait for something it started.
-  const parents = new Set([...found.values()].map((one) => one.parent));
-  const last = [...found.keys()].filter((pid) => !parents.has(pid));
-  const waiting = new Set([...last.map((pid) => found.get(pid).parent).filter((pid) => found.has(pid)), ...last]);
-  const cpu = [...found.values()].reduce((sum, one) => sum + one.cpu, 0);
+  const cpu = [...found.values()].reduce((sum, one) => sum + one, 0);
   return found.size === 0 || Number.isNaN(cpu)
     ? null
-    : { ids: [...found.keys()].sort().join(" "), cpu, waiting: [...waiting] };
+    : { ids: [...found.keys()].sort((a, b) => a - b), cpu };
 }
 
 // A process by its program and the scripts it was given. The rest of a command
@@ -90,7 +85,7 @@ export function watchIdle(child, stallMs, onStall) {
     // clock says.
     const passed = Math.min(now - last, 2 * every);
     last = now;
-    if (output || !seen || !mark || seen.ids !== mark.ids || seen.cpu - mark.cpu > stallMs * IDLE_CPU_SHARE) {
+    if (output || !seen || !mark || seen.ids.join() !== mark.ids.join() || seen.cpu - mark.cpu > stallMs * IDLE_CPU_SHARE) {
       output = false;
       mark = seen;
       idle = 0;
@@ -101,7 +96,7 @@ export function watchIdle(child, stallMs, onStall) {
       timer = setTimeout(look, every);
       return;
     }
-    const named = await ps(["-ww", "-o", "pid=,args=", "-p", seen.waiting.join(",")]);
+    const named = await ps(["-ww", "-o", "pid=,args=", "-p", seen.ids.join(",")]);
     if (output && !over) {
       idle = 0;
       timer = setTimeout(look, every);
@@ -111,7 +106,7 @@ export function watchIdle(child, stallMs, onStall) {
       onStall(
         [
           `buildbeat: stopped, nothing was printed and no CPU used for ${stallMs / 1000}s. Still running then:`,
-          ...seen.waiting.map((pid) => `  ${rows.get(pid) ?? `pid ${pid}`}`),
+          ...seen.ids.map((pid) => `  ${rows.get(pid) ?? `pid ${pid}`}`),
           "",
         ].join("\n"),
       );

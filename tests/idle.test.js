@@ -58,9 +58,9 @@ for (const [name, run] of Object.entries(runners)) {
 
   test(`${name}: a test that waits for what it started is named too`, { skip }, async () => {
     const dir = tempDir("bb-idle-");
-    writeFileSync(join(dir, "waits.test.mjs"), "import { spawnSync } from 'node:child_process'; spawnSync('sleep', ['600']);\n");
+    writeFileSync(join(dir, "waits.test.mjs"), "import { spawnSync } from 'node:child_process'; spawnSync('sh', ['-c', 'sleep 600; echo done']);\n");
     const got = await run(dir, ["sh", "-c", "node waits.test.mjs; echo after"], STALL_MS);
-    assert.match(got.log, /Still running then:\n  node waits\.test\.mjs \(pid \d+\)\n  sleep \(pid \d+\)\n$/);
+    assert.match(got.log, /Still running then:\n[^]*  node waits\.test\.mjs \(pid \d+\)\n[^]*  sleep \(pid \d+\)\n/);
   });
 
   test(`${name}: with 0 nothing is called hanging`, { skip }, async () => {
@@ -131,7 +131,7 @@ test("processes are read the way each system prints them", () => {
   assert.deepEqual(["0:01.23", "12:34", "01:02:03", "2-03:04:05"].map(cpuMs), [1230, 754_000, 3_723_000, 183_845_000]);
   // 20 leads the group, 21 is in it, 30 left it, 40 is somebody else's.
   const table = "   1    0    1 0:09.00\n  20    1   20 0:01.00\n  21   20   20 0:02.00\n  30   21   30 0:03.00\n  40    1   40 0:50.00\n";
-  assert.deepEqual(commandProcesses(table, 20), { ids: "20 21 30", cpu: 6000, waiting: ["21", "30"] });
+  assert.deepEqual(commandProcesses(table, 20), { ids: ["20", "21", "30"], cpu: 6000 });
   assert.equal(commandProcesses(table, 99), null);
   assert.equal(commandProcesses("PID USER COMMAND\n1 root init", 1), null);
   assert.equal(describe("  8 python3 -m pytest tests/test_a.py db.example.com abc.def"), "python3 tests/test_a.py (pid 8)");
