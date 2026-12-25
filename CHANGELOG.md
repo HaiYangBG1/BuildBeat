@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- `review` names the findings that hold nothing (#208). When the code has to change anyway, because of a blocking finding or a failed verify, it lists them and asks for the ones worth fixing in the same commit; when the commit passed, it says how many stay open for the pull request and that changing the code for them takes another round. In five pilot projects 61 of 842 rounds only fixed such findings after a pass, and 42 of them had been raised in an earlier round. What holds a merge is unchanged.
+
 ## v6.9.1 — 2026-12-24（审查工具交空报告，不再显示审查通过）
 
 > **Published.** `@haiyangbg/buildbeat@6.9.1` was published on 2026-12-24 from `main` (release PR #205, merge commit `550a0d7`, annotated tag `v6.9.1`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.9.1` (run 51526626683; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.9.1, integrity `sha512-JS5Y4S4dg4OtyK07XIj3km6LkQ4pqrtkEpUHM80c+8T8LgsGeOtn3Nz/0W0zObCYIo1GnK3vcQb5K8IA63Elpw==`, shasum `c5cd1e75c8c22b7dff8bb797ecf4d13e405d645d`, 125 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.9.1` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified; the reproduction in #200, run with the published package, ends `CANCELLED`. The Claude Code plugin stays at 0.16.0.

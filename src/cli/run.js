@@ -45,6 +45,7 @@ import {
   computeWorkCost,
   largeDiffAdvisory,
   renderBlockingEscalation,
+  renderMinorFindings,
   reviewerReports,
 } from "../runtime/work-cost.js";
 import { absoluteArgs, readerStanding, READER_QUESTIONS, runReaderTest } from "../runtime/reader.js";
@@ -740,6 +741,19 @@ async function commandReview(flags) {
       })) {
         console.log(line);
       }
+    }
+  }
+  // Nothing to say after tool trouble: the code neither passed nor has to change.
+  if (thisReview && state.terminal?.status !== "CANCELLED") {
+    for (const line of renderMinorFindings({
+      repoRoot,
+      workId,
+      repoLabel,
+      findings: thisReview.findings ?? [],
+      atMost: state.run.deliveryChecks?.maxSeverity,
+      codeWillChange: !stands || state.terminal?.status === "FAILED",
+    })) {
+      console.log(line);
     }
   }
   // A run that ended FAILED or CANCELLED reviewed nothing ready for merge; in

@@ -103,7 +103,7 @@ export function sayNext(say, { status, stop, rounds, again, given, state, tests,
     return;
   }
   if (status === "must-fix") {
-    say(`next: fix them and run ${again}; it looks only at what changed. To leave one as it is: ${again} --dismiss <number> --reason "<why>"`);
+    say(`next: fix them${state.minor?.length > 0 ? ", with the minor ones worth it," : ""} and run ${again}; it looks only at what changed. To leave one as it is: ${again} --dismiss <number> --reason "<why>"`);
     return;
   }
   if (status === "tests") {

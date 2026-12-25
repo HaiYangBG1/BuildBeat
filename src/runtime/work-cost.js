@@ -237,22 +237,44 @@ export function largeDiffAdvisory(lines) {
 
 // Escalation packet printed under `stop:` so a person can rule on remaining
 // blocking findings in one pass instead of continuing mechanical fix rounds.
+// What a review found that still counts, split by whether it holds the commit:
+// neither what was dismissed nor what was there before, unless accepted.
+function standingFindings(rows, findings, atMost) {
+  const adjudicated = latestAdjudications(rows);
+  const standing = findings.filter((finding) => {
+    const verdict = adjudicated.get(fingerprintFinding(finding));
+    return verdict?.action !== "dismiss" && (!isPreExisting(finding) || verdict?.action === "accept");
+  });
+  const holds = ({ severity }) => severity === "P0" || severity === "P1" || severity < atMost;
+  return { blocking: standing.filter(holds), minor: standing.filter((finding) => !holds(finding)) };
+}
+
+const findingLine = (finding) => {
+  const loc = formatFindingLocation(finding);
+  return `  [${finding.severity} ${fingerprintFinding(finding)}]${loc ? ` ${loc}` : ""} ${finding.summary.slice(0, 200)}`;
+};
+
+// What to say about the findings that hold nothing (#208). Left unsaid, they
+// were noticed after the commit had passed, and fixing them then cost another
+// round of tests and review.
+export function renderMinorFindings({ repoRoot, workId, repoLabel, findings = [], atMost = "P2", codeWillChange }) {
+  const { minor } = standingFindings(readFindingsAccount(repoRoot, workId), findings, atMost);
+  if (minor.length === 0) {
+    return [];
+  }
+  if (!codeWillChange) {
+    return [`not blocking: ${minor.length} finding(s) stay open, for the pull request (buildbeat status --repo ${repoLabel} --work ${workId} --pr-body); changing the code for them now takes another round of tests and review`];
+  }
+  return [
+    `not blocking: ${minor.length} finding(s); fix the ones worth it in the same commit, later they take a round of their own:`,
+    ...minor.map(findingLine),
+  ];
+}
+
 export function renderBlockingEscalation({ repoRoot, workId, repoLabel, findings = [], atMost = "P2" }) {
   const rows = readFindingsAccount(repoRoot, workId);
-  const adjudicated = latestAdjudications(rows);
-  const blocking = findings.filter((finding) => {
-    const verdict = adjudicated.get(fingerprintFinding(finding));
-    if (verdict?.action === "dismiss") return false;
-    if (isPreExisting(finding) && verdict?.action !== "accept") return false;
-    return finding.severity === "P0" || finding.severity === "P1" || finding.severity < atMost;
-  });
-  const lines = [];
-  for (const finding of blocking) {
-    const loc = formatFindingLocation(finding);
-    lines.push(
-      `  [${finding.severity} ${fingerprintFinding(finding)}]${loc ? ` ${loc}` : ""} ${finding.summary.slice(0, 200)}`,
-    );
-  }
+  const { blocking } = standingFindings(rows, findings, atMost);
+  const lines = blocking.map(findingLine);
   for (const anchor of repeatedAnchors(rows).slice(0, 5)) {
     lines.push(
       `  repeated anchor: ${anchor.file} (${anchor.category}) — ${anchor.rounds} rounds`,
