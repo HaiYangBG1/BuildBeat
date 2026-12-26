@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- `review` prints `stop:` when a work keeps passing and keeps being changed for findings that hold nothing (#221). Twice in a row that the previous round had passed with only such findings left, and the code was changed and passed again, it lists what is left and has the session ask the user whether to go on or leave it for the pull request. The other `stop:` counts only rounds with blocking findings, and a pass ends that count: in pilot projects 59 of 137 rounds changed the code after a pass, up to 23 rounds for one work. It is a prompt, not a gate, and what holds a merge is unchanged.
+
 ## v6.10.1 — 2026-12-26（验证命令不再随机读到本机的 .bashrc）
 
 > **Published.** `@haiyangbg/buildbeat@6.10.1` was published on 2026-12-26 from `main` (release PR #218, merge commit `2aefbf0`, annotated tag `v6.10.1`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.10.1` (run 51923722022; the publish job succeeded on the first attempt, the verify job on the second: at first npm's attestation endpoint still answered 404). Independent readback from `registry.npmjs.org`: version 6.10.1, integrity `sha512-b49yi+88o/EbJuiP6GDtUUig3v6EysvLiTkOU7LVea/BgQWCVa2DykeaAryOJufcKREtijUtgJtVXMk+W02Xzg==`, shasum `efe7ebef3de475cdf193160edf6c213737f1936d`, 126 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.10.1` and the bare command writes nothing; the registry signature and the SLSA v1 provenance attestation verify.

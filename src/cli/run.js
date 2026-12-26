@@ -45,6 +45,8 @@ import {
   computeWorkCost,
   largeDiffAdvisory,
   renderBlockingEscalation,
+  minorOnlyStop,
+  minorOnlyStreak,
   renderMinorFindings,
   reviewerReports,
 } from "../runtime/work-cost.js";
@@ -164,7 +166,7 @@ function repoLabelFor(repoRoot, typed) {
 }
 
 // What the last review of a run found that holds nothing.
-function minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange }) {
+function minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange, stop = null }) {
   const last = reviewerReports(state.evidence).at(-1);
   return !last ? [] : renderMinorFindings({
     repoRoot,
@@ -173,6 +175,7 @@ function minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange }) {
     findings: last.findings ?? [],
     atMost: state.run.deliveryChecks?.maxSeverity,
     codeWillChange,
+    stop,
   });
 }
 
@@ -760,7 +763,11 @@ async function commandReview(flags) {
   }
   // Nothing to say after tool trouble: the code neither passed nor has to change.
   if (state.terminal?.status !== "CANCELLED") {
-    for (const line of minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange: !stands || state.terminal?.status === "FAILED" })) {
+    const codeWillChange = !stands || state.terminal?.status === "FAILED";
+    // It passed again: every second time in a row that only findings that hold
+    // nothing were left to fix, the session asks the user too (#221).
+    const stop = codeWillChange ? null : minorOnlyStop(minorOnlyStreak(repoRoot, workId, { atMost: state.run.deliveryChecks?.maxSeverity }));
+    for (const line of minorFindingsOf({ repoRoot, state, repoLabel, codeWillChange, stop })) {
       console.log(line);
     }
   }
