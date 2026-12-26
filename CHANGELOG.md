@@ -2,7 +2,7 @@
 
 Earlier history: see tag v5.5.0.
 
-## Unreleased
+## v6.10.1 — 2026-12-26（验证命令不再随机读到本机的 .bashrc）
 
 - A verifier, reviewer or readback that runs `bash -c` no longer reads the developer's `~/.bashrc` by chance (#213). Its environment had no `SHLVL`, so bash could take the command for a remote login: 7 of 20 runs on one machine, each 1 to 2 seconds slower with nvm in that file, and with whatever variables the file exports. `bash -lc` still reads the login profile, as before.
 - CI runs four test files at a time on macOS instead of two; that job decides how long a pull request waits. `TEST_CONCURRENCY=<n> npm test` does the same anywhere, and without it nothing changes.
