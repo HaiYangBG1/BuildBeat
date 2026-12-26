@@ -98,7 +98,11 @@ jobs:
       - name: Install package metadata
         run: npm ci --ignore-scripts
 
+      # The macOS runner has 3 cores, for which Node runs 2 test files at a
+      # time; the files mostly wait for the commands they start.
       - name: Run Node regression suite
+        env:
+          TEST_CONCURRENCY: ${{ matrix.os == 'macos-latest' && '4' || '' }}
         run: npm test
 
       - name: Audit package contents
