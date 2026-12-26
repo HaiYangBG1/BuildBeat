@@ -19,7 +19,7 @@ const pidIn = (path) => (existsSync(path) ? Number(readFileSync(path, "utf8")) :
 
 test("the shell adapter returns the worker's exit code, stdout and stderr", () => {
   const root = tempDir("bb-live-");
-  const adapter = createShellAdapter({ command: "bash", args: ["-lc", "echo plain; echo warn >&2; exit 3"] });
+  const adapter = createShellAdapter({ command: "bash", args: ["-c", "echo plain; echo warn >&2; exit 3"] });
   const result = adapter.execute({ step: "verify", worker: "verifier", workspacePath: root, input: {} });
   assert.equal(result.exitCode, 3);
   assert.equal(result.stdout.trim(), "plain");

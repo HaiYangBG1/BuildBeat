@@ -18,7 +18,7 @@ import {
 const READBACK = 'echo "env=${BUILDBEAT_RELEASE_ENV:-unset}"; [ "${BUILDBEAT_RELEASE_ENV:-}" != broken ]';
 // A release: section; `extra` lines go under it, `script` is what it runs.
 const releaseYaml = (extra = [], script = READBACK) =>
-  yaml(["release:", ...extra, "  command: bash", "  args:", "    - -lc", `    - '${script}'`]);
+  yaml(["release:", ...extra, "  command: bash", "  args:", "    - -c", `    - '${script}'`]);
 // A project whose run config names the readback every work uses.
 const project = () => fixture({ prefix: "bb-release-envs-", work: "WORK-FIRST", projectConfig: PROJECT_CONFIG + releaseYaml() }).root;
 
@@ -48,7 +48,7 @@ test("release needs a release: section, and check shows the one it will run", ()
   assert.match(ok(root, ["check", "--repo", "."]), /^ {2}release readback: none$/m);
 
   write(root, workConfig("WORK-A"), releaseYaml());
-  assert.match(ok(root, ["check", "--repo", ".", "--work", "WORK-A"]), /^ {2}release readback: bash -lc echo /m);
+  assert.match(ok(root, ["check", "--repo", ".", "--work", "WORK-A"]), /^ {2}release readback: bash -c echo /m);
 });
 
 test("release --env records the environment and hands it to the readback command", () => {

@@ -64,7 +64,7 @@ test("a review hands the materialised prompt to the worker, records the envelope
       "  verifier:",
       "    command: bash",
       "    args:",
-      "      - -lc",
+      "      - -c",
       "      - 'grep -q \"Check svc\" \"$BUILDBEAT_PROMPT\" && echo \"$BUILDBEAT_INPUT\" | grep -q \"envelope\" && echo component={vars.component} && echo token=abc123-in-output'",
       "  reviewer:",
       "    command: sh",
