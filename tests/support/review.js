@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { acceptWork, approveReview } from "../../src/runtime/decisions.js";
 import { nextAttemptId } from "../../src/runtime/envelope.js";
 import { reviewCommit } from "../../src/runtime/orchestrator.js";
+import "./real-git.js";
 import { tempDir } from "./tmp.js";
 
 export const ROOT = join(import.meta.dirname, "..", "..");
