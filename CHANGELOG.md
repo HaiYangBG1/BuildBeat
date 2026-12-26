@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- A verifier, reviewer or readback that runs `bash -c` no longer reads the developer's `~/.bashrc` by chance (#213). Its environment had no `SHLVL`, so bash could take the command for a remote login: 7 of 20 runs on one machine, each 1 to 2 seconds slower with nvm in that file, and with whatever variables the file exports. `bash -lc` still reads the login profile, as before.
+
 ## v6.10.0 — 2026-12-25（测试卡死几分钟就停；小问题跟必须改的一起修）
 
 > **Published.** `@haiyangbg/buildbeat@6.10.0` was published on 2026-12-25 from `main` (release PR #211, merge commit `935d71a`, annotated tag `v6.10.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.10.0` (run 51780708747; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.10.0, integrity `sha512-DYQwDRjiCL571hCaFRTXWdZxAhpPwCKs++DtJg9CyiqkXSfdzCIEZtdTaOHw5QUqxSYdxxFg98pG/0wSaYrk4A==`, shasum `3838559415de2a82c1a9ebfb134e468ed02768ab`, 126 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.10.0` and the bare command exits 0 without writing; SLSA v1 provenance and registry signatures verified; a hanging test, run with the published package, is stopped and its script named. The Claude Code plugin is 0.17.0.

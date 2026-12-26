@@ -6,7 +6,7 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { basename, delimiter, join, resolve } from "node:path";
 
-import { fillTemplate } from "../adapters/shell.js";
+import { fillTemplate, SHELL_LEVEL } from "../adapters/shell.js";
 import { detectAgentSession } from "../runtime/actor.js";
 import { isPreExisting, normalizeFinding } from "../runtime/findings.js";
 
@@ -119,6 +119,7 @@ export const commandArgs = (args, context) => (args ?? []).map((arg) => fillTemp
 // The environment of a command a project configured.
 export function commandEnv(spec = {}, extra = {}) {
   return {
+    ...SHELL_LEVEL,
     ...(spec.inheritEnv === true ? process.env : pick([...BASE_ENV, ...PROXY_ENV])),
     ...developerDir(),
     ...extra,

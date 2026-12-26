@@ -2,12 +2,13 @@
 // review ends CANCELLED, which is no verdict on the commit.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
 import { createShellAdapter } from "../src/adapters/shell.js";
+import { commandEnv } from "../src/review/reviewer.js";
 import { formatLimit, formatMs } from "../src/runtime/hints.js";
 import { gone, until } from "./support/process.js";
 import { commit, fixture, record, reviewWith, statusRow, worker } from "./support/review.js";
@@ -25,6 +26,24 @@ test("the shell adapter returns the worker's exit code, stdout and stderr", () =
   assert.equal(result.stderr.trim(), "warn");
   assert.equal(result.timedOut, false);
   assert.equal(result.spawnError, null);
+});
+
+// Bash takes a -c command whose stdin is a socket (what Node calls a pipe)
+// for one started by a remote login unless SHLVL says otherwise, and then
+// reads ~/.bashrc. The worker here starts such a command and holds its stdin
+// open: on its own the adapter closes it at once, and only some runs hit it.
+test("a bash command in the allowlisted environment does not read ~/.bashrc", () => {
+  const home = tempDir("bb-live-home-");
+  writeFileSync(join(home, ".bashrc"), "echo bashrc was read\n");
+  const script = join(home, "worker.mjs");
+  writeFileSync(script, `import { spawn } from "node:child_process";
+spawn("bash", ["-c", "echo done"], { stdio: ["pipe", "inherit", "inherit"] }).on("exit", () => process.exit(0));
+`);
+  const adapter = createShellAdapter({ command: process.execPath, args: [script], env: { HOME: home } });
+  assert.equal(adapter.execute({ step: "verify", worker: "verifier", workspacePath: home, input: {} }).stdout, "done\n");
+  // The self review builds the environment of a configured command itself.
+  const own = spawnSync(process.execPath, [script], { encoding: "utf8", env: commandEnv({ env: { HOME: home } }) });
+  assert.equal(own.stdout, "done\n");
 });
 
 test("the shell adapter reports a worker that outlives its timeout, and one that cannot start", () => {
