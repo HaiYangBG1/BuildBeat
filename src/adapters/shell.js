@@ -31,6 +31,10 @@ export function fillTemplate(text, context) {
 // env vars never reach a worker process unless the adapter explicitly opts
 // in with inheritEnv (which doctor reports as ADVISORY-only isolation).
 const DEFAULT_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TERM", "USER", "SHELL"];
+// Without SHLVL, bash takes a -c command whose stdin is a socket (Node's
+// pipes are) for one a remote login started, and reads ~/.bashrc: seconds
+// with nvm in it, and variables this environment is meant to leave out.
+export const SHELL_LEVEL = { SHLVL: "1" };
 
 const SUPERVISOR = fileURLToPath(new URL("./supervise.js", import.meta.url));
 const OUTPUT_LIMIT_MB = 16;
@@ -70,9 +74,9 @@ export function createShellAdapter(config) {
     const startedAt = new Date().toISOString();
     let env;
     if (config.inheritEnv === true) {
-      env = { ...process.env };
+      env = { ...SHELL_LEVEL, ...process.env };
     } else {
-      env = {};
+      env = { ...SHELL_LEVEL };
       for (const key of DEFAULT_ENV_KEYS) {
         if (process.env[key] !== undefined) {
           env[key] = process.env[key];
