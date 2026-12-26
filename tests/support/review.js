@@ -38,13 +38,16 @@ export const yaml = (lines) => `${lines.join("\n")}\n`;
 
 // The fixture's project run config. The verifier wants src/feature.txt; the
 // reviewer reports whatever findings.json the commit carries, and nothing
-// when there is none.
+// when there is none. A plain shell, not the login shell (-lc) projects are
+// shown: that one reads the developer's profile, which took 1.5 to 4 seconds
+// per review on a machine with nvm. The first-run tests of the example and
+// of the templates run the shipped configs, login shell included.
 export const PROJECT_CONFIG = yaml([
   "workers:",
   "  verifier:",
   "    command: bash",
   "    args:",
-  "      - -lc",
+  "      - -c",
   "      - test -f src/feature.txt",
   "  reviewer:",
   "    command: sh",

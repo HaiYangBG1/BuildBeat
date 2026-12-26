@@ -128,14 +128,14 @@ test("a worker's env: and inheritEnv reach it as check describes them", async (t
       prefix: "bb-cli-env-",
       workConfig: verifier([
         "    env:", "      BB_PROBE: hello", "      BB_PORT: 8080",
-        "    args:", "      - -lc",
+        "    args:", "      - -c",
         "      - 'test \"$BB_PROBE\" = hello && test \"$BB_PORT\" = 8080 && test -z \"$BB_HOST_SECRET\"'",
       ]),
     });
     commit(root, "add the feature", { "src/feature.txt": "hello\n" });
     const check = run(root, ["check", "--repo", ".", "--work", WORK]);
     assert.equal(check.status, 0, check.all);
-    assert.match(check.out, /^ {2}verifier: bash -lc .*\n {4}environment: allowlist; host credentials withheld, plus BB_PROBE, BB_PORT$/m);
+    assert.match(check.out, /^ {2}verifier: bash -c .*\n {4}environment: allowlist; host credentials withheld, plus BB_PROBE, BB_PORT$/m);
     const reviewed = run(root, ["review", "--repo", ".", "--work", WORK]);
     assert.equal(reviewed.status, 0, reviewed.all);
     assert.match(reviewed.out, /step verify: SUCCEEDED/);
@@ -147,13 +147,13 @@ test("a worker's env: and inheritEnv reach it as check describes them", async (t
       prefix: "bb-cli-env-inherit-",
       workConfig: verifier([
         "    inheritEnv: true",
-        "    args:", "      - -lc", "      - 'test \"$BB_HOST_SECRET\" = must-not-leak'",
+        "    args:", "      - -c", "      - 'test \"$BB_HOST_SECRET\" = must-not-leak'",
       ]),
     });
     commit(root, "add the feature", { "src/feature.txt": "hello\n" });
     const check = run(root, ["check", "--repo", ".", "--work", WORK]);
     assert.equal(check.status, 0, check.all);
-    assert.match(check.out, /^ {2}verifier: bash -lc .*\n {4}environment: the host's \(inheritEnv: true\)$/m);
+    assert.match(check.out, /^ {2}verifier: bash -c .*\n {4}environment: the host's \(inheritEnv: true\)$/m);
     const reviewed = run(root, ["review", "--repo", ".", "--work", WORK]);
     assert.equal(reviewed.status, 0, reviewed.all);
     assert.match(reviewed.out, /step verify: SUCCEEDED/);
