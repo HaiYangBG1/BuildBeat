@@ -214,37 +214,41 @@ function blockingStreak(runs) {
 }
 
 // How many times in a row the work had passed with only findings left that
-// hold nothing, and was changed and passed again, up to a latest round that
-// still leaves some (#221). One work went through 23 rounds this way, each
-// of them a pass, which is what ends the streak above.
+// hold nothing, and was changed and passed again (#221); 0 when the latest
+// round leaves none. `grew` says that the latest round is one of them, not a
+// merge or the same commit again. One work went through 23 rounds this way,
+// each of them a pass, which is what ends the streak above.
 export function minorOnlyStreak(repoRoot, workId, { atMost = "P2" } = {}) {
   const rows = readFindingsAccount(repoRoot, workId);
   const commits = [];
   for (const { evidence, terminal, humanWaits } of workRuns(repoRoot, workId, null).filter(({ pass }) => pass)) {
-    const rejected = terminal?.status === "CANCELLED" && humanWaits > 0;
     const verify = verifyLogs(evidence).at(-1);
-    if (!verify || (terminal?.status === "CANCELLED" && !rejected)) {
+    const review = finishedReviews(evidence, terminal, humanWaits).at(-1);
+    // A verification that a blocking finding stopped leaves no log.
+    const sha = verify?.subject ?? review?.subject;
+    const { blocking, minor } = standingFindings(rows, review?.findings ?? [], atMost);
+    const cancelled = terminal?.status === "CANCELLED";
+    if (!sha || (cancelled && !(humanWaits > 0) && blocking.length === 0)) {
       continue; // the tooling broke: says nothing about the commit
     }
-    const review = finishedReviews(evidence, terminal, humanWaits).at(-1);
-    const { blocking, minor } = standingFindings(rows, review?.findings ?? [], atMost);
-    const passed = !rejected && review !== undefined && blocking.length === 0 && verify.status === "passed";
+    const passed = review !== undefined && blocking.length === 0 && verify?.status === "passed" && !cancelled && terminal?.status !== "FAILED";
     // The same commit sent again: its last round counts.
-    if (commits.at(-1)?.sha === verify.subject) {
-      commits.pop();
-    }
-    commits.push({ sha: verify.subject, passed, minor: minor.length });
+    const again = commits.at(-1)?.sha === sha ? commits.pop() : null;
+    commits.push({ sha, passed, minor: minor.length, passedBefore: again?.passed === true });
   }
   let streak = 0;
+  let grew = false;
   commits.forEach((commit, index) => {
     const before = commits[index - 1];
+    grew = false;
     if (!commit.passed || !before?.passed || before.minor === 0) {
       streak = 0;
     } else if (codeChanged(repoRoot, before.sha, commit.sha)) {
       streak += 1;
+      grew = !commit.passedBefore;
     }
   });
-  return commits.at(-1)?.minor > 0 ? streak : 0;
+  return commits.at(-1)?.minor > 0 ? { streak, grew } : { streak: 0, grew: false };
 }
 
 // Whether the work itself changed between two commits: neither a merge nor a
@@ -284,8 +288,8 @@ export function blockingStreakStop(streak) {
 // The same for a work that keeps passing and keeps being changed.
 export const MINOR_ONLY_STOP = 2;
 
-export function minorOnlyStop(streak) {
-  return streak > 0 && streak % MINOR_ONLY_STOP === 0
+export function minorOnlyStop({ streak, grew }) {
+  return grew && streak % MINOR_ONLY_STOP === 0
     ? `stop: ${streak} times in a row this work had passed, with only findings left that hold nothing, and was changed and sent again; before changing it again, show the user what is left and ask whether to go on or leave it for the pull request`
     : null;
 }
