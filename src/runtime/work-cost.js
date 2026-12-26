@@ -6,6 +6,7 @@
 // number in front of them. Derived only: runtime ledgers first, run-records
 // for runs whose runtime was wiped. Nothing is written.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -109,26 +110,21 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
   return cost;
 }
 
-// ledgers: the repository's run ledgers already read for this call
-// (readRunLedgers); without them every ledger is read here.
-// What a work has consumed so far, across every run of it: review rounds and
-// findings. Runtime ledgers first, run records for runs whose runtime is
-// gone (another machine, a cleaned directory).
-export function computeWorkCost(repoRoot, workId, { ledgers = null } = {}) {
-  const cost = { runs: 0, reviewRounds: 0, findings: 0, blockingStreak: 0 };
+// Every run of a work, for what is counted across them. Runtime ledgers
+// first, run records for runs whose runtime is gone (another machine, a
+// cleaned directory). ledgers: the repository's run ledgers already read for
+// this call (readRunLedgers); without them every ledger is read here.
+function workRuns(repoRoot, workId, ledgers) {
   const seen = new Set();
-  // Every review a run finished and when the run started, for the streak.
-  const rounds = [];
+  const runs = [];
   for (const { ledger } of ledgers ?? readRunLedgers(repoRoot)) {
     const state = ledger.state;
     if (ledger.corruption || !state.run || state.run.work !== workId) {
       continue;
     }
     seen.add(state.run.id);
-    cost.runs += 1;
-    const spent = ledgerCost(ledger);
-    cost.reviewRounds += spent.reviewRounds;
-    if (state.run.pass) rounds.push(...reviewOutcomes({ id: state.run.id, startedAt: ledger.events?.[0]?.ts, evidence: state.evidence, terminal: state.terminal, humanWaits: spent.humanWaits }));
+    const { reviewRounds, humanWaits } = ledgerCost(ledger);
+    runs.push({ id: state.run.id, pass: state.run.pass, startedAt: ledger.events?.[0]?.ts, evidence: state.evidence, terminal: state.terminal, reviewRounds, humanWaits });
   }
   const recordsDir = join(repoRoot, "delivery", "work", workId, "runs");
   if (existsSync(recordsDir)) {
@@ -143,15 +139,31 @@ export function computeWorkCost(repoRoot, workId, { ledgers = null } = {}) {
       } catch {
         continue;
       }
-      cost.runs += 1;
-      // Early records carry attempts only; the cost block is preferred.
-      cost.reviewRounds += record.cost?.reviewRounds ?? record.attempts?.review ?? 0;
-      if (record.pass) rounds.push(...reviewOutcomes({ id: entry, startedAt: record.startedAt, evidence: record.evidence, terminal: record.terminal, humanWaits: record.cost?.humanWaits }));
+      runs.push({
+        id: entry,
+        pass: record.pass,
+        startedAt: record.startedAt,
+        evidence: record.evidence,
+        terminal: record.terminal,
+        // Early records carry attempts only; the cost block is preferred.
+        reviewRounds: record.cost?.reviewRounds ?? record.attempts?.review ?? 0,
+        humanWaits: record.cost?.humanWaits,
+      });
     }
   }
-  cost.findings = readFindingsAccount(repoRoot, workId).filter((row) => row.kind === "finding").length;
-  cost.blockingStreak = blockingStreak(rounds);
-  return cost;
+  return runs.sort(byStart);
+}
+
+// What a work has consumed so far, across every run of it: review rounds and
+// findings.
+export function computeWorkCost(repoRoot, workId, { ledgers = null } = {}) {
+  const runs = workRuns(repoRoot, workId, ledgers);
+  return {
+    runs: runs.length,
+    reviewRounds: runs.reduce((sum, run) => sum + run.reviewRounds, 0),
+    findings: readFindingsAccount(repoRoot, workId).filter((row) => row.kind === "finding").length,
+    blockingStreak: blockingStreak(runs),
+  };
 }
 
 // The reviewer's own reports among a run's evidence, in order: a verifier
@@ -183,31 +195,78 @@ export function finishedReviews(evidence, terminal, humanWaits) {
   return reviewerBroke ? reviews.slice(0, -1) : reviews;
 }
 
-// The review a run finished: "failed" when it raised a blocking finding,
-// "passed" when it raised none. Only runs this version made count (pass: true,
-// one review each): earlier versions retried and waited within a run, and
-// their records cannot tell which report was a finished review.
-function reviewOutcomes({ id, startedAt, evidence, terminal, humanWaits }) {
-  return finishedReviews(evidence, terminal, humanWaits).map((item, index) => ({ id, index, startedAt, outcome: item.status }));
-}
-
 // How many of the latest reviews in a row raised a blocking finding. A run
 // that reviewed nothing (verification failed, the tooling broke, still
 // running) neither counts nor breaks the streak; a review with
 // no blocking finding ends it. A work once went through 108 reviews this
-// way, each fix inviting the next finding, and nothing asked a person.
-function blockingStreak(rounds) {
-  const reviewed = [...rounds].sort(
-    (a, b) =>
-      (Date.parse(a.startedAt) || 0) - (Date.parse(b.startedAt) || 0) ||
-      attemptNumber(a.id) - attemptNumber(b.id) ||
-      a.index - b.index,
-  );
+// way, each fix inviting the next finding, and nothing asked a person. Only
+// runs this version made count (pass: true, one review each): earlier versions
+// retried and waited within a run, and their records cannot tell which report
+// was a finished review.
+function blockingStreak(runs) {
   let streak = 0;
-  for (const round of reviewed) {
-    streak = round.outcome === "failed" ? streak + 1 : 0;
+  for (const run of runs.filter(({ pass }) => pass)) {
+    for (const review of finishedReviews(run.evidence, run.terminal, run.humanWaits)) {
+      streak = review.status === "failed" ? streak + 1 : 0;
+    }
   }
   return streak;
+}
+
+// How many times in a row the work had passed with only findings left that
+// hold nothing, and was changed and passed again (#221); 0 when the latest
+// round leaves none. `grew` says that the latest round is one of them, not a
+// merge or the same commit again. One work went through 23 rounds this way,
+// each of them a pass, which is what ends the streak above.
+export function minorOnlyStreak(repoRoot, workId, { atMost = "P2" } = {}) {
+  const rows = readFindingsAccount(repoRoot, workId);
+  const commits = [];
+  for (const { evidence, terminal, humanWaits } of workRuns(repoRoot, workId, null).filter(({ pass }) => pass)) {
+    const verify = verifyLogs(evidence).at(-1);
+    const review = finishedReviews(evidence, terminal, humanWaits).at(-1);
+    // A verification that a blocking finding stopped leaves no log.
+    const sha = verify?.subject ?? review?.subject;
+    const { blocking, minor } = standingFindings(rows, review?.findings ?? [], atMost);
+    const cancelled = terminal?.status === "CANCELLED";
+    if (!sha || (cancelled && !(humanWaits > 0) && blocking.length === 0)) {
+      continue; // the tooling broke: says nothing about the commit
+    }
+    const passed = review !== undefined && blocking.length === 0 && verify?.status === "passed" && !cancelled && terminal?.status !== "FAILED";
+    // The same commit sent again: its last round counts.
+    const again = commits.at(-1)?.sha === sha ? commits.pop() : null;
+    commits.push({ sha, passed, minor: minor.length, passedBefore: again?.passed === true });
+  }
+  let streak = 0;
+  let grew = false;
+  commits.forEach((commit, index) => {
+    const before = commits[index - 1];
+    grew = false;
+    if (!commit.passed || !before?.passed || before.minor === 0) {
+      streak = 0;
+    } else if (codeChanged(repoRoot, before.sha, commit.sha)) {
+      streak += 1;
+      grew = !commit.passedBefore;
+    }
+  });
+  return commits.at(-1)?.minor > 0 ? { streak, grew } : { streak: 0, grew: false };
+}
+
+// Whether the work itself changed between two commits: neither a merge nor a
+// commit of its records is a change made for a finding.
+function codeChanged(repoRoot, before, after) {
+  try {
+    return execFileSync(
+      "git",
+      ["rev-list", "-1", "--no-merges", "--first-parent", `${before}..${after}`, "--", ":/", ":(top,exclude)delivery/work"],
+      { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ) !== "";
+  } catch {
+    return true; // a commit that is gone (rebased, another machine)
+  }
+}
+
+function byStart(a, b) {
+  return (Date.parse(a.startedAt) || 0) - (Date.parse(b.startedAt) || 0) || attemptNumber(a.id) - attemptNumber(b.id);
 }
 
 // Runs started in the same millisecond keep their numbered order
@@ -226,6 +285,15 @@ export function blockingStreakStop(streak) {
     : null;
 }
 
+// The same for a work that keeps passing and keeps being changed.
+export const MINOR_ONLY_STOP = 2;
+
+export function minorOnlyStop({ streak, grew }) {
+  return grew && streak % MINOR_ONLY_STOP === 0
+    ? `stop: ${streak} times in a row this work had passed, with only findings left that hold nothing, and was changed and sent again; before changing it again, show the user what is left and ask whether to go on or leave it for the pull request`
+    : null;
+}
+
 // Changed lines above this threshold trigger a non-blocking split advisory.
 export const LARGE_DIFF_LINES = 1000;
 
@@ -235,8 +303,6 @@ export function largeDiffAdvisory(lines) {
     : null;
 }
 
-// Escalation packet printed under `stop:` so a person can rule on remaining
-// blocking findings in one pass instead of continuing mechanical fix rounds.
 // What a review found that still counts, split by whether it holds the commit:
 // neither what was dismissed nor what was there before the change. Of the
 // latter only what a person accepted holds the commit, and it is never minor.
@@ -258,13 +324,17 @@ const findingLine = (finding) => {
 // What to say about the findings that hold nothing (#208). Left unsaid, they
 // were noticed after the commit had passed, and fixing them then cost another
 // round of tests and review.
-export function renderMinorFindings({ repoRoot, workId, repoLabel, findings = [], atMost = "P2", codeWillChange }) {
+export function renderMinorFindings({ repoRoot, workId, repoLabel, findings = [], atMost = "P2", codeWillChange, stop = null }) {
   const { minor } = standingFindings(readFindingsAccount(repoRoot, workId), findings, atMost);
   if (minor.length === 0) {
     return [];
   }
   if (!codeWillChange) {
-    return [`not blocking: ${minor.length} finding(s) stay open, for the pull request (buildbeat status --repo ${repoLabel} --work ${workId} --pr-body); changing the code for them now takes another round of tests and review`];
+    return [
+      ...(stop ? [stop] : []),
+      `not blocking: ${minor.length} finding(s) stay open, for the pull request (buildbeat status --repo ${repoLabel} --work ${workId} --pr-body); changing the code for them now takes another round of tests and review`,
+      ...(stop ? minor.map(findingLine) : []),
+    ];
   }
   return [
     `not blocking: ${minor.length} finding(s); fix the ones worth it in the same commit, later they take a round of their own:`,
@@ -272,6 +342,8 @@ export function renderMinorFindings({ repoRoot, workId, repoLabel, findings = []
   ];
 }
 
+// Escalation packet printed under `stop:` so a person can rule on remaining
+// blocking findings in one pass instead of continuing mechanical fix rounds.
 export function renderBlockingEscalation({ repoRoot, workId, repoLabel, findings = [], atMost = "P2" }) {
   const rows = readFindingsAccount(repoRoot, workId);
   const { blocking } = standingFindings(rows, findings, atMost);
