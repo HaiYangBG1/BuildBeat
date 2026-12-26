@@ -72,7 +72,7 @@ test("a commit is verified, reviewed and left for the person; approval binds to 
 // shows the decision says nobody reviewed it.
 test("without a reviewer a commit is verified, not reviewed, and still left for the person", () => {
   // A verifier that also hands in findings: they are not review evidence.
-  const VERIFY_ONLY = yaml(["workers:", "  verifier:", "    command: bash", "    args:", "      - -lc", '      - test -f src/feature.txt && { ! test -f findings.json || cp findings.json "$BUILDBEAT_OUTPUT"; }']);
+  const VERIFY_ONLY = yaml(["workers:", "  verifier:", "    command: bash", "    args:", "      - -c", '      - test -f src/feature.txt && { ! test -f findings.json || cp findings.json "$BUILDBEAT_OUTPUT"; }']);
   const { root } = fixture({ projectConfig: VERIFY_ONLY });
   const checked = cli(["check", "--repo", root, "--work", WORK]);
   assert.equal(checked.status, 0, checked.all);
@@ -313,7 +313,7 @@ test("a failed verify ends the run FAILED: nothing waits, a clean review does no
 test("a tooling failure ends the run CANCELLED, which is no verdict on the commit", async (t) => {
   const cases = {
     "the verifier reports its environment unavailable (exit 75)": {
-      config: ["workers:", "  verifier:", "    command: bash", "    args:", "      - -lc", "      - exit 75"],
+      config: ["workers:", "  verifier:", "    command: bash", "    args:", "      - -c", "      - exit 75"],
       reason: /worker infrastructure failure at verify: exit 75/,
     },
     "the verifier hangs": {
@@ -555,7 +555,7 @@ test("the project config has only what a review needs; a work overrides what it 
   });
   await t.test("a work swaps its verifier and keeps the project's reviewer", () => {
     const { root } = fixture({
-      workConfig: yaml(["workers:", "  verifier:", "    command: bash", "    args:", "      - -lc", "      - test -f src/other.txt"]),
+      workConfig: yaml(["workers:", "  verifier:", "    command: bash", "    args:", "      - -c", "      - test -f src/other.txt"]),
     });
     commit(root, "add the other file", { "src/other.txt": "hello\n", "findings.json": JSON.stringify({ findings: [P1] }) });
     const reviewed = review(root);

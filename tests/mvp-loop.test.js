@@ -36,12 +36,12 @@ test("a planted bug fails verify; the fixed commit is verified, reviewed and app
       // NODE_TEST_CONTEXT is unset because this test itself runs under
       // node --test; an inherited test-runner context would make the child
       // runner report to the parent harness and exit 0 on failure.
-      args: ["-lc", "unset NODE_TEST_CONTEXT; node --test test/calc.test.js"],
+      args: ["-c", "unset NODE_TEST_CONTEXT; node --test test/calc.test.js"],
     }),
     reviewer: createShellAdapter({
       name: "shell:reviewer",
       command: "bash",
-      args: ["-lc", 'printf \'{"findings":[]}\' > "$BUILDBEAT_OUTPUT"'],
+      args: ["-c", 'printf \'{"findings":[]}\' > "$BUILDBEAT_OUTPUT"'],
     }),
   };
 
