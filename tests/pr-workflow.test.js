@@ -194,7 +194,7 @@ test("check --ready in PR mode verifies screenshots, acceptance, evidence schema
     "  verifier:",
     "    command: bash",
     "    args:",
-    "      - -lc",
+    "      - -c",
     `      - test -f src/feature.txt && cp "${pngPath}" "$BUILDBEAT_SCREENSHOT_DIR/view.png"`,
     "  reviewer:",
     "    command: sh",
