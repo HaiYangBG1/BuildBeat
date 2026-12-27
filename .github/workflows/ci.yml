@@ -69,8 +69,14 @@ jobs:
 
   cli:
     name: CLI (${{ matrix.os }}, Node ${{ matrix.node }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    # GitHub often has no arm64 macOS machine to give: the job is lost after
+    # about 15 minutes ("not acquired by Runner"), and a rerun on the same
+    # label is often lost too. So a rerun of the macOS job takes the free
+    # Intel label. The first attempt stays on arm64, which is about twice as
+    # fast. Any rerun counts, so a real macOS failure that is run again also
+    # runs on Intel; push a commit to get arm64 again.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt > 1 && 'macos-26-intel' || matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 20 || 10 }}
     strategy:
       fail-fast: false
       matrix:
