@@ -5,6 +5,7 @@ Earlier history: see tag v5.5.0.
 ## Unreleased
 
 - `review` prints `stop:` when a work keeps passing and keeps being changed for findings that hold nothing (#221). Twice in a row that the previous round had passed with only such findings left, and the code was changed and passed again, it lists what is left and has the session ask the user whether to go on or leave it for the pull request. The other `stop:` counts only rounds with blocking findings, and a pass ends that count: in pilot projects 59 of 137 rounds changed the code after a pass, up to 23 rounds for one work. It is a prompt, not a gate, and what holds a merge is unchanged.
+- CI uses one macOS machine instead of two: the envelope script test with bash 3.2 is now a step of `CLI (macos-latest, Node 24)`, and the job `Script behavior (macos-latest)` is gone. GitHub often had no second machine to give, and the run then waited about 15 minutes and had to be started again.
 
 ## v6.10.1 — 2026-12-26（验证命令不再随机读到本机的 .bashrc）
 

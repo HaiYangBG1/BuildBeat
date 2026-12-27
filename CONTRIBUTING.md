@@ -14,7 +14,7 @@ When these disagree, the disagreement is the bug: either fix the code and add a 
 
 ## Branches and releases
 
-- `main` is protected: pull request only, seven required checks (static/docs, envelope script behaviour on two OSes, CLI on three Node/OS combinations, CodeQL), branch must be up to date, rules apply to admins, no force-push, no deletion. Zero required reviewers: a solo maintainer merges their own PR once the checks are green.
+- `main` is protected: pull request only, six required checks (static/docs, envelope script behaviour on Linux, CLI on three Node/OS combinations, of which the macOS one also runs the envelope script with bash 3.2, CodeQL), branch must be up to date, rules apply to admins, no force-push, no deletion. Zero required reviewers: a solo maintainer merges their own PR once the checks are green.
 - Development happens on feature branches that fork from `main` and open PRs against it (stack them when one depends on another). CI runs on every PR and on pushes to `main`.
 - Stable releases publish from the tip of `main` to dist-tag `latest`; pre-releases publish from the dispatching release branch to dist-tag `next` and never move `latest`. The exact mechanics, invariants, and the post-release synchronization checklist are in [`docs/RELEASING.md`](docs/RELEASING.md).
 
