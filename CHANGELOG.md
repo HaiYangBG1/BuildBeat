@@ -9,6 +9,8 @@ Earlier history: see tag v5.5.0.
 
 ## v6.11.0 — 2026-12-27（通过后还在为小问题反复送审，满 2 次就停下来问人）
 
+> **Published.** `@haiyangbg/buildbeat@6.11.0` was published on 2026-12-27 from `main` (release PR #224, merge commit `1d0c436`, annotated tag `v6.11.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.11.0` (run 52057883520; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.11.0, integrity `sha512-VShGEkiMEfrd/Yj/ESRvE30j6cqNdE5HjigejHafdEO2IYDABy0bMApq+mt3OdoYzH/sNkjMpbGKjFDG55sXRw==`, shasum `00988c9baf52ac14d18ca0f03a74e6bb9ae68f7d`, 126 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.11.0` and the bare command exits 0 without writing; the registry signature and the SLSA v1 provenance attestation verify; the tests of the new `stop:` pass against the published package. The Claude Code plugin is 0.18.0.
+
 - `review` prints `stop:` when a work keeps passing and keeps being changed for findings that hold nothing (#221). Twice in a row that the previous round had passed with only such findings left, and the code was changed and passed again, it lists what is left and has the session ask the user whether to go on or leave it for the pull request. The other `stop:` counts only rounds with blocking findings, and a pass ends that count: in pilot projects 59 of 137 rounds changed the code after a pass, up to 23 rounds for one work. It is a prompt, not a gate, and what holds a merge is unchanged.
 
 ## v6.10.1 — 2026-12-26（验证命令不再随机读到本机的 .bashrc）
