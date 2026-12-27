@@ -294,9 +294,11 @@ const heldWork = (workDir) =>
   directory(workDir) &&
   readdirSync(workDir).some((name) => RECORDS.includes(name) || (/\.(md|ya?ml)$/.test(name) && !DRAFT_FILES.test(name)));
 
+// works, a Set of ids, keeps the rows to those works; work also adds the
+// single-work details.
 export function computeOverview(
   repoRoot,
-  { work = null, repoLabel = ".", context = overviewContext(repoRoot), committed: findCommitted = true } = {},
+  { work = null, works = null, repoLabel = ".", context = overviewContext(repoRoot), committed: findCommitted = true } = {},
 ) {
   const workRoot = join(repoRoot, "delivery", "work");
   const rows = [];
@@ -311,7 +313,7 @@ export function computeOverview(
   // together after the loop, with one git log for all of them.
   const unrun = [];
   for (const workId of [...workIds].sort()) {
-    if (work && workId !== work) {
+    if ((work && workId !== work) || (works && !works.has(workId))) {
       continue;
     }
     const workDir = join(workRoot, workId);
