@@ -59,6 +59,29 @@ jobs:
       - name: Envelope worker.sh contract
         run: bash tests/envelope-worker.test.sh
 
+  # Tells the macOS job below whether a pull request changes only release
+  # notes, docs pages and delivery records.
+  changes:
+    name: Changed files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      # The merge commit of the pull request and its two parents.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+
+      - name: Compare with the base branch
+        id: files
+        run: |
+          git rev-parse --verify --quiet 'HEAD^2' > /dev/null
+          docs_only="$(bash .github/scripts/docs-only.sh 'HEAD^1' HEAD)"
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
   cli:
     name: CLI (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
@@ -66,27 +89,55 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            node: 20
-          - os: ubuntu-latest
-            node: 24
-          - os: macos-latest
-            node: 24
+        os: [ubuntu-latest]
+        node: [20, 24]
     steps:
       # Full history and tags: one test reads this version's records with
       # the runtime of the v5.5.0 tag.
-      - name: Check out repository
+      - &checkout
+        name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - &install
+        name: Install package metadata
+        run: npm ci --ignore-scripts
+
+      - name: Run Node regression suite
+        run: npm test
+
+      - &pack
+        name: Audit package contents
+        run: npm run pack:check
+
+      - &pack-firstrun
+        name: Packaged first review (install the packed artifact, review a commit to the approval)
+        run: npm run test:pack-firstrun
+
+  # A job of its own with a fixed name: its name is a required check on main,
+  # and a matrix job that is skipped does not get its name filled in. Skipped
+  # only when the job above says so; if that job fails or did not run (a push
+  # to main), this one runs.
+  cli-macos:
+    name: CLI (macos-latest, Node 24)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+
       # With /bin/bash, the bash 3.2 users get by default. A step here, not a
       # job of its own: GitHub often has no second macOS machine to give. It
       # comes first so that a failure further down does not hide it.
       - name: Envelope worker.sh contract (macOS bash 3.2)
-        if: matrix.os == 'macos-latest'
         env:
           BASH_UNDER_TEST: /bin/bash
         run: bash tests/envelope-worker.test.sh
@@ -94,20 +145,16 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
 
-      - name: Install package metadata
-        run: npm ci --ignore-scripts
+      - *install
 
       # The macOS runner has 3 cores, for which Node runs 2 test files at a
       # time; the files mostly wait for the commands they start.
       - name: Run Node regression suite
         env:
-          TEST_CONCURRENCY: ${{ matrix.os == 'macos-latest' && '4' || '' }}
+          TEST_CONCURRENCY: 4
         run: npm test
 
-      - name: Audit package contents
-        run: npm run pack:check
-
-      - name: Packaged first review (install the packed artifact, review a commit to the approval)
-        run: npm run test:pack-firstrun
+      - *pack
+      - *pack-firstrun
