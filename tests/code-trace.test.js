@@ -9,10 +9,11 @@
 // delivery/ out of Git.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { parsePathSpec } from "../src/runtime/code-trace.js";
+import { recordGit } from "./support/record-git.js";
 import { tempDir } from "./support/tmp.js";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -482,4 +483,56 @@ test("history --path reads paths holding any byte but NUL, including Git's own f
   const trace = traced(root, "src/c.js");
   assert.deepEqual(trace.works.map((row) => [row.work, row.lines, row.via]), [["WORK-ODD", 2, [{ kind: "folder" }, { kind: "trailer" }]]]);
   assert.equal(trace.untraced.lines, 0);
+});
+
+// The works behind a file are looked up together. In this repository a trace
+// of one file started 554 Git processes, most of them for the promotion
+// lines of result.md, which history does not show.
+test("history --path starts no more Git processes for more works, and keeps two checkouts apart", () => {
+  const main = repo();
+  const code = repo(join(main, "code"));
+  git(code, "checkout", "-q", "-b", "release");
+  // In each checkout one work is on the branch it has checked out, and one
+  // only on a branch named like the other checkout's.
+  const made = [];
+  for (const [root, here, elsewhere, name] of [[code, "release", "main", "CODE"], [main, "main", "release", "MAIN"]]) {
+    const start = git(root, "rev-parse", "HEAD");
+    const doc = commit(root, "docs: promoted", { "docs/a.md": "a\n", "docs/b.md": "b\n" });
+    git(root, "checkout", "-q", "-B", elsewhere, start);
+    const aside = commit(root, "feat: aside", { "aside.txt": "aside\n" });
+    git(root, "checkout", "-q", here);
+    made.push({ root, id: `WORK-${name}-ON`, start, doc, candidate: doc }, { root, id: `WORK-${name}-OFF`, start, doc, candidate: aside });
+  }
+  made.forEach(({ root, id, start, doc, candidate }, index) => {
+    commit(code, `feat: line ${index + 1}`, { "src/l.js": lines(...made.slice(0, index + 1).map((item) => item.id)) }, `Work: ${id}`);
+    work(root, id, id);
+    record(root, id, `RUN-${id}`, start, candidate);
+    write(root, `delivery/work/${id}/result.md`, lines("# Result", "", `- docs/a.md @ ${doc} — added`, `- docs/b.md @ ${doc} — added`));
+  });
+  const recorder = recordGit();
+  const history = (spec) => {
+    let works;
+    const calls = recorder.during(() => {
+      const out = spawnSync(process.execPath, [CLI, "history", "--repo", ".", "--path", spec, "--json"], {
+        cwd: code, encoding: "utf8", env: fixtureEnv(recorder.env),
+      });
+      assert.equal(out.status, 0, out.stderr);
+      works = JSON.parse(out.stdout).works.map((row) => [row.work, row.stage]);
+    });
+    return { works, calls };
+  };
+  const all = history("src/l.js");
+  assert.deepEqual(all.works, [
+    ["WORK-MAIN-OFF", "MERGE_READY"],
+    ["WORK-MAIN-ON", "MERGED"],
+    ["WORK-CODE-OFF", "MERGE_READY"],
+    ["WORK-CODE-ON", "MERGED"],
+  ]);
+  // Lines 2 and 3 are one work of each checkout.
+  const two = history("src/l.js:2-3");
+  assert.deepEqual(two.works, [["WORK-MAIN-ON", "MERGED"], ["WORK-CODE-OFF", "MERGE_READY"]]);
+  assert.equal(all.calls.length, two.calls.length, all.calls.join("\n"));
+  // Nor do the promotion lines cost any.
+  for (const { root, id } of made) rmSync(join(root, "delivery", "work", id, "result.md"));
+  assert.equal(history("src/l.js").calls.length, all.calls.length, all.calls.join("\n"));
 });
