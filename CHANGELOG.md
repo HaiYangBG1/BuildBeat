@@ -5,6 +5,7 @@ Earlier history: see tag v5.5.0.
 ## Unreleased
 
 - `history --path` answers faster. It looked up every work behind the file on its own and checked the promotion lines of its result page against Git, four processes a line, without showing them; now the works are looked up together and the lines are not checked. In this repository a trace of one file goes from 554 Git processes to 125. The output is the same. One difference: a commit named in such a result page whose files Git cannot list, as in a partial clone, no longer makes the command fail.
+- A rerun of the macOS CI job takes GitHub's free Intel machine; the first attempt stays on arm64. GitHub often had no arm64 machine to give, and of 26 reruns made right after such a loss 14 were lost again, about 15 minutes each. The job takes about twice as long on Intel, so its time limit is now 20 minutes. A rerun after a real macOS failure also runs on Intel.
 
 ## v6.11.0 — 2026-12-27（通过后还在为小问题反复送审，满 2 次就停下来问人）
 
