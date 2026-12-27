@@ -21,7 +21,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { EventLedger } from "../storage/event-ledger.js";
 import { describeActor } from "./actor.js";
 import { readResult } from "./closeout.js";
-import { computeOverview, readJsonl } from "./overview.js";
+import { computeOverview, overviewContext, readJsonl } from "./overview.js";
 import { directory, pathLabel } from "./overview-repos.js";
 import { commitClues, commitFacts, knownWorks, namedWork } from "./work-commits.js";
 
@@ -200,13 +200,14 @@ function deciders(dir, stage, mergedCandidate) {
 
 // Stage, title, summary, who decided and where to read, from the first
 // checkout that keeps the work's folder.
-function workFacts(roots, work, cwd) {
+function workFacts(roots, work, cwd, context) {
   for (const root of roots) {
     const dir = join(root, "delivery", "work", work);
     if (!directory(dir)) continue;
     // The stage as the work's records give it: history --path keeps its
     // output, and COMMITTED would only repeat the commits it already lists.
-    const row = computeOverview(root, { work, committed: false })[0] ?? null;
+    // The page's promotion lines are not shown here, so nothing checks them.
+    const row = computeOverview(root, { work, context, committed: false, promotions: false })[0] ?? null;
     const stage = row?.stage ?? null;
     const page = readResult(root, work);
     const read = [join(dir, "work.md"), join(dir, "result.md")]
@@ -289,11 +290,14 @@ export async function traceLines(spec, { repo = process.cwd(), callers = [], cwd
     }
   }
 
+  // One context for every work: each checkout's branch, commits and ledgers
+  // are read once.
+  const context = overviewContext(root);
   const rows = [...works.values()]
     .sort((a, b) => b.latest - a.latest || a.work.localeCompare(b.work))
     .map((entry) => ({
       work: entry.work,
-      ...workFacts(roots, entry.work, cwd),
+      ...workFacts(roots, entry.work, cwd, context),
       lines: entry.lines,
       via: [...entry.via.values()],
       commits: [...entry.commits],
