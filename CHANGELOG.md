@@ -4,6 +4,7 @@ Earlier history: see tag v5.5.0.
 
 ## Unreleased
 
+- `history --path` answers faster. It looked up every work behind the file on its own and checked the promotion lines of its result page against Git, four processes a line, without showing them; now the works are looked up together and the lines are not checked. In this repository a trace of one file goes from 554 Git processes to 125. The output is the same. One difference: a commit named in such a result page whose files Git cannot list, as in a partial clone, no longer makes the command fail.
 - `status --work`, and `status --ref`, answer faster for a work with a long thread. The stage of every linked work was looked up on its own, each time reading all run records and searching the Git log again; now the linked works of a repository are looked up together. In pilot repositories a thread of 13 works goes from @A to @B and one of 45 from @C to @D. The output is the same, and a work without a thread takes as long as before.
 
 ## v6.11.0 — 2026-12-27（通过后还在为小问题反复送审，满 2 次就停下来问人）
