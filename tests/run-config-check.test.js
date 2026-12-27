@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { RunConfigError, loadReviewConfig } from "../src/cli/review-config.js";
+import { developerDir } from "../src/review/reviewer.js";
 import { ROOT, cli, yaml } from "./support/review.js";
 import { tempDir } from "./support/tmp.js";
 
@@ -54,6 +55,37 @@ test("a valid config loads into what a review takes", () => {
   assert.equal(options.base, "abc1234");
   assert.equal(options.deliveryChecks.maxSeverity, "P2");
   assert.equal(options.deliveryChecks.requireAcceptance, true);
+});
+
+test("DEVELOPER_DIR points to the Command Line Tools only on macOS, and only when the host has no value", () => {
+  const tools = "/Library/Developer/CommandLineTools";
+  assert.deepEqual(developerDir({}, "darwin"), existsSync(join(tools, "usr", "bin", "git")) ? { DEVELOPER_DIR: tools } : {});
+  assert.deepEqual(developerDir({ DEVELOPER_DIR: "/host/tools" }, "darwin"), {});
+  assert.deepEqual(developerDir({}, "linux"), {});
+});
+
+test("the reviewer gets DEVELOPER_DIR, the verifier never does, and the project's and the host's value win", (t) => {
+  const before = process.env.DEVELOPER_DIR;
+  t.after(() => {
+    if (before === undefined) delete process.env.DEVELOPER_DIR;
+    else process.env.DEVELOPER_DIR = before;
+  });
+  const print = ["    command: bash", "    args:", "      - -c", "      - printf %s \"${DEVELOPER_DIR:-none}\""];
+  const seen = (...reviewer) => {
+    const root = project(["workers:", "  verifier:", ...print, "  reviewer:", ...print, ...reviewer]);
+    const { adapters, workerEnv } = loadReviewConfig(root);
+    const run = (worker) => adapters[worker].execute({ step: worker, worker, workspacePath: root, input: {} }).stdout;
+    return { verifier: run("verifier"), reviewer: run("reviewer"), overrides: workerEnv.reviewer };
+  };
+  const ofProject = { verifier: "none", reviewer: "/project/tools", overrides: { DEVELOPER_DIR: "/project/tools" } };
+
+  delete process.env.DEVELOPER_DIR;
+  assert.deepEqual(seen(), { verifier: "none", reviewer: developerDir().DEVELOPER_DIR ?? "none", overrides: {} });
+  assert.deepEqual(seen("    env:", "      DEVELOPER_DIR: /project/tools"), ofProject);
+
+  process.env.DEVELOPER_DIR = "/host/tools";
+  assert.equal(seen("    inheritEnv: true").reviewer, "/host/tools");
+  assert.deepEqual(seen("    env:", "      DEVELOPER_DIR: /project/tools"), ofProject);
 });
 
 test("a missing config and missing workers are named", () => {

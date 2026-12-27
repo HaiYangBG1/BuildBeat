@@ -13,7 +13,7 @@
 
 验证者只看退出码和日志：0 是通过，75 是环境没准备好，其他非零是这个提交没过。
 
-环境变量默认只带 `PATH HOME LANG LC_ALL TMPDIR TERM USER SHELL`；`env` 列出要额外带进去的，`inheritEnv: true` 全部继承。`check` 会打印每条命令实际拿到的环境。HOME 下的文件不在这层隔离之内。
+环境变量默认只带 `PATH HOME LANG LC_ALL TMPDIR TERM USER SHELL`；`env` 列出要额外带进去的，`inheritEnv: true` 全部继承。macOS 上装了 Command Line Tools、本机又没设 `DEVELOPER_DIR` 时，审查者还会带上指向它的 `DEVELOPER_DIR`，免得只读沙箱里每次 `git` 都重新查找工具；审查者自己要跑 `xcodebuild` 这类完整 Xcode 的工具，或者要用本机设的值，就在 `workers.reviewer.env` 里写上 `DEVELOPER_DIR`。`check` 会打印每条命令实际拿到的环境。HOME 下的文件不在这层隔离之内。
 
 不写 `timeoutMs` 时，验证最多跑 60 分钟，审查最多 20 分钟；要更久就写上，单位毫秒。到了时限、按了 Ctrl+C、送审进程被杀，这条命令和它启动的进程都会停掉：先发 SIGTERM，3 秒后还在就强制结束。命令跑完了还留在后台的进程也一样，不会留给下一步用。自己转成守护进程、脱离出去的停不到。
 

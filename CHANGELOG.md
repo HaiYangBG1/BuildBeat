@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- On macOS the reviewer of `review --work` gets `DEVELOPER_DIR` too, as the self review does since 6.8.0: the Command Line Tools when those are installed. Inside a read-only sandbox every `git` call looked its tool up again. In pilot projects that cost the reviewer a median of 6 seconds in 231 of 320 reviews, and 18 in 332 of 334 after an update of the Command Line Tools; verify runs at the same time, so a whole round gains about 6 seconds on average (estimated). The verifier's environment is unchanged. `workers.reviewer.env` wins: a reviewer that itself runs `xcodebuild` sets the variable there, and so does a host that has its own value, which only `inheritEnv: true` hands on. `check` lists the variable.
+
 ## v6.11.0 — 2026-12-27（通过后还在为小问题反复送审，满 2 次就停下来问人）
 
 - `review` prints `stop:` when a work keeps passing and keeps being changed for findings that hold nothing (#221). Twice in a row that the previous round had passed with only such findings left, and the code was changed and passed again, it lists what is left and has the session ask the user whether to go on or leave it for the pull request. The other `stop:` counts only rounds with blocking findings, and a pass ends that count: in pilot projects 59 of 137 rounds changed the code after a pass, up to 23 rounds for one work. It is a prompt, not a gate, and what holds a merge is unchanged.

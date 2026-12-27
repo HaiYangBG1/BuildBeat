@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 
 import { createShellAdapter } from "../adapters/shell.js";
 import { parseYamlSubset } from "../engine/yaml-subset.js";
+import { developerDir } from "../review/reviewer.js";
 import { loadEnvelope } from "../runtime/envelope.js";
 import { PROJECT_CONFIG, workConfigRef } from "../runtime/overview-repos.js";
 
@@ -174,6 +175,11 @@ function checkCommandSpec(where, spec, keys = WORKER_KEYS) {
   }
   return problems;
 }
+
+// What a worker gets that the project did not ask for. Only the reviewer:
+// verify may need the full Xcode, and runs outside the sandbox that makes
+// the lookup slow.
+export const suppliedEnv = (worker) => (worker === "reviewer" ? developerDir() : {});
 
 // `env:` of a worker or of the release readback: variable names mapped to
 // scalar values, handed to the command on top of the allowlisted environment.
@@ -366,7 +372,7 @@ export function loadReviewConfig(repoRoot, workId = null, { workers: needWorkers
       timeoutMs: spec.timeoutMs,
       stallMs: spec.stallMs,
       inheritEnv: spec.inheritEnv === true,
-      env: (workerEnv[name] = workerEnvOverrides(name, spec.env)),
+      env: { ...suppliedEnv(name), ...(workerEnv[name] = workerEnvOverrides(name, spec.env)) },
     });
   }
   const redact = (config.redact ?? []).map((pattern) => {
