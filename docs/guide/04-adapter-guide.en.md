@@ -13,7 +13,7 @@ What the runtime gives a command:
 
 For the verifier only the exit code and the log count: 0 is a pass, 75 means the environment is not ready, any other nonzero code means this commit failed.
 
-By default the environment carries only `PATH HOME LANG LC_ALL TMPDIR TERM USER SHELL`; `env` lists the extra variables to pass in, and `inheritEnv: true` inherits everything. `check` prints the environment each command actually gets. Files under HOME are outside this isolation.
+By default the environment carries only `PATH HOME LANG LC_ALL TMPDIR TERM USER SHELL`; `env` lists the extra variables to pass in, and `inheritEnv: true` inherits everything. On macOS, with the Command Line Tools installed and no `DEVELOPER_DIR` set on the host, the reviewer also gets a `DEVELOPER_DIR` that points to them, so that `git` does not look its tool up again on every call in a read-only sandbox. A reviewer that itself runs `xcodebuild` or another tool of the full Xcode, or that should use the host's value, needs `DEVELOPER_DIR` in `workers.reviewer.env`. `check` prints the environment each command actually gets. Files under HOME are outside this isolation.
 
 Without `timeoutMs` a verifier may run for 60 minutes and a reviewer for 20; set it, in milliseconds, for longer. At the limit, on Ctrl+C and when the review process is killed, the command stops together with everything it started: SIGTERM first, and what is still there after 3 seconds is killed. The same goes for processes a finished command leaves in the background; nothing stays for the next step. A process that turned itself into a daemon is out of reach.
 

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { acceptWork } from "../src/runtime/decisions.js";
+import { developerDir } from "../src/review/reviewer.js";
 import { cli, fixture, write, yaml } from "./support/review.js";
 
 const WORK = "WORK-DOC";
@@ -58,7 +59,11 @@ test("check names the files it read and what a review of the work will use", () 
   assert.match(project.out, /^run config: delivery\/run-config\.yaml$/m);
   assert.match(project.out, /^ {2}verifier: bash -c test -f src\/feature\.txt \(timeout 1h; stopped after 5m without output or CPU use\)$/m);
   assert.match(project.out, /^ {2}reviewer: sh tools\/reviewer\.sh \(timeout 20m\)$/m);
-  assert.match(project.out, /^ {4}environment: allowlist; host credentials withheld$/m);
+  const supplied = Object.keys(developerDir()).map((name) => `, plus ${name}`).join("");
+  assert.deepEqual(project.out.match(/^ {4}environment: .*$/gm), [
+    "    environment: allowlist; host credentials withheld",
+    `    environment: allowlist; host credentials withheld${supplied}`,
+  ]);
   assert.match(project.out, /^ {2}merge checks: accepted work\.md, verify passed on the commit, no undismissed finding above P2$/m);
   assert.match(project.out, /^ {2}release readback: none$/m);
   assert.match(project.out, /^ready$/m);
