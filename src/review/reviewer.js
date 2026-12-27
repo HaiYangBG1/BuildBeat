@@ -101,6 +101,7 @@ function installed(name, env = process.env) {
 // On macOS `git` and `python3` are usually shims that look the real tool up
 // through Xcode. A read-only sandbox cannot keep their cache, so every call
 // repeats the lookup: 3.6 to 6.6 seconds measured, 0.3 with this variable.
+// For reviewers only: the tests of a project may need the full Xcode.
 const COMMAND_LINE_TOOLS = "/Library/Developer/CommandLineTools";
 export function developerDir(env = process.env, platform = process.platform) {
   return platform === "darwin" && !env.DEVELOPER_DIR && existsSync(join(COMMAND_LINE_TOOLS, "usr", "bin", "git"))
@@ -121,7 +122,6 @@ export function commandEnv(spec = {}, extra = {}) {
   return {
     ...SHELL_LEVEL,
     ...(spec.inheritEnv === true ? process.env : pick([...BASE_ENV, ...PROXY_ENV])),
-    ...developerDir(),
     ...extra,
     ...Object.fromEntries(Object.entries(spec.env ?? {}).map(([name, value]) => [name, String(value)])),
   };
@@ -190,13 +190,13 @@ export function reviewCommand(reviewer, { change, prompt, promptPath, answerPath
   if (reviewer.known) {
     return {
       args: [...without(own, reviewer.known.sets), ...reviewer.known.flags(own, { schema, schemaPath, answerPath, dir })],
-      env: commandEnv(reviewer.spec, pick(reviewer.known.env)),
+      env: commandEnv(reviewer.spec, { ...developerDir(), ...pick(reviewer.known.env) }),
       input: prompt,
     };
   }
   return {
     args: own,
-    env: commandEnv(reviewer.spec, { BUILDBEAT_PROMPT: promptPath, BUILDBEAT_OUTPUT: answerPath, BUILDBEAT_INPUT: JSON.stringify({ step: "review", base: change.base, commit: change.commit }) }),
+    env: commandEnv(reviewer.spec, { ...developerDir(), BUILDBEAT_PROMPT: promptPath, BUILDBEAT_OUTPUT: answerPath, BUILDBEAT_INPUT: JSON.stringify({ step: "review", base: change.base, commit: change.commit }) }),
     input: "",
   };
 }

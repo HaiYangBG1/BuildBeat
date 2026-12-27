@@ -18,7 +18,7 @@ const args = process.argv.slice(2);
 const prompt = process.env.BUILDBEAT_PROMPT ? fs.readFileSync(process.env.BUILDBEAT_PROMPT, "utf8") : fs.readFileSync(0, "utf8");
 const list = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
   entry.name === ".git" ? [] : entry.isDirectory() ? list(path.join(dir, entry.name)) : [path.relative(process.cwd(), path.join(dir, entry.name))]);
-fs.writeFileSync(path.join(home, "call-" + n + ".json"), JSON.stringify({ tool: path.basename(process.argv[1]), args, prompt, pid: process.pid, cwd: process.cwd(), files: list(process.cwd()), input: process.env.BUILDBEAT_INPUT }));
+fs.writeFileSync(path.join(home, "call-" + n + ".json"), JSON.stringify({ tool: path.basename(process.argv[1]), args, prompt, pid: process.pid, cwd: process.cwd(), files: list(process.cwd()), input: process.env.BUILDBEAT_INPUT, developerDir: process.env.DEVELOPER_DIR ?? null }));
 const step = JSON.parse(fs.readFileSync(path.join(home, "plan.json"), "utf8"))[n] ?? {};
 const answer = step.answer ?? { previous: [], must_fix: [], minor: [] };
 setTimeout(() => {
