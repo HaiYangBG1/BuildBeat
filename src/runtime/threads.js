@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { textLines } from "./closeout.js";
 import { computeOverview } from "./overview.js";
-import { directory, pathLabel, shellArg } from "./overview-repos.js";
+import { directory, pathLabel } from "./overview-repos.js";
 
 const LINK = /^ {0,3}[-*+]\s+(follows|split\s+from|related)\s*:\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*$/i;
 const REF = /^ {0,3}[-*+]\s+ref\s*:\s*([^<\s].*?)\s*$/i;
@@ -212,19 +212,23 @@ export function worksWithRef(works, ref) {
 // thread member's stage as status reports it.
 export function attachThreads(rows, roots, cwd = process.cwd()) {
   const works = readWorks(roots);
-  const stages = new Map();
-  const stageOf = (node) => {
-    if (node.missing) return null;
-    const key = keyOf(node);
-    if (!stages.has(key)) {
-      const row = computeOverview(node.repo, { work: node.work, repoLabel: shellArg(pathLabel(cwd, node.repo)) })[0];
-      stages.set(key, row?.stage ?? null);
-    }
-    return stages.get(key);
-  };
-  for (const row of rows) {
-    const repo = row.repo ?? roots[0];
-    const found = threadOf(works, repo, row.work);
+  const nodeOf = (row) => ({ repo: row.repo ?? roots[0], work: row.work });
+  const threads = rows.map((row) => threadOf(works, nodeOf(row).repo, row.work));
+  // The rows have their stage; the works linked to them are looked up
+  // together, one overview per repository. Only the linked ones: a broken
+  // record of another work must not fail this view.
+  const stages = new Map(rows.map((row) => [keyOf(nodeOf(row)), row.stage]));
+  const linked = new Map();
+  for (const node of threads.flatMap((found) => found?.thread ?? [])) {
+    if (node.missing || stages.has(keyOf(node))) continue;
+    if (!linked.has(node.repo)) linked.set(node.repo, new Set());
+    linked.get(node.repo).add(node.work);
+  }
+  for (const [repo, ids] of linked) {
+    for (const { work, stage } of computeOverview(repo, { works: ids })) stages.set(keyOf({ repo, work }), stage);
+  }
+  for (const [index, row] of rows.entries()) {
+    const found = threads[index];
     if (!found) continue;
     // Fields appear only when they have something to say, so a work without
     // links keeps its status JSON exactly as before.
@@ -233,7 +237,7 @@ export function attachThreads(rows, roots, cwd = process.cwd()) {
         work: node.work,
         repo: node.missing ? null : node.repo,
         ...(node.missing ? {} : { repoLabel: pathLabel(cwd, node.repo) }),
-        stage: node.missing ? null : node.work === row.work && node.repo === repo ? row.stage : stageOf(node),
+        stage: node.missing ? null : stages.get(keyOf(node)) ?? null,
         links: node.links,
       }));
     }

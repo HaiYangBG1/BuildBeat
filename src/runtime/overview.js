@@ -268,7 +268,7 @@ function mainlineRefFor(repoRoot, context) {
   return mainline;
 }
 
-function overviewContext(repoRoot) {
+export function overviewContext(repoRoot) {
   return {
     roots: new Map([[realpathSync(repoRoot), realpathSync(repoRoot)]]),
     heads: new Map(),
@@ -294,9 +294,11 @@ const heldWork = (workDir) =>
   directory(workDir) &&
   readdirSync(workDir).some((name) => RECORDS.includes(name) || (/\.(md|ya?ml)$/.test(name) && !DRAFT_FILES.test(name)));
 
+// works, a Set of ids, keeps the rows to those works; work also adds the
+// single-work details.
 export function computeOverview(
   repoRoot,
-  { work = null, repoLabel = ".", context = overviewContext(repoRoot), committed: findCommitted = true } = {},
+  { work = null, works = null, repoLabel = ".", context = overviewContext(repoRoot), committed: findCommitted = true, promotions: findPromotions = true } = {},
 ) {
   const workRoot = join(repoRoot, "delivery", "work");
   const rows = [];
@@ -311,7 +313,7 @@ export function computeOverview(
   // together after the loop, with one git log for all of them.
   const unrun = [];
   for (const workId of [...workIds].sort()) {
-    if (work && workId !== work) {
+    if ((work && workId !== work) || (works && !works.has(workId))) {
       continue;
     }
     const workDir = join(workRoot, workId);
@@ -558,14 +560,16 @@ export function computeOverview(
       ...(work ? { decisions: decisionRows } : {}),
       ...(selfMerge ? { selfMergeApproval: selfMerge } : {}),
       // The single-work view checks the page's promotion lines against Git
-      // now, closed or not, so a draft shows what closing would refuse.
+      // now, closed or not, so a draft shows what closing would refuse. That
+      // is up to four Git processes a line; a caller that shows no lines
+      // passes promotions: false.
       ...(work && (page.exists || closedDigest)
         ? {
             result: {
               exists: page.exists,
               digest: page.digest,
               ...(closedDigest ? { closedDigest, changed: resultChanged } : {}),
-              ...(page.exists ? { promotions: checkPromotions(repoRoot, workId, page.promotions) } : {}),
+              ...(page.exists && findPromotions ? { promotions: checkPromotions(repoRoot, workId, page.promotions) } : {}),
             },
           }
         : {}),

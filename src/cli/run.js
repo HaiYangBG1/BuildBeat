@@ -57,7 +57,7 @@ import { describeActor, selfMergeApproval } from "../runtime/actor.js";
 import { EventLedger } from "../storage/event-ledger.js";
 import { runnerGone } from "../workspace/workspace-manager.js";
 import { dismissItems, selfReview } from "../review/self-review.js";
-import { configNotIn, loadReviewConfig } from "./review-config.js";
+import { configNotIn, loadReviewConfig, suppliedEnv } from "./review-config.js";
 
 const USAGE = `BuildBeat runtime
 
@@ -864,7 +864,7 @@ function commandCheck(flags) {
   let problems = 0;
   console.log(`run config: ${options.files.join(" + ")}`);
   for (const [name, spec] of Object.entries(options.adapterConfigs)) {
-    const env = Object.keys(spec.env ?? {});
+    const env = Object.keys({ ...suppliedEnv(name), ...spec.env });
     console.log(
       `  ${name}: ${[spec.command, ...(spec.args ?? [])].join(" ")}${spec.timeoutMs ? ` (timeout ${formatLimit(spec.timeoutMs)}${spec.stallMs && spec.stallMs < spec.timeoutMs ? `; stopped after ${formatLimit(spec.stallMs)} without output or CPU use` : ""})` : ""}`,
     );
