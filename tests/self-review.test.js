@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 
-import { chooseReviewer, reviewCommand } from "../src/review/reviewer.js";
+import { chooseReviewer, developerDir, reviewCommand } from "../src/review/reviewer.js";
 import { lockPathFor } from "../src/workspace/workspace-manager.js";
 import { cli, commit, git, yaml } from "./support/review.js";
 import { gone } from "./support/process.js";
@@ -205,6 +205,33 @@ test("tests that fail, cannot run here, or change the code are told apart", () =
   const moved = review();
   assert.equal(moved.status, 1, moved.all);
   assert.match(moved.out, /tests: passed .*; the tests changed files of the project, so this says nothing about the code under review/);
+});
+
+// Real case (#233): with the reviewer's DEVELOPER_DIR a verifier that runs
+// xcodebuild failed here and passed in `review --work`.
+test("the reviewer gets DEVELOPER_DIR, the project's verifier only what the project or the host sets", () => {
+  const seen = ({ tool = "codex", words = [], verifierMore = [], reviewerMore = [], host = null }) => {
+    const { home, env, plan, calls, review, write } = branchFixture({
+      tools: [tool],
+      config: verifier('printf %s "${DEVELOPER_DIR:-none}" > "$HOME/seen"', [...verifierMore, "  reviewer:", `    command: ${tool}`, ...words, ...reviewerMore]),
+    });
+    delete env.DEVELOPER_DIR;
+    if (host) env.DEVELOPER_DIR = host;
+    write("src/a.js", "export const a = 2;\n");
+    plan();
+    const reviewed = review();
+    assert.equal(reviewed.status, 0, reviewed.all);
+    return { verifier: readFileSync(join(home, "seen"), "utf8"), reviewer: calls()[0].developerDir };
+  };
+  const supplied = developerDir({}).DEVELOPER_DIR ?? null;
+  const own = (value) => ["    env:", `      DEVELOPER_DIR: ${value}`];
+  const exec = ["    args:", "      - exec"];
+
+  assert.deepEqual(seen({ words: exec }), { verifier: "none", reviewer: supplied });
+  assert.deepEqual(seen({ tool: "mytool" }), { verifier: "none", reviewer: supplied });
+  assert.deepEqual(seen({ words: exec, verifierMore: own("/tests/tools"), reviewerMore: own("/review/tools") }), { verifier: "/tests/tools", reviewer: "/review/tools" });
+  const inherit = ["    inheritEnv: true"];
+  assert.deepEqual(seen({ words: exec, verifierMore: inherit, reviewerMore: inherit, host: "/host/tools" }), { verifier: "/host/tools", reviewer: "/host/tools" });
 });
 
 test("a test command given on the command line runs where the author works and is remembered", () => {
