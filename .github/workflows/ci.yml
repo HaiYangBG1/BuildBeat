@@ -46,25 +46,17 @@ jobs:
           fi
 
   behavior:
-    name: Script behavior (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Script behavior (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The job name is a required check on main; its content is the shell
-      # contract of the envelope wrapper shipped to users. macOS runs it with
-      # /bin/bash, the bash 3.2 users get by default.
+      # contract of the envelope wrapper shipped to users. The macOS run of it
+      # is a step of the macOS CLI job.
       - name: Envelope worker.sh contract
-        env:
-          BASH_UNDER_TEST: ${{ matrix.os == 'macos-latest' && '/bin/bash' || 'bash' }}
         run: bash tests/envelope-worker.test.sh
 
   cli:
@@ -89,6 +81,15 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      # With /bin/bash, the bash 3.2 users get by default. A step here, not a
+      # job of its own: GitHub often has no second macOS machine to give. It
+      # comes first so that a failure further down does not hide it.
+      - name: Envelope worker.sh contract (macOS bash 3.2)
+        if: matrix.os == 'macos-latest'
+        env:
+          BASH_UNDER_TEST: /bin/bash
+        run: bash tests/envelope-worker.test.sh
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
