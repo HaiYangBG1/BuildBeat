@@ -1,86 +1,24 @@
 name: CI
 
+# TEMPORARY TEST, never merge: the macOS CLI job of main, unchanged, on the
+# Intel runner, two at a time.
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
 
 jobs:
-  static:
-    name: Static and documentation checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-
-      - name: Check Shell syntax
-        run: bash -n .github/scripts/*.sh tests/*.sh templates/envelope/*.sh
-
-      - name: Run ShellCheck
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes shellcheck
-          shellcheck -x .github/scripts/*.sh tests/*.sh templates/envelope/*.sh
-
-      - name: Check documentation
-        run: bash tests/check-docs.sh
-
-      - name: Check Claude plugin marketplace package
-        run: bash tests/plugin-marketplace.test.sh
-
-      - name: Check commit whitespace
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
-          elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
-            git diff-tree --check --no-commit-id --root -r HEAD
-          else
-            git diff --check "${{ github.event.before }}...${{ github.sha }}"
-          fi
-
-  behavior:
-    name: Script behavior (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      # The job name is a required check on main; its content is the shell
-      # contract of the envelope wrapper shipped to users. macOS runs it with
-      # /bin/bash, the bash 3.2 users get by default.
-      - name: Envelope worker.sh contract
-        env:
-          BASH_UNDER_TEST: ${{ matrix.os == 'macos-latest' && '/bin/bash' || 'bash' }}
-        run: bash tests/envelope-worker.test.sh
-
   cli:
-    name: CLI (${{ matrix.os }}, Node ${{ matrix.node }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    name: Intel trial ${{ matrix.trial }} (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: macos-26-intel
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            node: 20
-          - os: ubuntu-latest
-            node: 24
-          - os: macos-latest
-            node: 24
+        os: [macos-latest]
+        node: [24]
+        trial: [1, 2]
     steps:
       # Full history and tags: one test reads this version's records with
       # the runtime of the v5.5.0 tag.
