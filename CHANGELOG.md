@@ -4,7 +4,7 @@ Earlier history: see tag v5.5.0.
 
 ## Unreleased
 
-- `history --path` and `status --work` answer faster. Both looked up every work they name on its own and checked the promotion lines of its result page against Git, four processes a line, without showing them; now the works are looked up together and only the work asked for has its lines checked. In this repository a trace of one file goes from 554 Git processes to 125, and the status of a work linked to many others from 456 to 5. The output is the same. One difference: a commit named in the result page of such a work whose files Git cannot list, as in a partial clone, no longer makes the command fail.
+- `history --path` answers faster. It looked up every work behind the file on its own and checked the promotion lines of its result page against Git, four processes a line, without showing them; now the works are looked up together and the lines are not checked. In this repository a trace of one file goes from 554 Git processes to 125. The output is the same. One difference: a commit named in such a result page whose files Git cannot list, as in a partial clone, no longer makes the command fail.
 
 ## v6.11.0 — 2026-12-27（通过后还在为小问题反复送审，满 2 次就停下来问人）
 

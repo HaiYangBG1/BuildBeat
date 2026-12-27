@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { textLines } from "./closeout.js";
-import { computeOverview, overviewContext } from "./overview.js";
+import { computeOverview } from "./overview.js";
 import { directory, pathLabel, shellArg } from "./overview-repos.js";
 
 const LINK = /^ {0,3}[-*+]\s+(follows|split\s+from|related)\s*:\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*$/i;
@@ -213,15 +213,11 @@ export function worksWithRef(works, ref) {
 export function attachThreads(rows, roots, cwd = process.cwd()) {
   const works = readWorks(roots);
   const stages = new Map();
-  // One context for every linked work, and no check of their promotion
-  // lines: only the stage is kept.
-  let context = null;
   const stageOf = (node) => {
     if (node.missing) return null;
     const key = keyOf(node);
     if (!stages.has(key)) {
-      context ??= overviewContext(node.repo);
-      const row = computeOverview(node.repo, { work: node.work, context, promotions: false, repoLabel: shellArg(pathLabel(cwd, node.repo)) })[0];
+      const row = computeOverview(node.repo, { work: node.work, repoLabel: shellArg(pathLabel(cwd, node.repo)) })[0];
       stages.set(key, row?.stage ?? null);
     }
     return stages.get(key);

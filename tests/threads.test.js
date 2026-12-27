@@ -9,7 +9,6 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { parseLinks } from "../src/runtime/threads.js";
-import { recordGit } from "./support/record-git.js";
 import { tempDir } from "./support/tmp.js";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -217,59 +216,4 @@ test("--ref finds every work that carries an external id, in any case, and print
   assert.equal(cli(main, "status", "--repo", ".", "--all-repos", "--ref", "TASK-99"), "");
   assert.deepEqual(JSON.parse(cli(main, "status", "--repo", ".", "--ref", "TASK-15", "--json")).works, []);
   assert.match(call(main, "status", "--repo", ".", "--ref", "TASK-15", "--work", "WORK-PLAN").stderr, /choose --ref, --work or --run/);
-});
-
-// The works of a thread are looked up together, for their stage only. In this
-// repository one work's status started 456 Git processes, nearly all of them
-// for the promotion lines of the works linked to it, which it does not show.
-// A linked work without runs still has its commits looked up.
-test("a longer thread starts no more Git processes, and keeps two checkouts apart", () => {
-  const main = repo();
-  const code = repo(join(main, "code"));
-  git(code, "checkout", "-q", "-b", "release");
-  const add = (root, id, candidate) => {
-    const promotion = `- docs/a.md @ ${git(root, "rev-parse", "HEAD")} — added`;
-    work(root, id, [], [promotion, promotion]);
-    mkdirSync(join(root, "delivery", "work", id, "runs", `RUN-${id}`), { recursive: true });
-    writeFileSync(join(root, "delivery", "work", id, "runs", `RUN-${id}`, "run-record.json"), JSON.stringify({
-      startedAt: "2026-10-01T00:00:00Z", terminal: { status: "SUCCEEDED" }, workspaces: { [`RUN-${id}`]: { candidate } },
-    }));
-  };
-  // In each checkout one candidate is on the branch it has checked out, and
-  // one only on a branch named like the other checkout's.
-  const candidates = [[main, "main", "release"], [code, "release", "main"]].map(([root, here, elsewhere]) => {
-    const start = git(root, "rev-parse", "HEAD");
-    const commit = (message) => {
-      git(root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", message);
-      return git(root, "rev-parse", "HEAD");
-    };
-    const on = commit(`${here} on`);
-    git(root, "checkout", "-q", "-B", elsewhere, start);
-    const off = commit(`${here} off`);
-    git(root, "checkout", "-q", here);
-    return { on, off };
-  });
-  add(main, "WORK-M-ON", candidates[0].on);
-  add(main, "WORK-M-OFF", candidates[0].off);
-  add(code, "WORK-C-ON", candidates[1].on);
-  add(code, "WORK-C-OFF", candidates[1].off);
-  const recorder = recordGit();
-  const status = (...related) => {
-    work(main, "WORK-HEAD", related.map((to) => `- related: ${to}`));
-    let thread;
-    const calls = recorder.during(() => {
-      const out = spawnSync(process.execPath, [CLI, "status", "--repo", ".", "--all-repos", "--work", "WORK-HEAD", "--json"], {
-        cwd: main, encoding: "utf8", env: { ...fixtureEnv(), ...recorder.env },
-      });
-      assert.equal(out.status, 0, out.stderr);
-      const row = JSON.parse(out.stdout).repos.flatMap((group) => group.works).find((item) => item.work === "WORK-HEAD");
-      thread = Object.fromEntries(row.thread.filter((node) => node.work !== "WORK-HEAD").map((node) => [node.work, node.stage]));
-    });
-    return { thread, calls };
-  };
-  const two = status("WORK-M-ON", "WORK-C-ON");
-  assert.deepEqual(two.thread, { "WORK-M-ON": "MERGED", "WORK-C-ON": "MERGED" });
-  const four = status("WORK-M-ON", "WORK-M-OFF", "WORK-C-ON", "WORK-C-OFF");
-  assert.deepEqual(four.thread, { "WORK-M-ON": "MERGED", "WORK-M-OFF": "MERGE_READY", "WORK-C-ON": "MERGED", "WORK-C-OFF": "MERGE_READY" });
-  assert.equal(four.calls.length, two.calls.length, four.calls.join("\n"));
 });
