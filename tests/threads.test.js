@@ -9,6 +9,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { parseLinks } from "../src/runtime/threads.js";
+import { recordGit } from "./support/record-git.js";
 import { tempDir } from "./support/tmp.js";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -28,12 +29,18 @@ function repo(path = realpathSync(tempDir("bb-threads-"))) {
   git(path, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "fixture");
   return path;
 }
+function commitAll(root, message) {
+  git(root, "add", "-A");
+  git(root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", message);
+}
 function work(root, id, lines = [], result = null) {
   const dir = join(root, "delivery", "work", id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "work.md"), [`# ${id}`, "", ...lines, ""].join("\n"));
   if (result !== null) writeFileSync(join(dir, "result.md"), [`# ${id} result`, "", ...result, ""].join("\n"));
 }
+const record = (root, id, name, row) => writeFileSync(join(root, "delivery", "work", id, name), `${JSON.stringify(row)}\n`);
+const closed = { ts: "2026-10-25T00:00:00Z", decision: "closed", transition: "close-work", subject: { result: "done" }, by: "owner" };
 const call = (cwd, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: fixtureEnv() });
 function cli(cwd, ...args) {
   const out = call(cwd, ...args);
@@ -183,9 +190,7 @@ function workspace() {
   work(backend, "WORK-DUP", ["The other one."]);
   work(main, "WORK-PLAN", ["- related: WORK-DUP"]);
   // A closed work is still shown when asked for by name.
-  writeFileSync(join(cli_, "delivery", "work", "WORK-LOGIN", "decisions.jsonl"), `${JSON.stringify({
-    ts: "2026-10-25T00:00:00Z", decision: "closed", transition: "close-work", subject: { result: "login fixed" }, by: "owner",
-  })}\n`);
+  record(cli_, "WORK-LOGIN", "decisions.jsonl", closed);
   return { main, backend, cli: cli_ };
 }
 
@@ -216,4 +221,59 @@ test("--ref finds every work that carries an external id, in any case, and print
   assert.equal(cli(main, "status", "--repo", ".", "--all-repos", "--ref", "TASK-99"), "");
   assert.deepEqual(JSON.parse(cli(main, "status", "--repo", ".", "--ref", "TASK-15", "--json")).works, []);
   assert.match(call(main, "status", "--repo", ".", "--ref", "TASK-15", "--work", "WORK-PLAN").stderr, /choose --ref, --work or --run/);
+});
+
+// The stages of the linked works are looked up together, so each is checked
+// against what that work's own status says.
+test("each linked work shows the stage its own status shows, whatever is broken outside the thread", () => {
+  const root = repo();
+  work(root, "WORK-HUB", ["- follows: WORK-SHUT", "- related: WORK-DONE", "- related: WORK-RAN", "- related: WORK-MERGED", "- related: WORK-DRAFT"]);
+  work(root, "WORK-SHUT");
+  record(root, "WORK-SHUT", "decisions.jsonl", closed);
+  work(root, "WORK-DONE");
+  work(root, "WORK-DRAFT");
+  for (const [id, status, more] of [["WORK-RAN", "CANCELLED", {}], ["WORK-MERGED", "SUCCEEDED", { workspaces: { RUN: { candidate: git(root, "rev-parse", "HEAD") } } }]]) {
+    work(root, id);
+    mkdirSync(join(root, "delivery", "work", id, "runs", "RUN"), { recursive: true });
+    record(root, id, "runs/RUN/run-record.json", { run: "RUN", work: id, terminal: { status }, startedAt: "2026-10-25T00:00:00Z", ...more });
+  }
+  commitAll(root, "docs: works");
+  writeFileSync(join(root, "done.js"), "done\n");
+  commitAll(root, "feat: done\n\nWork: WORK-DONE");
+  work(root, "WORK-BROKEN", ["Not linked to any of them."]);
+  writeFileSync(join(root, "delivery", "work", "WORK-BROKEN", "review-findings.jsonl"), "not json\n");
+  assert.match(call(root, "status", "--repo", ".", "--work", "WORK-BROKEN").stderr, /findings account has an invalid line/);
+
+  const [row] = one(root, "--work", "WORK-HUB");
+  assert.deepEqual(Object.fromEntries(row.thread.map((node) => [node.work, node.stage])), {
+    "WORK-HUB": "WORK_DRAFT", "WORK-SHUT": "CLOSED", "WORK-DONE": "COMMITTED",
+    "WORK-RAN": "STOPPED_CANCELLED", "WORK-MERGED": "MERGED", "WORK-DRAFT": "WORK_DRAFT",
+  });
+  for (const node of row.thread) assert.equal(node.stage, one(root, "--work", node.work)[0].stage, node.work);
+});
+
+test("one id in two repositories keeps each repository's stage", () => {
+  const { main, backend } = workspace();
+  record(backend, "WORK-DUP", "decisions.jsonl", closed);
+  const plan = JSON.parse(cli(main, "status", "--repo", ".", "--all-repos", "--work", "WORK-PLAN", "--json"))
+    .repos.flatMap((group) => group.works)[0];
+  const stages = plan.thread.filter((node) => node.work === "WORK-DUP").map((node) => [node.repoLabel, node.stage]);
+  assert.deepEqual(Object.fromEntries(stages), { backend: "CLOSED", cli: "WORK_DRAFT" });
+});
+
+test("a longer thread starts no more Git processes", () => {
+  const recorder = recordGit();
+  const calls = (size) => {
+    const root = repo();
+    const promotion = [`- docs/a.md @ ${git(root, "rev-parse", "HEAD")} — added`];
+    work(root, "WORK-1");
+    for (let index = 2; index <= size; index += 1) work(root, `WORK-${index}`, [`- follows: WORK-${index - 1}`], promotion);
+    commitAll(root, "docs: works");
+    return recorder.during(() => {
+      const out = spawnSync(process.execPath, [CLI, "status", "--repo", ".", "--work", "WORK-1"],
+        { cwd: root, encoding: "utf8", env: { ...fixtureEnv(), ...recorder.env } });
+      assert.match(out.stdout, new RegExp(`^ {2}thread: ${size} works$`, "m"), out.stderr);
+    }).length;
+  };
+  assert.equal(calls(8), calls(2));
 });
