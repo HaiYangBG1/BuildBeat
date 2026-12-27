@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- `history --path` answers faster. It looked up every work behind the file on its own and checked the promotion lines of its result page against Git, four processes a line, without showing them; now the works are looked up together and the lines are not checked. In this repository a trace of one file goes from 554 Git processes to 125. The output is the same. One difference: a commit named in such a result page whose files Git cannot list, as in a partial clone, no longer makes the command fail.
+
 ## v6.11.0 — 2026-12-27（通过后还在为小问题反复送审，满 2 次就停下来问人）
 
 - `review` prints `stop:` when a work keeps passing and keeps being changed for findings that hold nothing (#221). Twice in a row that the previous round had passed with only such findings left, and the code was changed and passed again, it lists what is left and has the session ask the user whether to go on or leave it for the pull request. The other `stop:` counts only rounds with blocking findings, and a pass ends that count: in pilot projects 59 of 137 rounds changed the code after a pass, up to 23 rounds for one work. It is a prompt, not a gate, and what holds a merge is unchanged.
