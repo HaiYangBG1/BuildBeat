@@ -46,7 +46,7 @@ git diff --check
 
 Record the candidate's integrity from a pack made with the same toolchain as `publish.yml` (Node 24, npm 11.21.2), for example `npx --yes npm@11.21.2 pack --json` under Node 24. A pack from another Node major compresses differently, so its `integrity` will not equal the registry's even when the contents are identical (3.3.0: candidate packed under Node 22). When the toolchains differ, compare the SHA-256 of the decompressed tarballs (`gunzip -c <tgz> | shasum -a 256`) and the file listings instead, and say so in the evidence.
 
-Before pushing a tag, confirm that the package name/version is absent from the official registry and that the candidate commit's `main` CI is green. An `E404` only proves point-in-time absence; it does not reserve the name.
+Before pushing a tag, confirm that the package name/version is absent from the official registry and that the candidate commit's `main` CI is green. Read the CI of the push to `main`, not of the pull request: a pull request with only release notes and records skips the macOS job, a push to `main` never does. An `E404` only proves point-in-time absence; it does not reserve the name.
 
 Also read back the server-side tag rule instead of assuming that repository documentation represents current GitHub configuration:
 

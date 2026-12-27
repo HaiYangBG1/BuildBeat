@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- A pull request that changes only release notes, docs pages or delivery records skips the macOS job, which GitHub counts as passed; that was 15 of the last 60 merged. The Linux jobs run the same Node tests, and every push to `main` still runs macOS. When the changed files cannot be read, everything runs.
+
 ## v6.11.1 — 2026-12-27（自查不再让要用 Xcode 的测试失败；history 和 status 更快）
 
 > **Published.** `@haiyangbg/buildbeat@6.11.1` was published on 2026-12-27 from `main` (release PR #235, merge commit `055defe`, annotated tag `v6.11.1`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.11.1` (run 52079163580; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.11.1, integrity `sha512-Gz80pkoY3qU1UFrfoFtkEQZBN8krlgVzMiQQ5BpH1XzEMJLNH8YHlaah5p604nW0W8iN+28jukpHW4y3cTYZeQ==`, shasum `2f086b53648dfb686f6fe18ea9fac0ec790489f8`, 126 files, byte for byte the tarball packed from the tag with the workflow's toolchain; an isolated install prints `6.11.1` and the bare command exits 0 without writing; the registry signature and the SLSA v1 provenance attestation verify; a self review whose verifier runs `xcodebuild -version` passes with the published package. The Claude Code plugin stays at 0.18.0.
