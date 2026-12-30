@@ -2,7 +2,7 @@
 
 [简体中文](05-worker-contract.md)
 
-The verifier runs the project's real acceptance command. It does not change files or move HEAD; when the checkout is not clean or HEAD has changed after the verification, the round is recorded as `FAILED`.
+The verifier runs the project's real acceptance command. Its input has the commit the change starts from (`base`) and the commit under review (`commit`), which it can use to run only the tests the change touches, see [When the tests take long](04-adapter-guide.en.md#when-the-tests-take-long). It does not change files or move HEAD; when the checkout is not clean or HEAD has changed after the verification, the round is recorded as `FAILED`.
 
 The reviewer is independent and read-only, and looks at one fixed commit. When it changes files in the checkout, the round is recorded as `CANCELLED` and the report is void.
 
