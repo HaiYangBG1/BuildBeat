@@ -40,12 +40,13 @@ workers:
         where: CI before the merge (required)
 ```
 
-`BUILDBEAT_INPUT` is JSON: `base` is where the change starts and `commit` the commit under review, in `review --work` and in the self review. The script picks the tests with them:
+`BUILDBEAT_INPUT` is JSON: `base` is where the change starts and `commit` the commit under review, in `review --work` and in the self review. The script picks the tests with them; earlier versions give no `base` in `review --work`, and without one it runs the full suite:
 
 ```bash
 set -euo pipefail
-base="$(node -p 'JSON.parse(process.env.BUILDBEAT_INPUT).base')"
-changed="$(git diff --name-only --no-renames "$base" HEAD)"
+base="$(node -p 'JSON.parse(process.env.BUILDBEAT_INPUT).base ?? ""')"
+[ -n "$base" ] || exec npm test
+changed="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"
 ```
 
 - Run the test files that changed and the tests of the code that changed. When dependencies, shared configuration or test helpers changed, or the script cannot tell which tests belong to a file, run the full suite; do not take it for nothing to test.

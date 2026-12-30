@@ -284,8 +284,14 @@ test("what a branch underneath changed is not the work's change", async () => {
     told = input.base;
     return { envelope: { findings: [] } };
   });
-  assert.equal((await reviewWith(root, WORK, { base, reference, reviewer, allowedPaths: ["src"] })).state.terminal, null);
+  let verifierTold = null;
+  const verifier = worker(({ input }) => {
+    verifierTold = input.base;
+    return {};
+  });
+  assert.equal((await reviewWith(root, WORK, { base, reference, reviewer, verifier, allowedPaths: ["src"] })).state.terminal, null);
   assert.equal(git(root, ["diff", reference, told]), "");
+  assert.deepEqual([verifierTold, verifierTold === base], [told, false]);
 
   // The work's own change to a file of theirs or of the lower work counts,
   // until it is undone. One that takes the mainline's version lands nothing.

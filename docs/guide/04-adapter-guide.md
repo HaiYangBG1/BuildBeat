@@ -40,12 +40,13 @@ workers:
         where: 合并前的 CI（必过）
 ```
 
-`BUILDBEAT_INPUT` 是一段 JSON，`base` 是这份改动的起点，`commit` 是被审的提交，正式送审和自查都有。脚本用它们选测试：
+`BUILDBEAT_INPUT` 是一段 JSON，`base` 是这份改动的起点，`commit` 是被审的提交，正式送审和自查都有。脚本用它们选测试；早先的版本在正式送审时不给 `base`，没有就跑全套：
 
 ```bash
 set -euo pipefail
-base="$(node -p 'JSON.parse(process.env.BUILDBEAT_INPUT).base')"
-changed="$(git diff --name-only --no-renames "$base" HEAD)"
+base="$(node -p 'JSON.parse(process.env.BUILDBEAT_INPUT).base ?? ""')"
+[ -n "$base" ] || exec npm test
+changed="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"
 ```
 
 - 改到的测试文件，加上改到的代码对应的测试。改到依赖、公共配置、测试工具，或者认不出对应哪些测试时，跑全套，不要当成没有要测的。
