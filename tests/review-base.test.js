@@ -69,6 +69,22 @@ const merge = (root, ref) => {
   return head(root);
 };
 
+test("verify is told where the change starts and which commit it judges", () => {
+  // Fails unless the range it was given holds the change and nothing else.
+  const check = [
+    'const { execFileSync } = require("node:child_process");',
+    "const { base, commit } = JSON.parse(process.env.BUILDBEAT_INPUT);",
+    'const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();',
+    'const files = git("diff", "--name-only", base, commit, "--", ":!delivery").split("\\n").join(" ");',
+    'if (git("rev-parse", "HEAD") !== commit || files !== "src/feature.txt tools/range.cjs") { console.error(files); process.exit(1); }',
+  ].join("\n");
+  const { root } = fixture({ projectConfig: yaml(["workers:", "  verifier:", "    command: node", "    args:", "      - tools/range.cjs"]) });
+  commit(root, "add the verifier", { "tools/range.cjs": check });
+  commit(root, "add the feature", { "src/feature.txt": "hello\n" });
+  const reviewed = review(root);
+  assert.equal(reviewed.status, 0, reviewed.all);
+});
+
 test("editing work.md after the code does not move the start past it", () => {
   const { root, base } = fixture({ workConfig: yaml(SCOPE) });
   commit(root, "add the feature and more", { "src/feature.txt": "hello\n", "docs/extra.md": "extra\n" });

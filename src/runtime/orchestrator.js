@@ -282,6 +282,11 @@ function beginStep(context, stepDef) {
       ref: `delivery/work/${ledger.state.run.work}/work.md`,
       digest: ledger.state.run.planDigest,
     },
+    // What the change is, for a verifier that runs the tests it touches and
+    // a reviewer alike: the commit sits on its author's branch, so the
+    // branch does not say where the change starts.
+    base: context.reference,
+    commit: ledger.state.workspaces[workspace.workspaceId].candidate,
   };
   // The worker's prompt, materialised into the run directory and handed
   // over as BUILDBEAT_PROMPT / input.envelope.
@@ -303,9 +308,6 @@ function beginStep(context, stepDef) {
     };
   }
   if (stepDef.readonly) {
-    // The commit sits on its author's branch, so the branch does not say
-    // where the change starts.
-    input.base = context.reference;
     // Anchored review: a fresh reviewer inherits settled verdicts instead of
     // re-litigating them.
     const anchor = buildAnchor(context.repoRoot, ledger.state.run.work);

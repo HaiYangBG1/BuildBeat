@@ -25,6 +25,35 @@ Which tools really work has to be verified for each one; a scripted reviewer onl
 
 A self review (`buildbeat review` without `--work`) uses these two commands as well, and runs without them too: it then reviews with the Codex or Claude Code on this machine. See [Review the current branch yourself](14-self-review.en.md).
 
+## When the tests take long
+
+The verify command runs at every review. A review usually takes two or three minutes; when the full suite takes longer, the tests are what you wait for, and the CI before the merge then runs the same suite again. Where CI has to pass the full suite before a merge or a release, run only the tests the change touches at review and leave the full suite to CI:
+
+```yaml
+workers:
+  verifier:
+    command: bash
+    args:
+      - scripts/verify-changed.sh
+    deferred:
+      - name: full test suite
+        where: CI before the merge (required)
+```
+
+`BUILDBEAT_INPUT` is JSON: `base` is where the change starts and `commit` the commit under review, in `review --work` and in the self review. The script picks the tests with them:
+
+```bash
+set -euo pipefail
+base="$(node -p 'JSON.parse(process.env.BUILDBEAT_INPUT).base')"
+changed="$(git diff --name-only --no-renames "$base" HEAD)"
+```
+
+- Run the test files that changed and the tests of the code that changed. When dependencies, shared configuration or test helpers changed, or the script cannot tell which tests belong to a file, run the full suite; do not take it for nothing to test.
+- Knock-on effects are missed: a test that breaks elsewhere shows up only in CI, and takes a fix and another review then.
+- Without a required full suite in CI, do not configure it this way and keep the full suite at review; otherwise nothing ever tests the whole.
+
+First see whether the suite itself can be faster: a database rebuilt for every test, or tests limited to one or two at a time, cost both places.
+
 ## Only one AI tool, or no review yet
 
 A review needs a separate read-only session that did not write the code, not a product from another vendor. The tool you already use, run once headless, is a new session and can be the reviewer.

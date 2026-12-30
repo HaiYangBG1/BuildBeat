@@ -33,7 +33,8 @@ requires:
 # 不写 timeoutMs（毫秒）时，verifier 最多跑 60 分钟，reviewer 最多 20 分钟；到点连它启动的进程一起停掉。
 # verifier 连续 5 分钟没有输出也不用 CPU，按卡死提前停掉；要改就给 verifier 写 stallMs（毫秒），0 是关掉。
 workers:
-  # 真实测试命令；环境不满足就 exit 75（记为工具故障，不算这个提交的问题）
+  # 真实测试命令；环境不满足就 exit 75（记为工具故障，不算这个提交的问题）。每次送审都跑它：全套测试要几分钟、
+  # 合并前的 CI 又必过全套的，这里换成只跑和改动有关的，全套写进 deferred，见 docs/guide/04-adapter-guide.md「测试要跑很久」
   verifier:
     command: bash
     args:

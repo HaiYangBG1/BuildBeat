@@ -4,6 +4,7 @@ Earlier history: see tag v5.5.0.
 
 ## Unreleased
 
+- The verify command of `review --work` is told where the change starts: `BUILDBEAT_INPUT` now has `base` and `commit`, as the self review gives it. A project whose CI requires the full suite can have verify run only the tests a change touches and name the full suite under `deferred`; the adapter guide says how, and when not to. In two pilot projects a round that passed waited a median of about 7 minutes for the tests and 2 for the review, and CI then ran the same suite again. What verify runs is still the project's command: nothing changes until a project changes it. A verifier script that already looked for `base` in its input now finds it.
 - A pull request that changes only release notes, docs pages or delivery records skips the macOS job, which GitHub counts as passed; that was 15 of the last 60 merged. The Linux jobs run the same Node tests, and every push to `main` still runs macOS. When the changed files cannot be read, everything runs.
 
 ## v6.11.1 — 2026-12-27（自查不再让要用 Xcode 的测试失败；history 和 status 更快）

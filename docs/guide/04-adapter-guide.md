@@ -25,6 +25,35 @@
 
 自查（`buildbeat review` 不带 `--work`）用的也是这里配的两条命令，没配也能跑：审查用本机的 Codex 或 Claude Code，见[自查当前分支](14-self-review.md)。
 
+## 测试要跑很久
+
+验证命令每次送审都跑。审查通常两三分钟就完，全套测试要更久时，等的就是测试；合并前的 CI 再跑一遍，同一套就测了两次。CI 里全套测试是合并或上线的必过项时，送审只跑和改动有关的，全套留给 CI：
+
+```yaml
+workers:
+  verifier:
+    command: bash
+    args:
+      - scripts/verify-changed.sh
+    deferred:
+      - name: 全套测试
+        where: 合并前的 CI（必过）
+```
+
+`BUILDBEAT_INPUT` 是一段 JSON，`base` 是这份改动的起点，`commit` 是被审的提交，正式送审和自查都有。脚本用它们选测试：
+
+```bash
+set -euo pipefail
+base="$(node -p 'JSON.parse(process.env.BUILDBEAT_INPUT).base')"
+changed="$(git diff --name-only --no-renames "$base" HEAD)"
+```
+
+- 改到的测试文件，加上改到的代码对应的测试。改到依赖、公共配置、测试工具，或者认不出对应哪些测试时，跑全套，不要当成没有要测的。
+- 会漏掉连带影响：别处的测试坏了，要到 CI 才知道，那时再修、再送审一次。
+- CI 没有必过的全套测试，就别这样配，送审照跑全套：否则没有一处完整测过。
+
+先看全套测试本身能不能变快：每个用例都重建一遍的数据库、只开一两个并发的测试，改那里两边都省。
+
 ## 只有一个 AI 工具，或者先不配审查
 
 审查要的是另开一个没参与写代码的只读会话，不是另一家的产品。你正在用的那个工具，无头运行一次就是一个新会话，就能当审查者。
