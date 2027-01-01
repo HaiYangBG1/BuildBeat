@@ -213,11 +213,13 @@ function printState(state, ledger, view = {}) {
   for (const [step, info] of Object.entries(state.steps)) {
     console.log(`step ${step}: ${info.status} (attempts ${info.attempts}${info.detail === "stopped" ? ", stopped: the round was settled without it" : ""})`);
   }
-  if (state.currentStep && !state.terminal) {
-    const { step, since } = runningSteps(ledger);
-    console.log(
-      `in flight: ${step} since ${since} (${view.gone ? RUNNER_GONE : runningFor({ since, started: ledger.events[0].ts })})`,
-    );
+  if (!state.terminal && (state.currentStep || state.run.status === "RUNNING")) {
+    const running = runningSteps(ledger);
+    for (const { step, since } of running.active ?? [running]) {
+      if (step) console.log(
+        `in flight: ${step} since ${since} (${view.gone ? RUNNER_GONE : runningFor({ since, started: ledger.events[0].ts })})`,
+      );
+    }
   }
   for (const item of state.evidence) {
     const ref = isAbsolute(item.ref) ? "<absolute-evidence-ref>" : item.ref;

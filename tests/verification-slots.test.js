@@ -179,3 +179,28 @@ test("an untracked file created in the queue cannot make --test pass on the orig
     clearTimeout(timer);
   }
 });
+
+test("reducing the limit from three slots to two preserves one free slot if only the third is occupied", async () => {
+  const opts = local(tempDir("bb-reduced-"));
+  const original = { ...opts, sample: () => roomy(48) };
+  const [first, second, last] = await Promise.all([1, 2, 3].map(() => verificationSlot(original)));
+  first.release();
+  second.release();
+  const smaller = { ...opts, sample: () => roomy(32), waitMs: 15 };
+  const replacement = await verificationSlot(smaller);
+  assert.match((await verificationSlot(smaller)).reason, /timed out/);
+  replacement.release();
+  last.release();
+});
+
+test("status separates the active reviewer from a pending or recently started verifier", () => {
+  const queue = { type: "POLICY_EVALUATED", data: { policy: "verify.capacity" }, ts: "2027-01-01T07:00:00Z" };
+  const review = { type: "STEP_STARTED", data: { step: "review" }, ts: queue.ts };
+  const verify = { type: "STEP_STARTED", data: { step: "verify" }, ts: "2027-01-01T07:10:00Z" };
+  const active = { status: "RUNNING", attempts: 1 };
+  const state = { steps: { review: active } };
+  assert.equal(runningSteps({ state, events: [queue] }).step, "verify waiting for capacity");
+  state.steps.verify = active;
+  const result = runningSteps({ state, events: [queue, review, verify] });
+  assert.deepEqual(result.active, [{ step: "verify", since: verify.ts }, { step: "review", since: review.ts }]);
+});

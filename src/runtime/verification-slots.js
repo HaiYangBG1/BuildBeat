@@ -55,29 +55,33 @@ export function capacity({ size, free, pressure }) {
 // Use the same atomic claims and dead-owner recovery as repository locks.
 // A shared home directory may be mounted on more than one host.
 function claim(home, slots) {
-  // If probing failed or the memory limit fell, higher-numbered slots
-  // may still be occupied. Let them drain before using the lower limit.
-  for (let index = slots; index < maxSlots; index++) {
-    const path = lockPathFor(home, slotId(index));
-    if (existsSync(path) && inspectLock(path).state !== "dead") return null;
-  }
-  for (let index = 0; index < slots; index++) {
-    const id = slotId(index);
-    try {
-      acquireLock(home, id, { publishReady: true });
-    } catch (error) {
-      if (error.lock) continue;
-      throw error;
+  // Count existing owners even in slots above a newly reduced limit.
+  // Contenders try the same first vacancy. After losing a race, recount
+  // rather than taking a second slot based on a stale availability check.
+  let used = 0;
+  let id;
+  for (let index = 0; index < maxSlots; index++) {
+    const name = slotId(index);
+    const path = lockPathFor(home, name);
+    if (existsSync(path) && inspectLock(path).state !== "dead") {
+      if (++used >= slots) return null;
+    } else {
+      id ??= name;
     }
-    let held = true;
-    return () => {
-      if (held) {
-        releaseLock(home, id, { publishReady: true });
-        held = false;
-      }
-    };
   }
-  return null;
+  try {
+    acquireLock(home, id, { publishReady: true });
+  } catch (error) {
+    if (error.lock) return null;
+    throw error;
+  }
+  let held = true;
+  return () => {
+    if (held) {
+      releaseLock(home, id, { publishReady: true });
+      held = false;
+    }
+  };
 }
 
 export async function verificationSlot({

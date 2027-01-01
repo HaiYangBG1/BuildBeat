@@ -171,21 +171,28 @@ export const RUNNER_GONE = "the process that ran it is gone; the next review of 
 export function runningSteps({ state, events }) {
   const steps = Object.keys(state.steps).filter((step) => state.steps[step].status === "RUNNING");
   const started = events.filter((event) => event.type === "STEP_STARTED" && steps.includes(event.data.step));
-  const waiting = !state.steps.verify?.attempts && events.find(event =>
-    event.type === "POLICY_EVALUATED" && event.data.policy === "verify.capacity");
-  if (waiting) steps.push("verify waiting for capacity");
-  // A parallel review can start first even without a wait. Keep the
-  // display order stable, but count from the first actual start.
-  if (steps.includes("verify")) steps.sort((a, b) => Number(b === "verify") - Number(a === "verify"));
-  return { step: steps.join(" and ") || null, since: (started[0] || waiting || events.at(-1))?.ts ?? null };
+  const queue = events.find(event => event.type === "POLICY_EVALUATED" && event.data.policy === "verify.capacity");
+  const active = started.map(event => ({ step: event.data.step, since: event.ts }));
+  if (queue && !state.steps.verify?.attempts) active.push({ step: "verify waiting for capacity", since: queue.ts });
+  // Keep the usual display order. After a wait, show each start separately
+  // so review time is never presented as time spent running the verifier.
+  active.sort((a, b) => Number(b.step === "verify") - Number(a.step === "verify"));
+  return {
+    step: active.map(item => item.step).join(" and ") || null,
+    since: (started[0] ?? queue ?? events.at(-1))?.ts ?? null,
+    ...(queue && active.length > 1 ? { active } : {}),
+  };
 }
 // The time the step has taken and, after the first one, the round.
 export function runningFor({ since, started }) {
   const [step, round] = [since, started].map((ts) => formatMs(Date.now() - Date.parse(ts)));
   return step === round ? step : `${step}, ${round} in all`;
 }
-const renderRunning = (running) =>
-  running.gone ? RUNNER_GONE : `${running.step ?? "starting"} for ${runningFor(running)}`;
+function renderRunning(running) {
+  if (running.gone) return RUNNER_GONE;
+  if (running.active) return running.active.map(({ step, since }) => `${step} for ${formatMs(Date.now() - Date.parse(since))}`).join(", ");
+  return `${running.step ?? "starting"} for ${runningFor(running)}`;
+}
 
 // Runs for a work: runtime ledgers first, run-records for the rest.
 // ledgers: the repository's run ledgers already read for this call
