@@ -743,21 +743,9 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
 }
 
 async function runStep(context, stepDef, signal) {
-  let slot;
-  if (stepDef.id === "verify") {
-    let queued = false;
-    const say = (reason) => {
-      if (!queued) {
-        context.ledger.append({
-          type: "POLICY_EVALUATED", actor: KERNEL, ts: context.now(),
-          data: { policy: "verify.capacity", phase: "pre", result: "RETRY", enforcement: "LOCAL_ENFORCED", reason },
-        });
-        queued = true;
-      }
-      context.say?.(reason);
-    };
-    slot = await verificationSlot({ signal, say });
-  }
+  // Yield on both paths so an immediately available verifier still
+  // starts first. A queued verifier lets the review proceed on its own.
+  const slot = await (stepDef.id === "verify" ? waitForCapacity(context, signal) : null);
   try {
     // A stopped attempt still needs a matching start in the v1 ledger.
     // Record the pair only after leaving the queue, with no worker time.
@@ -770,6 +758,21 @@ async function runStep(context, stepDef, signal) {
   } finally {
     slot?.release?.();
   }
+}
+
+function waitForCapacity(context, signal) {
+  let queued = false;
+  const say = (reason) => {
+    if (!queued) {
+      context.ledger.append({
+        type: "POLICY_EVALUATED", actor: KERNEL, ts: context.now(),
+        data: { policy: "verify.capacity", phase: "pre", result: "RETRY", enforcement: "LOCAL_ENFORCED", reason },
+      });
+      queued = true;
+    }
+    context.say?.(reason);
+  };
+  return verificationSlot({ signal, say });
 }
 
 // Verify and review at the same time. Either can settle the round: something
