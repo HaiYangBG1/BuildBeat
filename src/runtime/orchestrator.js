@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { verificationSlot } from "./verification-slots.js";
 import { reviewFlow, VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { collectCommandEvidence } from "../evidence/collector.js";
 import { checkScreenshotFile, screenshotFormat } from "../evidence/image.js";
@@ -561,6 +562,10 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
       },
     });
 
+  if (exec.notStarted) {
+    finish("stopped", { infra: true, reason: exec.notStarted });
+    return end("CANCELLED", exec.notStarted);
+  }
   if (exec.stopped) {
     finish("stopped");
     return { stopped: true };
@@ -739,7 +744,18 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
 
 async function runStep(context, stepDef, signal) {
   const started = beginStep(context, stepDef);
-  return recordStepResult(context, stepDef, started, await executeStep(context, stepDef, started, signal));
+  const slot = stepDef.id === "verify"
+    ? await verificationSlot({ signal, say: context.say })
+    : null;
+  try {
+    if (slot?.reason || signal?.aborted) {
+      const exec = signal?.aborted ? { stopped: true } : { notStarted: slot.reason };
+      return recordStepResult(context, stepDef, started, { exec });
+    }
+    return recordStepResult(context, stepDef, started, await executeStep(context, stepDef, started, signal));
+  } finally {
+    slot?.release?.();
+  }
 }
 
 // Verify and review at the same time. Either can settle the round: something
@@ -1169,6 +1185,7 @@ export async function reviewCommit(options) {
       const context = {
         repoRoot,
         adapters: options.adapters,
+        say: options.say,
         steps: flow.steps,
         now,
         runtimeDir: join(repoRoot, ".buildbeat", "runtime"),

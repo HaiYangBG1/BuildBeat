@@ -154,7 +154,7 @@ git -C "$PROJECT" add .
 git -C "$PROJECT" commit -q -m "add the feature" -m "Work: WORK-PACK"
 CANDIDATE="$(git -C "$PROJECT" rev-parse HEAD)"
 
-OUTPUT="$(cd "$PROJECT" && buildbeat review --repo . --work WORK-PACK 2>&1)"
+OUTPUT="$(cd "$PROJECT" && BUILDBEAT_VERIFY_SCHEDULER=external buildbeat review --repo . --work WORK-PACK 2>&1)"
 expect_contains "status: WAITING_HUMAN" "review stops for the owner"
 expect_contains "waiting on human: enter-wait-merge" "review stops at the merge decision"
 expect_contains "--action approve --candidate $CANDIDATE" "review prints the approval of this commit"

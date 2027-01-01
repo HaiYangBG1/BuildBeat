@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+import { capacity, memorySample, verificationSlot } from "../src/runtime/verification-slots.js";
+import { cli, commit, fixture, yaml } from "./support/review.js";
+import { answer, branchFixture, finding } from "./support/self-review.js";
+import { tempDir } from "./support/tmp.js";
+
+const GiB = 1024 ** 3;
+const roomy = (size = 16) => ({ size: size * GiB, free: 4 * GiB });
+const local = (home) => ({ home, sample: () => roomy(), scheduler: "auto", intervalMs: 5, waitMs: 200 });
+
+test("available memory, cgroup limits and macOS pressure control admission", () => {
+  const mac = (level, percent) => memorySample({
+    platform: "darwin", total: 16 * GiB, constrained: 0,
+    command: (cmd) => cmd.endsWith("sysctl") ? level : `System-wide memory free percentage: ${percent}%`,
+  });
+  assert.equal(capacity(mac("2\n", 70)), 0);
+  assert.equal(capacity(mac("4", 70)), 0);
+  assert.equal(capacity(mac("1", 5)), 0);
+  assert.equal(capacity(mac("1", 35)), 1);
+  assert.equal(capacity(mac("unknown", 35)), 1);
+  const linux = (limit, free) => memorySample({
+    platform: "linux", total: 128 * GiB, constrained: limit, available: () => free,
+    meminfo: () => "MemAvailable:   45000000 kB\n",
+  });
+  assert.equal(capacity(linux(32 * GiB, 16 * GiB)), 2);
+  assert.equal(capacity(linux(8 * GiB, 0)), 0);
+  assert.equal(capacity(linux(0, 0)), 4);
+  assert.equal(capacity(memorySample({ platform: "linux", meminfo() { throw new Error("no proc"); } })), 1);
+  assert.equal(capacity({ size: 8 * GiB, free: GiB }), 1);
+});
+
+test("pressure recovers, the wait is bounded, an abort interrupts even a long retry interval", async () => {
+  const opts = local(tempDir("bb-memory-"));
+  const messages = [];
+  const low = () => ({ size: 16 * GiB, pressure: true });
+  let n = 0;
+  const slot = await verificationSlot({ ...opts, sample: () => ++n < 3 ? low() : roomy(), say: line => messages.push(line) });
+  slot.release();
+  assert.equal(n, 3);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /memory pressure/);
+  assert.match((await verificationSlot({ ...opts, sample: low, waitMs: 5 })).reason, /timed out/);
+  const controller = new AbortController();
+  const pending = verificationSlot({ ...opts, sample: low, intervalMs: 20000, signal: controller.signal });
+  controller.abort();
+  assert.equal((await pending).reason, "stopped");
+  assert.equal((await verificationSlot({ ...opts, scheduler: "external", sample: low })).reason, undefined);
+});
+
+test("a busy slot is never stolen, releasing it twice cannot unlock a successor", async () => {
+  const opts = local(tempDir("bb-slots-"));
+  const first = await verificationSlot(opts);
+  const second = verificationSlot(opts);
+  first.release();
+  const next = await second;
+  first.release();
+  assert.match((await verificationSlot({ ...opts, waitMs: 5 })).reason, /another verification/);
+  next.release();
+  const bad = join(opts.home, "file");
+  writeFileSync(bad, "");
+  assert.match((await verificationSlot({ ...opts, home: bad })).reason, /cannot take/);
+});
+
+test("processes share slots across directories and recover a dead owner's slot", async () => {
+  const home = tempDir("bb-host-");
+  const module = new URL("../src/runtime/verification-slots.js", import.meta.url).href;
+  const child = () => spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { verificationSlot } from ${JSON.stringify(module)};
+    const result = await verificationSlot({ sample: () => (${JSON.stringify(roomy())}), waitMs: 15, intervalMs: 5 });
+    console.log(result.reason ?? "held");
+    // Exit without calling release, as if the host had killed this driver.
+  `], { cwd: tempDir("bb-project-"), env: { ...process.env, HOME: home, BUILDBEAT_VERIFY_SCHEDULER: "auto" }, encoding: "utf8", timeout: 5000 });
+  const slot = await verificationSlot(local(home));
+  const busy = child();
+  assert.equal(busy.status, 0, busy.stderr);
+  assert.match(busy.stdout, /another verification/);
+  slot.release();
+  assert.match(child().stdout, /held/);
+  const recovered = await verificationSlot(local(home));
+  recovered.release();
+});
+
+async function fill(home) {
+  const held = [];
+  for (let i = 0; i < 4; i++) held.push(await verificationSlot({ ...local(home), sample: () => roomy(64) }));
+  return () => held.forEach(s => s.release());
+}
+
+test("self review cancels both an explicit command and the project verifier while queued; no-test never queues", async () => {
+  for (const args of [[], ["--test", 'echo ran > "$HOME/ran"']]) {
+    const config = yaml(["workers:", "  verifier:", "    command: sh", "    args:", "      - -c", '      - echo ran > "$HOME/ran"']);
+    const f = branchFixture({ config });
+    f.env.BUILDBEAT_VERIFY_SCHEDULER = "auto";
+    const release = await fill(f.home);
+    try {
+      f.write("src/a.js", "export const a = 2;\n");
+      f.plan({ answer: answer({ mustFix: [finding("wrong total")] }) });
+      const result = f.review(...args);
+      assert.match(result.out, /tests: waiting for/);
+      assert.match(result.out, /tests: stopped/);
+      assert.equal(existsSync(join(f.home, "ran")), false);
+      assert.doesNotMatch(f.review("--no-test").out, /tests: waiting for/);
+    } finally {
+      release();
+    }
+  }
+});
+
+test("a formal blocking review stops a queued verifier without running it or reporting a pass", async () => {
+  const home = tempDir("bb-queue-");
+  const projectConfig = yaml([
+    "workers:", "  verifier:", "    command: sh", "    args:", "      - -c", '      - echo ran > "$HOME/ran"',
+    "  reviewer:", "    command: sh", "    args:", "      - review.sh",
+  ]);
+  const { root } = fixture({ projectConfig });
+  commit(root, "change\n\nWork: WORK-A", { "review.sh": `echo '{"findings":[{"severity":"P1","summary":"missing check","file":"review.sh","line":1}]}' > "$BUILDBEAT_OUTPUT"\n` });
+  const release = await fill(home);
+  try {
+    const result = cli(["review", "--repo", root, "--work", "WORK-A"], { env: { HOME: home, BUILDBEAT_VERIFY_SCHEDULER: "auto" } });
+    assert.match(result.out, /tests: waiting for/);
+    assert.match(result.out, /step verify: CANCELLED/);
+    assert.match(result.out, /status: WAITING_HUMAN/);
+    assert.equal(existsSync(join(home, "ran")), false);
+  } finally {
+    release();
+  }
+});
