@@ -8,7 +8,7 @@ import { acquireLock, releaseLock } from "../src/workspace/workspace-manager.js"
 import { ledgerCost } from "../src/runtime/work-cost.js";
 import { runningSteps } from "../src/runtime/overview.js";
 import { capacity, memorySample, verificationSlot } from "../src/runtime/verification-slots.js";
-import { cli, commit, fixture, yaml } from "./support/review.js";
+import { cli, commit, fixture, write, yaml } from "./support/review.js";
 import { answer, branchFixture, finding } from "./support/self-review.js";
 import { tempDir } from "./support/tmp.js";
 
@@ -132,6 +132,13 @@ test("a formal blocking review stops a queued verifier without running it or rep
     const before = events.slice(0, events.findIndex(e => e.type === "STEP_FINISHED" && e.data.step === "review"));
     assert.equal(before.some(e => e.type === "STEP_STARTED" && e.data.step === "verify"), false);
     assert.match(runningSteps({ state: { steps: { review: { status: "RUNNING" } } }, events: before }).step, /waiting/);
+    // Replay the real ledger prefix before either worker started.
+    const queued = before.slice(0, before.findIndex(e => e.data.policy === "verify.capacity") + 1);
+    const replay = tempDir("bb-wait-replay-");
+    write(replay, ".buildbeat/runtime/runs/RUN-A-01/events.jsonl", queued.map(e => JSON.stringify(e)).join("\n") + "\n");
+    const history = cli(["history", "--verify", "--repo", replay, "--run", "RUN-A-01"]);
+    assert.equal(history.status, 0, history.all);
+    assert.match(history.out, /in flight: verify waiting for capacity/);
     const cost = ledgerCost({ events });
     assert.equal(cost.workerMs, cost.stepMs.review);
     assert.equal(cost.stepMs.verify, undefined);

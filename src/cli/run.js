@@ -454,7 +454,7 @@ function commandReplay(flags) {
       `chain OK: ${ledger.events.length} events verified (digest/prev/seq)`,
     );
   }
-  printState(ledger.state, { corruption: null }, {});
+  printState(ledger.state, { state: ledger.state, events: ledger.events, corruption: null });
 }
 
 // Works that carry an external id (`- ref: <id>`), each with its thread; no
