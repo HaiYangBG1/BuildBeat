@@ -4,6 +4,8 @@ Earlier history: see tag v5.5.0.
 
 ## v6.13.0 — 2027-01-01（多个项目按本机内存压力排队验证）
 
+> **Published.** On 2027-01-01, [Trusted Publishing run 53110387290](https://github.com/HaiYangBG1/BuildBeat/actions/runs/53110387290) published `@haiyangbg/buildbeat@6.13.0` from `main` (release PR #242, merge commit `b4ec92b`, annotated tag `v6.13.0`). Both jobs passed on the first attempt. Independent readback confirmed that `latest` and `next` both resolve to 6.13.0. The 127-file registry tarball matched the Node 24 and npm 11.21.2 build byte for byte, with integrity `sha512-tkSwk0MrVXe77FrDLxKiMTeVDqrwGgyYxa8FokcbpHILrWNzCO8ppINzh98z41PivbBREUYCUPXET2cZ/9n4GA==` and shasum `8c869f472e623699dc37df9d312049f84147bbcb`. An isolated installation reported 6.13.0, printed usage without writing files and passed the read-only project check. The npm registry signature and SLSA v1 provenance verified. The Claude Code plugin is 0.20.0.
+
 - Self review and commit review now share per-user verification slots across projects. Tests wait under memory pressure. The separate queue timeout leaves the commit unverified. Project test commands and their own timeouts stay the same. The package now includes `src/runtime/verification-slots.js` so both review paths use the same scheduler after installation. See [host scheduling](docs/guide/04-adapter-guide.en.md#when-memory-is-tight).
 
 ## v6.12.0 — 2026-12-31（送审可以只跑和改动有关的测试，全套留给 CI）
