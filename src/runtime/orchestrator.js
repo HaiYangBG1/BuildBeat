@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { verificationSlot } from "./verification-slots.js";
 import { reviewFlow, VERIFY_ONLY_NAME } from "../engine/workflow.js";
 import { collectCommandEvidence } from "../evidence/collector.js";
 import { checkScreenshotFile, screenshotFormat } from "../evidence/image.js";
@@ -561,8 +562,12 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
       },
     });
 
+  if (exec.notStarted) {
+    finish("stopped", { infra: true, reason: exec.notStarted, queuedOnly: true });
+    return end("CANCELLED", exec.notStarted);
+  }
   if (exec.stopped) {
-    finish("stopped");
+    finish("stopped", exec.queuedOnly ? { queuedOnly: true } : {});
     return { stopped: true };
   }
 
@@ -738,8 +743,36 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
 }
 
 async function runStep(context, stepDef, signal) {
-  const started = beginStep(context, stepDef);
-  return recordStepResult(context, stepDef, started, await executeStep(context, stepDef, started, signal));
+  // Yield on both paths so an immediately available verifier still
+  // starts first. A queued verifier lets the review proceed on its own.
+  const slot = await (stepDef.id === "verify" ? waitForCapacity(context, signal) : null);
+  try {
+    // A stopped attempt still needs a matching start in the v1 ledger.
+    // Record the pair only after leaving the queue, with no worker time.
+    const started = beginStep(context, stepDef);
+    if (slot?.reason || signal?.aborted) {
+      const exec = signal?.aborted ? { stopped: true, queuedOnly: true } : { notStarted: slot.reason };
+      return recordStepResult(context, stepDef, started, { exec });
+    }
+    return recordStepResult(context, stepDef, started, await executeStep(context, stepDef, started, signal));
+  } finally {
+    slot?.release?.();
+  }
+}
+
+function waitForCapacity(context, signal) {
+  let queued = false;
+  const say = (reason) => {
+    if (!queued) {
+      context.ledger.append({
+        type: "POLICY_EVALUATED", actor: KERNEL, ts: context.now(),
+        data: { policy: "verify.capacity", phase: "pre", result: "RETRY", enforcement: "LOCAL_ENFORCED", reason },
+      });
+      queued = true;
+    }
+    context.say?.(reason);
+  };
+  return verificationSlot({ signal, say });
 }
 
 // Verify and review at the same time. Either can settle the round: something
@@ -1169,6 +1202,7 @@ export async function reviewCommit(options) {
       const context = {
         repoRoot,
         adapters: options.adapters,
+        say: options.say,
         steps: flow.steps,
         now,
         runtimeDir: join(repoRoot, ".buildbeat", "runtime"),

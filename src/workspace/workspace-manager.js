@@ -227,11 +227,27 @@ function heldError(id, seen, where) {
   return new WorkspaceError(`run ${id} is already locked: ${detail}`, { lock: { id, ...seen, detail } });
 }
 
-export function acquireLock(repoRoot, runId, { repository = false } = {}) {
+// Host slots can stall unrelated projects if a driver dies between mkdir
+// and writeOwner. Publish the already populated directory in one rename.
+// A held slot is never empty, including while it is being released.
+function publishLock(path) {
+  const pending = path + ".pending-" + randomBytes(12).toString("hex");
+  takeLock(pending);
+  try {
+    renameSync(pending, path);
+  } catch (error) {
+    rmSync(pending, { recursive: true, force: true });
+    if (error.code === "ENOTEMPTY" || (error.code === "EPERM" && existsSync(path))) error.code = "EEXIST";
+    throw error;
+  }
+}
+
+export function acquireLock(repoRoot, runId, { repository = false, publishReady = false } = {}) {
   const lockPath = lockPathFor(repoRoot, runId, { repository });
   mkdirSync(dirname(lockPath), { recursive: true });
   try {
-    takeLock(lockPath);
+    if (publishReady) publishLock(lockPath);
+    else takeLock(lockPath);
     return lockPath;
   } catch (error) {
     if (error.code !== "EEXIST") {
@@ -276,8 +292,11 @@ export function withRepoGitLock(repoRoot, fn, { waitMs = 10_000 } = {}) {
   }
 }
 
-export function releaseLock(repoRoot, runId, { repository = false } = {}) {
-  rmSync(lockPathFor(repoRoot, runId, { repository }), { recursive: true, force: true });
+export function releaseLock(repoRoot, runId, { repository = false, publishReady = false } = {}) {
+  const path = lockPathFor(repoRoot, runId, { repository });
+  const retired = publishReady ? path + ".done-" + randomBytes(12).toString("hex") : path;
+  if (publishReady) renameSync(path, retired);
+  rmSync(retired, { recursive: true, force: true });
 }
 
 // Protected Actions (B WP4.4): the reliable form of "workers must not

@@ -69,7 +69,7 @@ export function ledgerCost(ledger, { now = Date.now() } = {}) {
       const startedAt = open.get(key);
       if (startedAt !== undefined) {
         const ms = Date.parse(event.ts) - startedAt;
-        if (Number.isFinite(ms) && ms > 0) {
+        if (!event.data.queuedOnly && Number.isFinite(ms) && ms > 0) {
           cost.workerMs += ms;
           // A step closed by a later review (after RUN_INTERRUPTED), long
           // after its process died: that time ran nothing.

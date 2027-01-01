@@ -16,6 +16,7 @@ import { checkRequires } from "../runtime/env-contract.js";
 import { formatLimit, formatMs } from "../runtime/hints.js";
 import { PROJECT_CONFIG } from "../runtime/overview-repos.js";
 import { mainlineOf } from "../runtime/work-start.js";
+import { verificationSlot } from "../runtime/verification-slots.js";
 import { acquireLock, readback, releaseLock } from "../workspace/workspace-manager.js";
 import { captureChange, captureWorkingTree, carriedOver, commitSubjects, locate, mainlineBase, readableDiff } from "./change.js";
 import { readGoal } from "./goal.js";
@@ -143,7 +144,8 @@ function startTests({ plan, change, config, dir, session, say }) {
   const { repoRoot } = change;
   const logPath = join(dir, "tests.log");
   let running = null;
-  let stopped = false;
+  const controller = new AbortController();
+  const { signal } = controller;
 
   // The author's own command runs where the author runs it: a fresh checkout
   // has none of the installed dependencies.
@@ -183,16 +185,27 @@ function startTests({ plan, change, config, dir, session, say }) {
 
   const run = async () => {
     const notRun = (reason, more = {}) => ({ status: "no-result", reason, ...more });
-    if (!(await takeTestLock(session, () => stopped, say))) {
-      return stopped ? notRun("stopped", { stopped }) : notRun("another test run is still going");
+    let waited = false;
+    const onWait = (line) => {
+      waited = true;
+      say(line);
+    };
+    if (!(await takeTestLock(session, () => signal.aborted, onWait))) {
+      return signal.aborted ? notRun("stopped", { stopped: true }) : notRun("another test run is still going");
     }
+    let slot;
     try {
-      if (stopped) {
-        return notRun("stopped", { stopped });
-      }
+      slot = await verificationSlot({ signal, say: onWait });
+      if (signal.aborted) return notRun("stopped", { stopped: true });
+      if (slot.reason) return notRun(slot.reason);
       const missing = plan.command ? [] : checkRequires(config.requires).problems;
       if (missing.length > 0) {
         return notRun(missing.join("; "));
+      }
+      // An untracked file added while waiting can change the result of
+      // --test. After starting we cannot tell such a file from test output.
+      if (plan.command && waited && captureWorkingTree(repoRoot).tree !== change.tree) {
+        return notRun("the code changed while waiting", { moved: "the code changed while waiting" });
       }
       running = plan.command ? inPlace() : inCheckout();
       const result = await running.done;
@@ -218,13 +231,14 @@ function startTests({ plan, change, config, dir, session, say }) {
       }
       return { ...facts, status: result.code === 0 ? "passed" : "failed", reason: `exit ${result.code}`, moved: whatMoved() };
     } finally {
+      slot?.release?.();
       session.unlock(TEST_LOCK);
     }
   };
   return {
     done: run(),
     stop: () => {
-      stopped = true;
+      controller.abort();
       running?.stop();
     },
   };
@@ -344,12 +358,13 @@ const reviewedNow = (change, whole) => ({
   files: whole.reviewable.map((file) => file.path),
 });
 
-export async function selfReview(options, { say, repoLabel }) {
+export async function selfReview(options, { say, onWait = say, repoLabel }) {
   const where = locate(options.repo);
   const { repoRoot } = where;
   const again = commandFor(repoLabel);
   const dir = stateDir(repoRoot, where.branch);
   const session = openSession(repoRoot, { say });
+  let testing;
   try {
     try {
       session.lock(lockOf(dir));
@@ -406,7 +421,7 @@ export async function selfReview(options, { say, repoLabel }) {
 
     // The reviewer starts first; the tests need a checkout and maybe a wait.
     const reviewing = reviewer ? runReview({ reviewer, change, whole, delta, state, dismissed, round, goal, config, dir, session }) : null;
-    const testing = plan.skip ? null : startTests({ plan, change, config, dir, session, say });
+    testing = plan.skip ? null : startTests({ plan, change, config, dir, session, say: onWait });
     testing?.done.catch(() => {});
 
     const review = await reviewing;
@@ -424,6 +439,7 @@ export async function selfReview(options, { say, repoLabel }) {
       testing?.stop();
     }
     const tests = testing ? await testing.done : null;
+    testing = null;
     if (tests?.status === "passed" && !tests.moved) {
       writeTests(dir, { command: plan.command, label: plan.label, base: change.base, tree: change.tree, ms: tests.ms });
     }
@@ -456,6 +472,12 @@ export async function selfReview(options, { say, repoLabel }) {
       tests: tests ? { status: testsPassed ? "passed" : tests.moved ? "code-moved" : tests.status, reason: tests.moved ?? tests.reason, ms: tests.ms ?? null, log: tests.logPath ?? null } : { status: plan.passed ? "passed" : "not-run", reason: plan.skip, ms: null, log: null },
     };
   } finally {
+    // An exception while reading the review must not let a queued test
+    // start after the session has gone away.
+    if (testing) {
+      testing.stop();
+      await testing.done.catch(() => {});
+    }
     session.close();
   }
 }

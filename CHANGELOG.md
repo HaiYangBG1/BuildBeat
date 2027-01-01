@@ -2,6 +2,10 @@
 
 Earlier history: see tag v5.5.0.
 
+## Unreleased
+
+- Self review and commit review now share per-user verification slots across projects. Tests wait under memory pressure. The separate queue timeout leaves the commit unverified. Project test commands and their own timeouts stay the same. The package now includes `src/runtime/verification-slots.js` so both review paths use the same scheduler after installation. See [host scheduling](docs/guide/04-adapter-guide.en.md#when-memory-is-tight).
+
 ## v6.12.0 — 2026-12-31（送审可以只跑和改动有关的测试，全套留给 CI）
 
 > **Published.** `@haiyangbg/buildbeat@6.12.0` was published on 2026-12-31 from `main` (release PR #238, merge commit `7560a3e`, annotated tag `v6.12.0`) through OIDC Trusted Publishing to dist-tag **`latest`**, and the same job moved `next` to `6.12.0` (run 52844637451; the publish and verify jobs both succeeded on the first attempt). Independent readback from `registry.npmjs.org`: version 6.12.0, integrity `sha512-uRvDjR9+ugJmDF5Pz6JdIEFmU3vqzBZwcH/a/alD+AmjXR0NO5R023D0AeBa3ngryNvGWXuwCdfcCSXi2n2bwQ==`, shasum `c19608148129af411021626bc063aa9f8d265273`, 126 files, byte for byte the tarball packed from the release source with the workflow's toolchain; an isolated install prints `6.12.0` and the bare command exits 0 without writing; the registry signature and the SLSA v1 provenance attestation verify. The Claude Code plugin is 0.19.0.

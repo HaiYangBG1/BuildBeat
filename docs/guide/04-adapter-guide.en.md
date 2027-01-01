@@ -25,6 +25,14 @@ Which tools really work has to be verified for each one; a scripted reviewer onl
 
 A self review (`buildbeat review` without `--work`) uses these two commands as well, and runs without them too: it then reviews with the Codex or Claude Code on this machine. See [Review the current branch yourself](14-self-review.en.md).
 
+## When memory is tight
+
+Self review, commit review and `--test` share slots across projects on the same host and home directory. One verification command takes one slot regardless of its internal parallelism. There is one slot per full 16 GiB, with a minimum of one and a maximum of four. New commands wait when available memory is below the smaller of one eighth of capacity and 2 GiB, or macOS reports warning or critical pressure. Running tests continue. Reviewers take no slots. Commands launched outside BuildBeat are unaffected.
+
+macOS supplies the pressure level and available percentage. Linux supplies MemAvailable and, where Node exposes them, process memory limits and headroom. Other hosts use Node's memory readings. A missing reading falls back to one slot. Per-host claims under `.buildbeat/runtime/locks` in the home directory are recoverable after the owner exits.
+
+The host queue checks every two seconds for up to 30 minutes, separately from the repository lock. Command and stall timers start only when the tests start. Queue timeout or storage failure means no test result in self review and a `CANCELLED` commit review. Retry once capacity returns. If an external scheduler manages capacity, or if a verifier itself invokes BuildBeat, set `BUILDBEAT_VERIFY_SCHEDULER=external` on the inner invocation only. This leaves test execution and evidence requirements intact.
+
 ## When the tests take long
 
 The verify command runs at every review. A review usually takes two or three minutes; when the full suite takes longer, the tests are what you wait for, and the CI before the merge then runs the same suite again. Where CI has to pass the full suite before a merge or a release, run only the tests the change touches at review and leave the full suite to CI:

@@ -213,11 +213,13 @@ function printState(state, ledger, view = {}) {
   for (const [step, info] of Object.entries(state.steps)) {
     console.log(`step ${step}: ${info.status} (attempts ${info.attempts}${info.detail === "stopped" ? ", stopped: the round was settled without it" : ""})`);
   }
-  if (state.currentStep && !state.terminal) {
-    const { step, since } = runningSteps(ledger);
-    console.log(
-      `in flight: ${step} since ${since} (${view.gone ? RUNNER_GONE : runningFor({ since, started: ledger.events[0].ts })})`,
-    );
+  if (!state.terminal && (state.currentStep || state.run.status === "RUNNING")) {
+    const running = runningSteps(ledger);
+    for (const { step, since } of running.active ?? [running]) {
+      if (step) console.log(
+        `in flight: ${step} since ${since} (${view.gone ? RUNNER_GONE : runningFor({ since, started: ledger.events[0].ts })})`,
+      );
+    }
   }
   for (const item of state.evidence) {
     const ref = isAbsolute(item.ref) ? "<absolute-evidence-ref>" : item.ref;
@@ -452,7 +454,7 @@ function commandReplay(flags) {
       `chain OK: ${ledger.events.length} events verified (digest/prev/seq)`,
     );
   }
-  printState(ledger.state, { corruption: null }, {});
+  printState(ledger.state, { state: ledger.state, events: ledger.events, corruption: null });
 }
 
 // Works that carry an external id (`- ref: <id>`), each with its thread; no
@@ -616,7 +618,11 @@ async function commandSelfReview(flags) {
   const json = flags.json === "true";
   const repo = resolve(flags.repo ?? ".");
   const options = { ...flags, repo, noTest: flags["no-test"] === "true", fresh: flags.fresh === "true" };
-  const context = { say: json ? () => {} : (line) => console.log(line), repoLabel: repoLabelFor(repo, flags.repo ?? ".") };
+  const context = {
+    say: json ? () => {} : (line) => console.log(line),
+    onWait: json ? (line) => console.error(line) : undefined,
+    repoLabel: repoLabelFor(repo, flags.repo ?? "."),
+  };
   const { exitCode, ...result } = flags.dismiss ? dismissItems(options, context) : await selfReview(options, context);
   if (json) {
     console.log(JSON.stringify(result, null, 2));

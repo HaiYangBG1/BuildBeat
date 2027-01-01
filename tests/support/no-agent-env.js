@@ -4,6 +4,10 @@
 // detection pass their own environment.
 import "./real-git.js";
 
+// These tests launch nested CLI fixtures, often inside a verifier that
+// already holds the host slot. Scheduling tests opt back in in a private home.
+process.env.BUILDBEAT_VERIFY_SCHEDULER = "external";
+
 for (const name of ["CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "AI_AGENT", "BUILDBEAT_ACTOR"]) {
   delete process.env[name];
 }

@@ -43,7 +43,7 @@ next: fix them and run buildbeat review; it looks only at what changed. To leave
 
 - **It reviews what the current branch changes against the mainline**, uncommitted changes included. Given an Issue, it checks the change against its acceptance criteria and what it leaves out.
 - **An AI session of its own reviews, read-only.** Codex if it is installed on this machine, otherwise Claude Code.
-- **The tests run at the same time.** With something to fix they stop at once, and run after the fix.
+- **Tests run alongside review.** Projects share [verification slots](docs/guide/04-adapter-guide.en.md#when-memory-is-tight) on this machine. New tests wait under memory pressure. A blocking finding stops queued or running tests.
 - **After fixing, run it again.** It looks only at whether the last findings are fixed and whether what changed since brought anything new.
 - **What you will not fix, give one line of reason for**, and it is not brought up again. After 3 rounds in a row with something to fix, it stops and asks you to decide.
 - **It leaves no review files in the project.** This is a self check before the pull request, not a replacement for approving the merge.
