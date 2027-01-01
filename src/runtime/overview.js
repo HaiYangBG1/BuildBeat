@@ -171,7 +171,13 @@ export const RUNNER_GONE = "the process that ran it is gone; the next review of 
 export function runningSteps({ state, events }) {
   const steps = Object.keys(state.steps).filter((step) => state.steps[step].status === "RUNNING");
   const started = events.filter((event) => event.type === "STEP_STARTED" && steps.includes(event.data.step));
-  return { step: steps.join(" and ") || null, since: (started[0] ?? events.at(-1))?.ts ?? null };
+  const waiting = !state.steps.verify?.attempts && events.find(event =>
+    event.type === "POLICY_EVALUATED" && event.data.policy === "verify.capacity");
+  if (waiting) steps.push("verify waiting for capacity");
+  // A parallel review can start first even without a wait. Keep the
+  // display order stable, but count from the first actual start.
+  if (steps.includes("verify")) steps.sort((a, b) => Number(b === "verify") - Number(a === "verify"));
+  return { step: steps.join(" and ") || null, since: (started[0] || waiting || events.at(-1))?.ts ?? null };
 }
 // The time the step has taken and, after the first one, the round.
 export function runningFor({ since, started }) {

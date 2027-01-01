@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { acquireLock, releaseLock } from "../src/workspace/workspace-manager.js";
+import { ledgerCost } from "../src/runtime/work-cost.js";
+import { runningSteps } from "../src/runtime/overview.js";
 import { capacity, memorySample, verificationSlot } from "../src/runtime/verification-slots.js";
 import { cli, commit, fixture, yaml } from "./support/review.js";
 import { answer, branchFixture, finding } from "./support/self-review.js";
@@ -100,9 +103,9 @@ test("self review cancels both an explicit command and the project verifier whil
     try {
       f.write("src/a.js", "export const a = 2;\n");
       f.plan({ answer: answer({ mustFix: [finding("wrong total")] }) });
-      const result = f.review(...args);
-      assert.match(result.out, /tests: waiting for/);
-      assert.match(result.out, /tests: stopped/);
+      const result = f.review(...args, "--json");
+      assert.match(result.err, /tests: waiting for/);
+      assert.equal(JSON.parse(result.out).tests.reason, "stopped");
       assert.equal(existsSync(join(f.home, "ran")), false);
       assert.doesNotMatch(f.review("--no-test").out, /tests: waiting for/);
     } finally {
@@ -125,8 +128,54 @@ test("a formal blocking review stops a queued verifier without running it or rep
     assert.match(result.out, /tests: waiting for/);
     assert.match(result.out, /step verify: CANCELLED/);
     assert.match(result.out, /status: WAITING_HUMAN/);
+    const events = readFileSync(join(root, ".buildbeat/runtime/runs/RUN-A-01/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const before = events.slice(0, events.findIndex(e => e.type === "STEP_FINISHED" && e.data.step === "review"));
+    assert.equal(before.some(e => e.type === "STEP_STARTED" && e.data.step === "verify"), false);
+    assert.match(runningSteps({ state: { steps: { review: { status: "RUNNING" } } }, events: before }).step, /waiting/);
+    const cost = ledgerCost({ events });
+    assert.equal(cost.workerMs, cost.stepMs.review);
+    assert.equal(cost.stepMs.verify, undefined);
     assert.equal(existsSync(join(home, "ran")), false);
   } finally {
     release();
+  }
+});
+
+test("a failed probe cannot admit another verifier while a higher slot is in use", async () => {
+  const home = tempDir("bb-shrink-");
+  const opts = { ...local(home), sample: () => roomy(32) };
+  const first = await verificationSlot(opts);
+  const second = await verificationSlot(opts);
+  first.release();
+  const fallback = { ...opts, sample: () => ({ size: 32 * GiB }), waitMs: 10 };
+  assert.match((await verificationSlot(fallback)).reason, /another verification/);
+  second.release();
+  (await verificationSlot(fallback)).release();
+});
+
+test("an untracked file created in the queue cannot make --test pass on the original snapshot", { timeout: 20000 }, async () => {
+  const f = branchFixture();
+  f.write("src/a.js", "export const a = 3;\n");
+  f.plan({});
+  f.env.BUILDBEAT_VERIFY_SCHEDULER = "external";
+  acquireLock(f.root, "active-run", { repository: true });
+  const child = f.startReview("--json", "--test", 'echo ran > "$HOME/ran"');
+  let out = "", err = "";
+  child.stdout.on("data", chunk => { out += chunk; });
+  child.stderr.on("data", chunk => {
+    err += chunk;
+    if (!existsSync(join(f.root, "new.js")) && err.includes("tests: waiting")) {
+      f.write("new.js", "export const added = true;\n");
+      releaseLock(f.root, "active-run", { repository: true });
+    }
+  });
+  const timer = setTimeout(() => child.kill(), 15000);
+  try {
+    const code = await new Promise(resolve => child.once("close", resolve));
+    assert.equal(code, 1, err);
+    assert.equal(JSON.parse(out).tests.status, "code-moved");
+    assert.equal(existsSync(join(f.home, "ran")), false);
+  } finally {
+    clearTimeout(timer);
   }
 });

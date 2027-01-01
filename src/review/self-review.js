@@ -185,17 +185,27 @@ function startTests({ plan, change, config, dir, session, say }) {
 
   const run = async () => {
     const notRun = (reason, more = {}) => ({ status: "no-result", reason, ...more });
-    if (!(await takeTestLock(session, () => signal.aborted, say))) {
+    let waited = false;
+    const onWait = (line) => {
+      waited = true;
+      say(line);
+    };
+    if (!(await takeTestLock(session, () => signal.aborted, onWait))) {
       return signal.aborted ? notRun("stopped", { stopped: true }) : notRun("another test run is still going");
     }
     let slot;
     try {
-      slot = await verificationSlot({ signal, say });
+      slot = await verificationSlot({ signal, say: onWait });
       if (signal.aborted) return notRun("stopped", { stopped: true });
       if (slot.reason) return notRun(slot.reason);
       const missing = plan.command ? [] : checkRequires(config.requires).problems;
       if (missing.length > 0) {
         return notRun(missing.join("; "));
+      }
+      // An untracked file added while waiting can change the result of
+      // --test. After starting we cannot tell such a file from test output.
+      if (plan.command && waited && captureWorkingTree(repoRoot).tree !== change.tree) {
+        return notRun("the code changed while waiting", { moved: "the code changed while waiting" });
       }
       running = plan.command ? inPlace() : inCheckout();
       const result = await running.done;
@@ -348,7 +358,7 @@ const reviewedNow = (change, whole) => ({
   files: whole.reviewable.map((file) => file.path),
 });
 
-export async function selfReview(options, { say, repoLabel }) {
+export async function selfReview(options, { say, onWait = say, repoLabel }) {
   const where = locate(options.repo);
   const { repoRoot } = where;
   const again = commandFor(repoLabel);
@@ -411,7 +421,7 @@ export async function selfReview(options, { say, repoLabel }) {
 
     // The reviewer starts first; the tests need a checkout and maybe a wait.
     const reviewing = reviewer ? runReview({ reviewer, change, whole, delta, state, dismissed, round, goal, config, dir, session }) : null;
-    testing = plan.skip ? null : startTests({ plan, change, config, dir, session, say });
+    testing = plan.skip ? null : startTests({ plan, change, config, dir, session, say: onWait });
     testing?.done.catch(() => {});
 
     const review = await reviewing;

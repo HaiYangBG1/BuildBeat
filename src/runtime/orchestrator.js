@@ -563,11 +563,11 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
     });
 
   if (exec.notStarted) {
-    finish("stopped", { infra: true, reason: exec.notStarted });
+    finish("stopped", { infra: true, reason: exec.notStarted, queuedOnly: true });
     return end("CANCELLED", exec.notStarted);
   }
   if (exec.stopped) {
-    finish("stopped");
+    finish("stopped", exec.queuedOnly ? { queuedOnly: true } : {});
     return { stopped: true };
   }
 
@@ -743,13 +743,27 @@ function recordStepResult(context, stepDef, { before, outputPath }, { exec, tree
 }
 
 async function runStep(context, stepDef, signal) {
-  const started = beginStep(context, stepDef);
-  const slot = stepDef.id === "verify"
-    ? await verificationSlot({ signal, say: context.say })
-    : null;
+  let slot;
+  if (stepDef.id === "verify") {
+    let queued = false;
+    const say = (reason) => {
+      if (!queued) {
+        context.ledger.append({
+          type: "POLICY_EVALUATED", actor: KERNEL, ts: context.now(),
+          data: { policy: "verify.capacity", phase: "pre", result: "RETRY", enforcement: "LOCAL_ENFORCED", reason },
+        });
+        queued = true;
+      }
+      context.say?.(reason);
+    };
+    slot = await verificationSlot({ signal, say });
+  }
   try {
+    // A stopped attempt still needs a matching start in the v1 ledger.
+    // Record the pair only after leaving the queue, with no worker time.
+    const started = beginStep(context, stepDef);
     if (slot?.reason || signal?.aborted) {
-      const exec = signal?.aborted ? { stopped: true } : { notStarted: slot.reason };
+      const exec = signal?.aborted ? { stopped: true, queuedOnly: true } : { notStarted: slot.reason };
       return recordStepResult(context, stepDef, started, { exec });
     }
     return recordStepResult(context, stepDef, started, await executeStep(context, stepDef, started, signal));

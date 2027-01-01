@@ -616,7 +616,11 @@ async function commandSelfReview(flags) {
   const json = flags.json === "true";
   const repo = resolve(flags.repo ?? ".");
   const options = { ...flags, repo, noTest: flags["no-test"] === "true", fresh: flags.fresh === "true" };
-  const context = { say: json ? () => {} : (line) => console.log(line), repoLabel: repoLabelFor(repo, flags.repo ?? ".") };
+  const context = {
+    say: json ? () => {} : (line) => console.log(line),
+    onWait: json ? (line) => console.error(line) : undefined,
+    repoLabel: repoLabelFor(repo, flags.repo ?? "."),
+  };
   const { exitCode, ...result } = flags.dismiss ? dismissItems(options, context) : await selfReview(options, context);
   if (json) {
     console.log(JSON.stringify(result, null, 2));

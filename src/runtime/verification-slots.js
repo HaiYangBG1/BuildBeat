@@ -2,14 +2,16 @@
 // unit, across worktrees and projects, without changing its test selection.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { freemem, homedir, hostname, totalmem } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 
-import { acquireLock, releaseLock } from "../workspace/workspace-manager.js";
+import { acquireLock, inspectLock, lockPathFor, releaseLock } from "../workspace/workspace-manager.js";
 
 const GiB = 1024 ** 3;
 const host = createHash("sha256").update(hostname()).digest("hex").slice(0, 16);
+const maxSlots = 4;
+const slotId = index => `verify-${host}-${index}`;
 const waitLimit = 30 * 60 * 1000;
 
 // Free pages alone do not include reclaimable cache. On macOS, even a
@@ -47,16 +49,22 @@ export function capacity({ size, free, pressure }) {
   if (pressure) return 0;
   if (!Number.isFinite(free) || !Number.isFinite(size) || size <= 0) return 1;
   if (free < Math.min(2 * GiB, size / 8)) return 0;
-  return Math.max(1, Math.min(4, Math.floor(size / (16 * GiB))));
+  return Math.max(1, Math.min(maxSlots, Math.floor(size / (16 * GiB))));
 }
 
 // Use the same atomic claims and dead-owner recovery as repository locks.
 // A shared home directory may be mounted on more than one host.
 function claim(home, slots) {
+  // If probing failed or the memory limit fell, higher-numbered slots
+  // may still be occupied. Let them drain before using the lower limit.
+  for (let index = slots; index < maxSlots; index++) {
+    const path = lockPathFor(home, slotId(index));
+    if (existsSync(path) && inspectLock(path).state !== "dead") return null;
+  }
   for (let index = 0; index < slots; index++) {
-    const id = `verify-${host}-${index}`;
+    const id = slotId(index);
     try {
-      acquireLock(home, id);
+      acquireLock(home, id, { publishReady: true });
     } catch (error) {
       if (error.lock) continue;
       throw error;
@@ -64,7 +72,7 @@ function claim(home, slots) {
     let held = true;
     return () => {
       if (held) {
-        releaseLock(home, id);
+        releaseLock(home, id, { publishReady: true });
         held = false;
       }
     };

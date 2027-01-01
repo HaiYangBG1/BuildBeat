@@ -4,7 +4,7 @@ Earlier history: see tag v5.5.0.
 
 ## Unreleased
 
-- Self review and commit review now share per-user verification slots across projects. Tests wait under memory pressure. The separate queue timeout leaves the commit unverified. Project test commands and their own timeouts stay the same. See [host scheduling](docs/guide/04-adapter-guide.en.md#when-memory-is-tight).
+- Self review and commit review now share per-user verification slots across projects. Tests wait under memory pressure. The separate queue timeout leaves the commit unverified. Project test commands and their own timeouts stay the same. The package now includes `src/runtime/verification-slots.js` so both review paths use the same scheduler after installation. See [host scheduling](docs/guide/04-adapter-guide.en.md#when-memory-is-tight).
 
 ## v6.12.0 — 2026-12-31（送审可以只跑和改动有关的测试，全套留给 CI）
 
